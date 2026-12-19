@@ -1,0 +1,87 @@
+name: anexticket-local
+
+services:
+  postgres:
+    image: postgis/postgis:17-3.5
+    container_name: anexticket-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: anexticket
+      POSTGRES_USER: anexticket_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      TZ: UTC
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5434}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-roles.sql:/docker-entrypoint-initdb.d/01-init-roles.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U anexticket_admin -d anexticket']
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    networks:
+      - anexticket_net
+
+  valkey:
+    image: valkey/valkey:8
+    container_name: anexticket-valkey
+    restart: unless-stopped
+    command: ['valkey-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    ports:
+      - '127.0.0.1:${VALKEY_PORT:-6380}:6379'
+    volumes:
+      - valkey_data:/data
+    healthcheck:
+      test: ['CMD', 'valkey-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    networks:
+      - anexticket_net
+
+  localstack:
+    image: localstack/localstack:4.2
+    profiles: ['s3']
+    container_name: anexticket-localstack
+    restart: unless-stopped
+    environment:
+      SERVICES: s3
+      AWS_DEFAULT_REGION: ap-south-1
+      PERSISTENCE: 1
+    ports:
+      - '127.0.0.1:4566:4566'
+    volumes:
+      - localstack_data:/var/lib/localstack
+      - ./localstack/init-buckets.sh:/etc/localstack/init/ready.d/init-buckets.sh:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -sf http://localhost:4566/_localstack/health | grep -q "\"s3\""']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks:
+      - anexticket_net
+
+  mailpit:
+    image: axllent/mailpit:v1.24
+    container_name: anexticket-mailpit
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:1025:1025'
+      - '127.0.0.1:8025:8025'
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://localhost:8025/api/v1/info >/dev/null 2>&1 || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - anexticket_net
+
+volumes:
+  postgres_data:
+  valkey_data:
+  localstack_data:
+
+networks:
+  anexticket_net:
+    driver: bridge

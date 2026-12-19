@@ -1,0 +1,258 @@
+import { INestApplication, VersioningType } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import cookieParser from 'cookie-parser';
+import request from 'supertest';
+import { AppModule } from '../src/app.module';
+import { generateTotpCode } from '../src/common/crypto/totp.util';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { RedisService } from '../src/redis/redis.service';
+
+const SEED_PASSWORD = process.env.SEED_DEMO_PASSWORD || 'AnexTicket@2027!';
+const SEED_TOTP_SECRET =
+  process.env.SEED_ADMIN_TOTP_SECRET || 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+
+describe('AnexTicket Phase 1 Foundation E2E (Postgres + PostGIS + Valkey + RLS)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let redis: RedisService;
+
+  beforeAll(async () => {
+    process.env.NODE_ENV = 'test';
+    process.env.DEV_EXPOSE_OTP_PREVIEW = 'true';
+    process.env.DATABASE_URL =
+      process.env.DATABASE_URL ||
+      'postgresql://anexticket_admin:CHANGE_ME_LOCAL_ONLY@localhost:5434/anexticket?schema=public';
+    process.env.REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6380';
+    process.env.OTP_HMAC_PEPPER =
+      process.env.OTP_HMAC_PEPPER || 'dev-only-replace-with-64-hex-chars-otp-hmac-pepper-0123456789abcdef';
+    process.env.CSRF_SECRET =
+      process.env.CSRF_SECRET || 'dev-only-replace-with-64-hex-chars-csrf-secret-0123456789abcdef';
+    process.env.INTERNAL_SERVICE_JWT_SECRET =
+      process.env.INTERNAL_SERVICE_JWT_SECRET ||
+      'dev-only-replace-with-64-hex-chars-service-secret-0123456789';
+    process.env.DATA_ENCRYPTION_KEY =
+      process.env.DATA_ENCRYPTION_KEY ||
+      'dev-only-replace-with-64-hex-chars-data-enc-key-0123456789abcdef';
+
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+
+    app = moduleRef.createNestApplication();
+    app.use(cookieParser());
+    app.setGlobalPrefix('api', { exclude: ['health/live', 'health/ready'] });
+    app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
+    await app.init();
+
+    prisma = app.get(PrismaService);
+    redis = app.get(RedisService);
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('serves /health/live and /health/ready with postgres & valkey UP', async () => {
+    const live = await request(app.getHttpServer()).get('/health/live').expect(200);
+    expect(live.body.success).toBe(true);
+    expect(live.body.data.status).toBe('ok');
+
+    const ready = await request(app.getHttpServer()).get('/health/ready').expect(200);
+    expect(ready.body.data.status).toBe('ready');
+    expect(ready.body.data.checks).toEqual({ postgres: 'up', valkey: 'up' });
+  });
+
+  it('exposes public /api/v1/app/config and protects private routes by default', async () => {
+    const cfg = await request(app.getHttpServer()).get('/api/v1/app/config').expect(200);
+    expect(cfg.body.data.appName).toBe('AnexTicket');
+    expect(cfg.body.data.features.adminMfaRequired).toBe(true);
+
+    await request(app.getHttpServer()).get('/api/v1/settings/master-data').expect(401);
+    await request(app.getHttpServer()).get('/api/v1/admin/audit-logs').expect(401);
+  });
+
+  it('enforces Admin mandatory TOTP 2FA (first-time QR setup + verify), audit access, and hash-chain verification', async () => {
+    // Reset admin MFA state to verify full first-time QR enrollment end-to-end
+    await prisma.user.update({
+      where: { email: 'admin@anexticket.local' },
+      data: { mfaEnabled: false, totpSecretEnc: null },
+    });
+
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({
+        identifier: 'admin@anexticket.local',
+        password: SEED_PASSWORD,
+        portal: 'ADMIN',
+      })
+      .expect(200);
+
+    expect(loginRes.body.data.requiresMfa).toBe(true);
+    expect(loginRes.body.data.mfaSetupRequired).toBe(true);
+    expect(loginRes.body.data.challengeToken).toBeTruthy();
+    expect(loginRes.body.data.accessToken).toBeUndefined();
+
+    // First-time setup returns secret + otpauthUri containing AnexTicket issuer & email
+    const setupRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/2fa/setup')
+      .send({ challengeToken: loginRes.body.data.challengeToken })
+      .expect(200);
+    expect(setupRes.body.data.otpauthUri).toContain('otpauth://totp/AnexTicket');
+    expect(setupRes.body.data.otpauthUri).toContain('admin%40anexticket.local');
+
+    const code = generateTotpCode(setupRes.body.data.secret);
+    const mfaRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/2fa/verify')
+      .send({ challengeToken: loginRes.body.data.challengeToken, code })
+      .expect(200);
+
+    const token = mfaRes.body.data.accessToken as string;
+    expect(token).toBeTruthy();
+    expect(mfaRes.body.data.user.roles).toContain('SUPER_ADMIN');
+
+    // Second login must now require MFA_VERIFY (mfaSetupRequired: false)
+    const secondLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({
+        identifier: 'admin@anexticket.local',
+        password: SEED_PASSWORD,
+        portal: 'ADMIN',
+      })
+      .expect(200);
+    expect(secondLogin.body.data.requiresMfa).toBe(true);
+    expect(secondLogin.body.data.mfaSetupRequired).toBe(false);
+
+    const meRes = await request(app.getHttpServer())
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(meRes.body.data.email).toBe('admin@anexticket.local');
+
+    const geoRes = await request(app.getHttpServer())
+      .get('/api/v1/geo/pincodes/600040')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(geoRes.body.data[0].district).toBe('Chennai');
+
+    const verifyRes = await request(app.getHttpServer())
+      .get('/api/v1/admin/audit-logs/verify')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    expect(verifyRes.body.data.valid).toBe(true);
+
+    // Leave local dev admin unenrolled so user can scan QR on next browser login
+    await prisma.user.update({
+      where: { email: 'admin@anexticket.local' },
+      data: { mfaEnabled: false, totpSecretEnc: null },
+    });
+  });
+
+  it('denies Support Agent from reading audit logs (RBAC)', async () => {
+    const loginRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({
+        identifier: 'support@anexticket.local',
+        password: SEED_PASSWORD,
+        portal: 'ADMIN',
+      })
+      .expect(200);
+    const mfaRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/2fa/verify')
+      .send({
+        challengeToken: loginRes.body.data.challengeToken,
+        code: generateTotpCode(SEED_TOTP_SECRET),
+      })
+      .expect(200);
+
+    const token = mfaRes.body.data.accessToken as string;
+    await request(app.getHttpServer())
+      .get('/api/v1/admin/audit-logs')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(403);
+  });
+
+  it('rotates opaque refresh tokens and revokes family on reuse outside grace window', async () => {
+    const agent = request.agent(app.getHttpServer());
+    const login = await agent
+      .post('/api/v1/auth/login')
+      .send({
+        identifier: 'partner@anexticket.local',
+        password: SEED_PASSWORD,
+        portal: 'PARTNER',
+      })
+      .expect(200);
+    expect(login.body.data.accessToken).toBeTruthy();
+
+    const firstCookies = login.headers['set-cookie'] as unknown as string[];
+    const oldRefreshCookie = firstCookies.find((c) => c.startsWith('at_refresh='))!.split(';')[0];
+
+    const rotated = await agent.post('/api/v1/auth/refresh').expect(200);
+    expect(rotated.body.data.accessToken).toBeTruthy();
+
+    // Expire grace window in DB to simulate delayed attacker replay
+    await prisma.$executeRaw`UPDATE "sessions" SET "grace_expires_at" = NOW() - INTERVAL '5 seconds' WHERE "rotated_at" IS NOT NULL`;
+
+    const replay = await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', [oldRefreshCookie])
+      .expect(401);
+    expect(replay.body.error.code).toBe('REFRESH_TOKEN_REUSED');
+
+    // Legitimate rotated token in same family must now be revoked too
+    const afterRevoke = await agent.post('/api/v1/auth/refresh').expect(401);
+    expect(afterRevoke.body.error.code).toBe('SESSION_REVOKED');
+  });
+
+  it('blocks OTP brute force after 5 wrong attempts', async () => {
+    const phone = '+919888877776';
+    await redis.client.del(`otp:send:15m:${phone}`, `otp:send:day:${phone}`);
+    await prisma.otpRequest.deleteMany({ where: { phone } });
+
+    const sendRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/otp/send')
+      .send({ phone, audience: 'CUSTOMER' })
+      .expect(200);
+    const otp = sendRes.body.data.devPreviewOtp as string;
+    const wrongOtp = otp === '000000' ? '111111' : '000000';
+
+    for (let i = 0; i < 4; i++) {
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/otp/verify')
+        .send({ phone, code: wrongOtp, audience: 'CUSTOMER' })
+        .expect(401);
+    }
+
+    const fifth = await request(app.getHttpServer())
+      .post('/api/v1/auth/otp/verify')
+      .send({ phone, code: wrongOtp, audience: 'CUSTOMER' })
+      .expect(429);
+    expect(fifth.body.error.code).toBe('OTP_ATTEMPTS_EXCEEDED');
+
+    // Even the real OTP must now fail after lockout
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/otp/verify')
+      .send({ phone, code: otp, audience: 'CUSTOMER' })
+      .expect(429);
+  });
+
+  it('enforces PostgreSQL Row-Level Security on partner-scoped tables using app_rw', async () => {
+    const partners = await prisma.partner.findMany({ orderBy: { legalName: 'asc' } });
+    expect(partners.length).toBeGreaterThanOrEqual(2);
+    const partnerA = partners[0];
+
+    const visibleRows = await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL ROLE app_rw`);
+      await tx.$executeRaw`SELECT set_config('app.partner_id', ${partnerA.id}, true)`;
+      return tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "partners"`;
+    });
+
+    expect(visibleRows).toHaveLength(1);
+    expect(visibleRows[0].id).toBe(partnerA.id);
+  });
+
+  it('prevents mutation of append-only audit_logs via DB trigger', async () => {
+    await expect(
+      prisma.$executeRaw`UPDATE "audit_logs" SET "action" = 'TAMPERED' WHERE "id" = (SELECT MIN("id") FROM "audit_logs")`,
+    ).rejects.toThrow(/append-only/);
+  });
+});

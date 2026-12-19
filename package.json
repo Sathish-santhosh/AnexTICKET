@@ -1,0 +1,42 @@
+{
+  "name": "anexticket",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AnexTicket — Enterprise CCTV Service Partner Network Platform",
+  "packageManager": "pnpm@12.23.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "predev": "pnpm --filter @anexticket/shared --filter @anexticket/api-client build",
+    "dev": "turbo run dev --concurrency=10",
+    "dev:api": "pnpm --filter @anexticket/api dev",
+    "dev:portal": "pnpm --filter @anexticket/portal-web dev",
+    "dev:admin": "pnpm --filter @anexticket/admin-web dev",
+    "dev:data": "node scripts/dev-data.mjs",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:e2e": "pnpm --filter @anexticket/api test:e2e",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,yml,yaml}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,md,yml,yaml}\"",
+    "db:generate": "pnpm --filter @anexticket/api db:generate",
+    "db:migrate": "pnpm --filter @anexticket/api db:migrate",
+    "db:migrate:deploy": "pnpm --filter @anexticket/api db:migrate:deploy",
+    "db:seed": "pnpm --filter @anexticket/api db:seed",
+    "openapi:export": "pnpm --filter @anexticket/api openapi:export",
+    "api-client:generate": "pnpm openapi:export && pnpm --filter @anexticket/api-client generate",
+    "infra:up": "docker compose --env-file .env -f infra/docker/docker-compose.local.yml up -d",
+    "infra:up:s3": "docker compose --env-file .env -f infra/docker/docker-compose.local.yml --profile s3 up -d",
+    "infra:down": "docker compose --env-file .env -f infra/docker/docker-compose.local.yml down",
+    "infra:logs": "docker compose --env-file .env -f infra/docker/docker-compose.local.yml logs -f",
+    "data:test": "python -m pytest services/data-service/tests"
+  },
+  "devDependencies": {
+    "prettier": "^3.5.3",
+    "turbo": "^2.5.4",
+    "typescript": "^5.8.3"
+  }
+}

@@ -1,0 +1,446 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// Enums
+// =============================================================================
+
+enum UserType {
+  ADMIN
+  PARTNER_USER
+  ENGINEER
+  CUSTOMER
+
+  @@map("user_type")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+  PENDING
+
+  @@map("user_status")
+}
+
+enum PartnerApprovalStatus {
+  DRAFT
+  PENDING_REVIEW
+  INFO_REQUESTED
+  APPROVED
+  REJECTED
+
+  @@map("partner_approval_status")
+}
+
+enum PartnerStatus {
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+
+  @@map("partner_status")
+}
+
+enum PartnerTierCode {
+  A
+  B
+  C
+
+  @@map("partner_tier_code")
+}
+
+enum OtpPurpose {
+  LOGIN
+  ARRIVAL
+  COMPLETION
+
+  @@map("otp_purpose")
+}
+
+enum PriorityLevel {
+  CRITICAL
+  HIGH
+  NORMAL
+  LOW
+
+  @@map("priority_level")
+}
+
+enum SlaCalendarType {
+  BUSINESS_HOURS
+  ALWAYS_24X7
+
+  @@map("sla_calendar_type")
+}
+
+// =============================================================================
+// Identity, RBAC & Sessions
+// =============================================================================
+
+model User {
+  id                String     @id @db.Uuid
+  userType          UserType   @map("user_type")
+  phone             String?    @unique @db.VarChar(20)
+  email             String?    @unique @db.VarChar(255)
+  fullName          String     @map("full_name") @db.VarChar(150)
+  passwordHash      String?    @map("password_hash") @db.Text
+  status            UserStatus @default(ACTIVE)
+  mfaEnabled        Boolean    @default(false) @map("mfa_enabled")
+  totpSecretEnc     String?    @map("totp_secret_enc") @db.Text
+  preferredLanguage String     @default("en") @map("preferred_language") @db.VarChar(5)
+  sessionEpoch      Int        @default(1) @map("session_epoch")
+  failedLoginCount  Int        @default(0) @map("failed_login_count")
+  lockedUntil       DateTime?  @map("locked_until") @db.Timestamptz(6)
+  lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(6)
+  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(6)
+
+  userRoles     UserRole[]
+  sessions      Session[]
+  partnerLink   PartnerUser?
+  loginAttempts LoginAttempt[]
+  auditLogs     AuditLog[]     @relation("AuditActor")
+
+  @@index([userType, status])
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @db.Uuid
+  code        String   @unique @db.VarChar(60)
+  name        String   @db.VarChar(100)
+  description String?  @db.VarChar(300)
+  scope       UserType
+  isSystem    Boolean  @default(true) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+  userRoles       UserRole[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @db.Uuid
+  code        String   @unique @db.VarChar(80)
+  description String   @db.VarChar(250)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId     String   @map("user_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model Session {
+  id                 String    @id @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  familyId           String    @map("family_id") @db.Uuid
+  tokenHash          String    @unique @map("token_hash") @db.VarChar(128)
+  parentId           String?   @map("parent_id") @db.Uuid
+  replacedByTokenEnc String?   @map("replaced_by_token_enc") @db.Text
+  graceExpiresAt     DateTime? @map("grace_expires_at") @db.Timestamptz(6)
+  deviceId           String?   @map("device_id") @db.VarChar(128)
+  ipAddress          String?   @map("ip_address") @db.VarChar(64)
+  userAgent          String?   @map("user_agent") @db.VarChar(512)
+  rotatedAt          DateTime? @map("rotated_at") @db.Timestamptz(6)
+  revokedAt          DateTime? @map("revoked_at") @db.Timestamptz(6)
+  lastActiveAt       DateTime  @default(now()) @map("last_active_at") @db.Timestamptz(6)
+  expiresAt          DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([familyId])
+  @@map("sessions")
+}
+
+model OtpRequest {
+  id         String     @id @db.Uuid
+  phone      String     @db.VarChar(20)
+  purpose    OtpPurpose
+  otpHash    String     @map("otp_hash") @db.VarChar(128)
+  attempts   Int        @default(0)
+  maxAttempts Int       @default(5) @map("max_attempts")
+  ipAddress  String?    @map("ip_address") @db.VarChar(64)
+  deviceId   String?    @map("device_id") @db.VarChar(128)
+  expiresAt  DateTime   @map("expires_at") @db.Timestamptz(6)
+  verifiedAt DateTime?  @map("verified_at") @db.Timestamptz(6)
+  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([phone, purpose, createdAt])
+  @@map("otp_requests")
+}
+
+model LoginAttempt {
+  id          String   @id @db.Uuid
+  userId      String?  @map("user_id") @db.Uuid
+  identifier  String   @db.VarChar(255)
+  method      String   @db.VarChar(30)
+  success     Boolean
+  reason      String?  @db.VarChar(120)
+  ipAddress   String?  @map("ip_address") @db.VarChar(64)
+  userAgent   String?  @map("user_agent") @db.VarChar(512)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([identifier, createdAt])
+  @@map("login_attempts")
+}
+
+// =============================================================================
+// Partner Tenant Stub (anchors PostgreSQL RLS from Phase 1)
+// =============================================================================
+
+model Partner {
+  id              String                @id @db.Uuid
+  legalName       String                @map("legal_name") @db.VarChar(200)
+  tradeName       String?               @map("trade_name") @db.VarChar(200)
+  entityType      String                @map("entity_type") @db.VarChar(60)
+  gstin           String?               @unique @db.VarChar(20)
+  pan             String?               @db.VarChar(15)
+  approvalStatus  PartnerApprovalStatus @default(DRAFT) @map("approval_status")
+  status          PartnerStatus         @default(ACTIVE)
+  tier            PartnerTierCode       @default(C)
+  maxOpenTickets  Int                   @default(5) @map("max_open_tickets")
+  maxRadiusKm     Int                   @default(10) @map("max_radius_km")
+  openTicketCount Int                   @default(0) @map("open_ticket_count")
+  documentsValid  Boolean               @default(false) @map("documents_valid")
+  ratingAvg       Decimal               @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partnerUsers PartnerUser[]
+
+  @@index([approvalStatus, status])
+  @@map("partners")
+}
+
+model PartnerUser {
+  id        String   @id @db.Uuid
+  partnerId String   @map("partner_id") @db.Uuid
+  userId    String   @unique @map("user_id") @db.Uuid
+  title     String?  @db.VarChar(80)
+  isOwner   Boolean  @default(false) @map("is_owner")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId])
+  @@map("partner_users")
+}
+
+// =============================================================================
+// Audit Logs (Append-only, SHA-256 Hash Chain), Outbox & Idempotency
+// =============================================================================
+
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  action      String   @db.VarChar(120)
+  entity      String   @db.VarChar(80)
+  entityId    String?  @map("entity_id") @db.VarChar(100)
+  before      Json?    @db.JsonB
+  after       Json?    @db.JsonB
+  reason      String?  @db.VarChar(500)
+  ipAddress   String?  @map("ip_address") @db.VarChar(64)
+  userAgent   String?  @map("user_agent") @db.VarChar(512)
+  requestId   String?  @map("request_id") @db.VarChar(100)
+  prevHash    String   @map("prev_hash") @db.VarChar(64)
+  rowHash     String   @map("row_hash") @db.VarChar(64)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actor User? @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+  @@index([actorUserId, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model OutboxEvent {
+  id          String    @id @db.Uuid
+  aggregate   String    @db.VarChar(80)
+  aggregateId String    @map("aggregate_id") @db.VarChar(100)
+  type        String    @db.VarChar(120)
+  payload     Json      @db.JsonB
+  traceparent String?   @db.VarChar(128)
+  attempts    Int       @default(0)
+  publishedAt DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([publishedAt, createdAt])
+  @@index([aggregate, aggregateId])
+  @@map("outbox_events")
+}
+
+model IdempotencyKey {
+  userId         String   @map("user_id") @db.Uuid
+  key            String   @db.VarChar(128)
+  requestHash    String   @map("request_hash") @db.VarChar(64)
+  responseStatus Int      @map("response_status")
+  responseBody   Json     @map("response_body") @db.JsonB
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@id([userId, key])
+  @@index([expiresAt])
+  @@map("idempotency_keys")
+}
+
+// =============================================================================
+// Master Data & Configurable Policies
+// =============================================================================
+
+model ServiceCategory {
+  id          String   @id @db.Uuid
+  code        String   @unique @db.VarChar(60)
+  name        String   @db.VarChar(120)
+  description String?  @db.VarChar(400)
+  sortOrder   Int      @default(0) @map("sort_order")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  issueTypes IssueType[]
+
+  @@map("service_categories")
+}
+
+model IssueType {
+  id                String        @id @db.Uuid
+  serviceCategoryId String        @map("service_category_id") @db.Uuid
+  code              String        @unique @db.VarChar(80)
+  name              String        @db.VarChar(150)
+  defaultPriority   PriorityLevel @default(NORMAL) @map("default_priority")
+  isActive          Boolean       @default(true) @map("is_active")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  serviceCategory ServiceCategory @relation(fields: [serviceCategoryId], references: [id], onDelete: Restrict)
+
+  @@index([serviceCategoryId])
+  @@map("issue_types")
+}
+
+model DeviceType {
+  id        String   @id @db.Uuid
+  code      String   @unique @db.VarChar(60)
+  name      String   @db.VarChar(120)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("device_types")
+}
+
+model Brand {
+  id        String   @id @db.Uuid
+  code      String   @unique @db.VarChar(60)
+  name      String   @db.VarChar(120)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("brands")
+}
+
+model SlaPolicy {
+  id                   String          @id @db.Uuid
+  priority             PriorityLevel   @unique
+  assignWithinMinutes  Int             @map("assign_within_minutes")
+  reachWithinMinutes   Int             @map("reach_within_minutes")
+  completeWithinMinutes Int            @map("complete_within_minutes")
+  reminderAfterMinutes Int             @map("reminder_after_minutes")
+  escalateAfterMinutes Int             @map("escalate_after_minutes")
+  calendar             SlaCalendarType
+  isActive             Boolean         @default(true) @map("is_active")
+  version              Int             @default(1)
+  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("sla_policies")
+}
+
+model DispatchPolicy {
+  id            String   @id @db.Uuid
+  waveNo        Int      @unique @map("wave_no")
+  minRadiusKm   Int      @map("min_radius_km")
+  maxRadiusKm   Int      @map("max_radius_km")
+  maxPartners   Int      @map("max_partners")
+  windowMinutes Int      @map("window_minutes")
+  isActive      Boolean  @default(true) @map("is_active")
+  version       Int      @default(1)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("dispatch_policies")
+}
+
+model HolidayCalendar {
+  id        String   @id @db.Uuid
+  date      DateTime @db.Date
+  stateCode String?  @map("state_code") @db.VarChar(10)
+  name      String   @db.VarChar(150)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([date, stateCode])
+  @@index([stateCode, date])
+  @@map("holiday_calendar")
+}
+
+model NotificationTemplate {
+  id            String   @id @db.Uuid
+  code          String   @db.VarChar(100)
+  channel       String   @db.VarChar(20)
+  language      String   @db.VarChar(5)
+  version       Int      @default(1)
+  dltTemplateId String?  @map("dlt_template_id") @db.VarChar(100)
+  subject       String?  @db.VarChar(200)
+  body          String   @db.Text
+  isActive      Boolean  @default(true) @map("is_active")
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([code, channel, language, version])
+  @@map("notification_templates")
+}
+
+model AppSetting {
+  key         String   @id @db.VarChar(100)
+  value       Json     @db.JsonB
+  description String?  @db.VarChar(500)
+  version     Int      @default(1)
+  updatedBy   String?  @map("updated_by") @db.Uuid
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("app_settings")
+}

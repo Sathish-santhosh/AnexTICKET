@@ -1,0 +1,38 @@
+# Node & pnpm
+node_modules/
+.pnpm-store/
+.turbo/
+dist/
+build/
+.next/
+out/
+coverage/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+!**/test/fixtures/**
+
+# Python
+services/data-service/.venv/
+services/data-service/__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Generated / temp
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+tmp/
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+.idea/

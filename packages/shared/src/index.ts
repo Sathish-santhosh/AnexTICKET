@@ -1,0 +1,9 @@
+/**
+ * AnexTicket Shared Domain Constants, RBAC Matrix, Schemas & Brand Tokens
+ * Aligned with CCTV Platform Project Pack v3.1 (docs 01 & 02).
+ */
+export * from './enums';
+export * from './permissions';
+export * from './schemas';
+export * from './api-types';
+export * from './brand';

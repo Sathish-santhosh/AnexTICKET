@@ -1,0 +1,114 @@
+import crypto from 'crypto';
+import { z } from 'zod';
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  APP_NAME: z.string().default('AnexTicket'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  DATABASE_URL: z.string().min(1),
+  DATABASE_RW_URL: z.string().optional(),
+  REDIS_URL: z.string().default('redis://localhost:6379'),
+  CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000,http://localhost:3001'),
+  COOKIE_SECURE: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
+  COOKIE_DOMAIN: z.string().optional(),
+  SWAGGER_ENABLED: z
+    .string()
+    .optional()
+    .transform((v) => v !== 'false'),
+  JWT_KID: z.string().default('anexticket-dev-key-1'),
+  JWT_PRIVATE_KEY_PEM: z.string().optional(),
+  JWT_PUBLIC_KEY_PEM: z.string().optional(),
+  JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  JWT_ADMIN_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(1800).default(600),
+  JWT_ISSUER: z.string().default('anexticket-api'),
+  JWT_AUDIENCE: z.string().default('anexticket-clients'),
+  OTP_HMAC_PEPPER: z.string().min(32),
+  CSRF_SECRET: z.string().min(32),
+  INTERNAL_SERVICE_JWT_SECRET: z.string().min(32),
+  DATA_ENCRYPTION_KEY: z.string().min(32),
+  OTP_PROVIDER: z.enum(['console', 'msg91']).default('console'),
+  DEV_EXPOSE_OTP_PREVIEW: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
+  SMTP_HOST: z.string().default('localhost'),
+  SMTP_PORT: z.coerce.number().int().default(1025),
+  SMTP_FROM: z.string().default('no-reply@anexticket.local'),
+  DATA_SERVICE_URL: z.string().optional(),
+  NEXT_PUBLIC_SUPPORT_PHONE: z.string().default('+91 1800-000-0000'),
+  NEXT_PUBLIC_SUPPORT_EMAIL: z.string().default('support@anexticket.local'),
+});
+
+export type AppEnv = z.infer<typeof envSchema> & {
+  resolvedJwtPrivateKeyPem: string;
+  resolvedJwtPublicKeyPem: string;
+  allowedOrigins: string[];
+};
+
+let cachedEnv: AppEnv | null = null;
+
+export function loadEnv(): AppEnv {
+  if (cachedEnv) return cachedEnv;
+
+  const parsed = envSchema.safeParse(process.env);
+  if (!parsed.success) {
+    const formatted = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+    throw new Error(`Invalid environment configuration: ${formatted}`);
+  }
+
+  const env = parsed.data;
+  const isProd = env.NODE_ENV === 'production';
+
+  // Production guardrails: forbid dev placeholder secrets & require explicit ES256 keys
+  if (isProd) {
+    const secrets = [
+      ['OTP_HMAC_PEPPER', env.OTP_HMAC_PEPPER],
+      ['CSRF_SECRET', env.CSRF_SECRET],
+      ['INTERNAL_SERVICE_JWT_SECRET', env.INTERNAL_SERVICE_JWT_SECRET],
+      ['DATA_ENCRYPTION_KEY', env.DATA_ENCRYPTION_KEY],
+    ] as const;
+    for (const [name, value] of secrets) {
+      if (value.startsWith('dev-only') || value.startsWith('ci-only')) {
+        throw new Error(`Production startup refused: ${name} uses a placeholder value`);
+      }
+    }
+    if (!env.JWT_PRIVATE_KEY_PEM || !env.JWT_PUBLIC_KEY_PEM) {
+      throw new Error(
+        'Production startup refused: JWT_PRIVATE_KEY_PEM and JWT_PUBLIC_KEY_PEM are required',
+      );
+    }
+  }
+
+  let privateKeyPem = env.JWT_PRIVATE_KEY_PEM?.replace(/\\n/g, '\n');
+  let publicKeyPem = env.JWT_PUBLIC_KEY_PEM?.replace(/\\n/g, '\n');
+
+  if (!privateKeyPem || !publicKeyPem) {
+    const pair = crypto.generateKeyPairSync('ec', {
+      namedCurve: 'prime256v1',
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
+    privateKeyPem = pair.privateKey;
+    publicKeyPem = pair.publicKey;
+  }
+
+  const allowedOrigins = env.CORS_ALLOWED_ORIGINS.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
+  cachedEnv = {
+    ...env,
+    resolvedJwtPrivateKeyPem: privateKeyPem,
+    resolvedJwtPublicKeyPem: publicKeyPem,
+    allowedOrigins,
+  };
+  return cachedEnv;
+}
+
+export function resetEnvCacheForTests(): void {
+  cachedEnv = null;
+}

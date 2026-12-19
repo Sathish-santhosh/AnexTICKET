@@ -1,0 +1,65 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+
+  html.lenis,
+  html.lenis body {
+    height: auto;
+  }
+
+  .lenis.lenis-smooth {
+    scroll-behavior: auto !important;
+  }
+
+  .lenis.lenis-smooth [data-lenis-prevent] {
+    overscroll-behavior: contain;
+  }
+
+  .lenis.lenis-stopped {
+    overflow: hidden;
+  }
+
+  body {
+    @apply bg-[#F6F8FC] text-ink-900 antialiased selection:bg-navy-900/15 selection:text-navy-900;
+    background-image:
+      radial-gradient(ellipse 75% 45% at 10% -5%, rgba(10, 10, 108, 0.07), transparent 55%),
+      radial-gradient(ellipse 55% 40% at 92% 0%, rgba(67, 148, 149, 0.09), transparent 55%),
+      radial-gradient(ellipse 45% 35% at 85% 95%, rgba(233, 107, 86, 0.07), transparent 55%);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+}
+
+@layer components {
+  .glass-panel {
+    @apply rounded-2xl border border-navy-900/10 bg-white/90 shadow-glass backdrop-blur-xl;
+  }
+
+  .glass-card {
+    @apply rounded-xl border border-slate-200/90 bg-white shadow-soft transition-all duration-200 hover:-translate-y-0.5 hover:border-royal-600/35 hover:shadow-glass;
+  }
+
+  .btn-royal {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-navy-900 via-royal-700 to-royal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-royal transition-all duration-200 hover:brightness-110 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-royal-600 focus:ring-offset-2 focus:ring-offset-white;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-ink-900 transition-all duration-150 hover:border-navy-900/25 hover:bg-navy-50/70 focus:outline-none focus:ring-2 focus:ring-royal-500;
+  }
+
+  .input-light {
+    @apply w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-slate-400 transition-all focus:border-navy-900 focus:outline-none focus:ring-2 focus:ring-royal-600/20 disabled:bg-slate-50 disabled:text-slate-500;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

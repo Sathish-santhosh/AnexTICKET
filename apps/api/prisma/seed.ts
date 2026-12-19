@@ -1,0 +1,719 @@
+import 'dotenv/config';
+import { hash } from '@node-rs/argon2';
+import {
+  PartnerApprovalStatus,
+  PartnerStatus,
+  PartnerTierCode,
+  PrismaClient,
+  PriorityLevel,
+  SlaCalendarType,
+  UserStatus,
+  UserType,
+} from '@prisma/client';
+import { PERMISSIONS, ROLE_PERMISSION_MATRIX, RoleCode } from '@anexticket/shared';
+import { computeAuditRowHash, encryptSecret } from '../src/common/crypto/crypto.util';
+import { newId } from '../src/common/utils/uuid';
+
+const prisma = new PrismaClient();
+
+const ROLE_META: Record<RoleCode, { name: string; description: string; scope: UserType }> = {
+  SUPER_ADMIN: {
+    name: 'Super Admin',
+    description: 'Platform settings, admin users, policies, final approvals, and audit logs',
+    scope: UserType.ADMIN,
+  },
+  OPERATIONS_MANAGER: {
+    name: 'Operations Manager',
+    description: 'Monitor requests, handle unassigned/escalated jobs, reassign, suspend partners',
+    scope: UserType.ADMIN,
+  },
+  VERIFICATION_OFFICER: {
+    name: 'Verification Officer',
+    description: 'Review partner applications, documents, financials, and assign tiers',
+    scope: UserType.ADMIN,
+  },
+  SUPPORT_AGENT: {
+    name: 'Support Agent',
+    description: 'Customer/partner queries, timelines, complaint intake (no financial docs)',
+    scope: UserType.ADMIN,
+  },
+  MANAGEMENT_VIEWER: {
+    name: 'Management Viewer',
+    description: 'Read-only access to dashboards and reports',
+    scope: UserType.ADMIN,
+  },
+  PARTNER_OWNER: {
+    name: 'Partner Owner',
+    description: 'Full access to own partner company, financials, users, engineers, and tickets',
+    scope: UserType.PARTNER_USER,
+  },
+  PARTNER_MANAGER: {
+    name: 'Partner Manager / Dispatcher',
+    description: 'Accept/reject offers, assign engineers, and track partner tickets',
+    scope: UserType.PARTNER_USER,
+  },
+  ENGINEER: {
+    name: 'Field Engineer',
+    description: 'Execute assigned field visits, upload evidence, and verify completion OTP',
+    scope: UserType.ENGINEER,
+  },
+  CUSTOMER: {
+    name: 'Customer',
+    description: 'Manage sites/devices, raise CCTV service requests, confirm completion, rate',
+    scope: UserType.CUSTOMER,
+  },
+};
+
+const SEED_DEV_PASSWORD = process.env.SEED_DEMO_PASSWORD || 'AnexTicket@2027!';
+// Deterministic base32 TOTP secret for LOCAL DEVELOPMENT ONLY (never use in production!)
+const SEED_ADMIN_TOTP_SECRET =
+  process.env.SEED_ADMIN_TOTP_SECRET || 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+const DATA_ENCRYPTION_KEY =
+  process.env.DATA_ENCRYPTION_KEY ||
+  'dev-only-replace-with-64-hex-chars-data-enc-key-0123456789abcdef';
+
+async function main() {
+  console.log('Seeding AnexTicket Phase 1 foundation data...');
+
+  // 1. Permissions
+  const permissionMap = new Map<string, string>();
+  for (const code of PERMISSIONS) {
+    const existing = await prisma.permission.findUnique({ where: { code } });
+    const record =
+      existing ??
+      (await prisma.permission.create({
+        data: {
+          id: newId(),
+          code,
+          description: `Permission: ${code}`,
+        },
+      }));
+    permissionMap.set(code, record.id);
+  }
+
+  // 2. Roles & Role-Permission links
+  const roleMap = new Map<RoleCode, string>();
+  for (const [code, meta] of Object.entries(ROLE_META) as [RoleCode, (typeof ROLE_META)[RoleCode]][]) {
+    const existing = await prisma.role.findUnique({ where: { code } });
+    const role =
+      existing ??
+      (await prisma.role.create({
+        data: {
+          id: newId(),
+          code,
+          name: meta.name,
+          description: meta.description,
+          scope: meta.scope,
+          isSystem: true,
+        },
+      }));
+    roleMap.set(code, role.id);
+
+    for (const permCode of ROLE_PERMISSION_MATRIX[code]) {
+      const permissionId = permissionMap.get(permCode);
+      if (!permissionId) continue;
+      await prisma.rolePermission.upsert({
+        where: { roleId_permissionId: { roleId: role.id, permissionId } },
+        update: {},
+        create: { roleId: role.id, permissionId },
+      });
+    }
+  }
+
+  // 3. Service categories & issue types (AnexGATE / AnexSECURE multi-product catalog)
+  const categories = [
+    {
+      code: 'CCTV',
+      name: 'CCTV & Surveillance',
+      description: 'IP/HD cameras, DVR/NVR repair, storage replacement, new point installation',
+      sortOrder: 1,
+      issues: [
+        { code: 'CCTV_ALL_CAMERAS_DOWN', name: 'All cameras down', priority: PriorityLevel.CRITICAL },
+        { code: 'CCTV_RECORDING_STOPPED', name: 'DVR/NVR not recording', priority: PriorityLevel.HIGH },
+        { code: 'CCTV_SINGLE_CAMERA_OFFLINE', name: 'Single camera offline', priority: PriorityLevel.NORMAL },
+        { code: 'CCTV_BLURRY_VIDEO', name: 'Blurry / distorted video', priority: PriorityLevel.NORMAL },
+        { code: 'CCTV_POWER_SUPPLY_FAULT', name: 'SMPS / power supply fault', priority: PriorityLevel.HIGH },
+        { code: 'CCTV_NEW_INSTALL', name: 'New camera point installation', priority: PriorityLevel.LOW },
+      ],
+    },
+    {
+      code: 'ROUTER',
+      name: 'Routers & Networking',
+      description: 'Enterprise routers, core/access switches, Wi-Fi APs, WAN failover & cabling',
+      sortOrder: 2,
+      issues: [
+        { code: 'ROUTER_SITE_OFFLINE', name: 'Complete site network outage', priority: PriorityLevel.CRITICAL },
+        { code: 'ROUTER_WAN_FAILOVER', name: 'WAN / dual-ISP failover fault', priority: PriorityLevel.HIGH },
+        { code: 'ROUTER_CONFIG_UPDATE', name: 'Routing / VLAN configuration update', priority: PriorityLevel.NORMAL },
+        { code: 'SWITCH_PORT_FAULT', name: 'Switch port / PoE failure', priority: PriorityLevel.NORMAL },
+        { code: 'WIFI_COVERAGE_ISSUE', name: 'Access point drop / slow link', priority: PriorityLevel.LOW },
+      ],
+    },
+    {
+      code: 'FIREWALL',
+      name: 'Firewalls & Network Security',
+      description: 'NGFW/UTM appliances, VPN tunnels, IPS/IDS rules, HA cluster & firmware',
+      sortOrder: 3,
+      issues: [
+        { code: 'FW_APPLIANCE_DOWN', name: 'Firewall appliance down / HA failed', priority: PriorityLevel.CRITICAL },
+        { code: 'FW_VPN_TUNNEL_DOWN', name: 'Site-to-site / SSL VPN tunnel down', priority: PriorityLevel.HIGH },
+        { code: 'FW_POLICY_CHANGE', name: 'Rule / NAT / security policy change', priority: PriorityLevel.NORMAL },
+        { code: 'FW_FIRMWARE_UPGRADE', name: 'Firmware & signature update', priority: PriorityLevel.LOW },
+      ],
+    },
+    {
+      code: 'OT_SHIELD',
+      name: 'OT Shield & Industrial Security',
+      description: 'Industrial OT/ICS gateways, SCADA security sensors, rugged switches & air-gap monitoring',
+      sortOrder: 4,
+      issues: [
+        { code: 'OT_GATEWAY_OFFLINE', name: 'OT Shield gateway offline', priority: PriorityLevel.CRITICAL },
+        { code: 'OT_PROTOCOL_ALERT', name: 'ICS/SCADA anomaly or sensor fault', priority: PriorityLevel.HIGH },
+        { code: 'OT_SEGMENTATION_AUDIT', name: 'Plant network segmentation / commissioning', priority: PriorityLevel.NORMAL },
+        { code: 'OT_PREVENTIVE_CHECK', name: 'OT Shield preventive health check', priority: PriorityLevel.LOW },
+      ],
+    },
+  ];
+
+  for (const cat of categories) {
+    const existing = await prisma.serviceCategory.findUnique({ where: { code: cat.code } });
+    const category =
+      existing ??
+      (await prisma.serviceCategory.create({
+        data: {
+          id: newId(),
+          code: cat.code,
+          name: cat.name,
+          description: cat.description,
+          sortOrder: cat.sortOrder,
+        },
+      }));
+
+    for (const issue of cat.issues) {
+      await prisma.issueType.upsert({
+        where: { code: issue.code },
+        update: { name: issue.name, defaultPriority: issue.priority },
+        create: {
+          id: newId(),
+          serviceCategoryId: category.id,
+          code: issue.code,
+          name: issue.name,
+          defaultPriority: issue.priority,
+        },
+      });
+    }
+  }
+
+  // Deactivate legacy v3 CCTV-only category codes if present from earlier local seeds
+  await prisma.serviceCategory.updateMany({
+    where: { code: { in: ['REPAIR', 'INSTALLATION', 'MAINTENANCE'] } },
+    data: { isActive: false },
+  });
+  await prisma.issueType.updateMany({
+    where: {
+      code: {
+        in: [
+          'ALL_CAMERAS_DOWN',
+          'RECORDING_STOPPED',
+          'SINGLE_CAMERA_OFFLINE',
+          'BLURRY_VIDEO',
+          'POWER_SUPPLY_FAULT',
+          'NEW_SITE_INSTALL',
+          'ADD_CAMERA_POINT',
+          'MOBILE_APP_SETUP',
+          'ROUTINE_CHECKUP',
+          'ANGLE_ADJUSTMENT',
+          'HDD_REPLACEMENT',
+        ],
+      },
+    },
+    data: { isActive: false },
+  });
+
+  // 4. Device types & OEM brands (AnexGATE ecosystem + multi-vendor field gear)
+  for (const [code, name] of [
+    ['CAMERA_IP', 'IP / Dome / Bullet Camera'],
+    ['CAMERA_PTZ', 'PTZ Camera'],
+    ['DVR_NVR', 'DVR / NVR Recorder'],
+    ['ROUTER', 'Enterprise Router'],
+    ['SWITCH_MANAGED', 'Managed / PoE Switch'],
+    ['WIFI_AP', 'Wireless Access Point'],
+    ['FIREWALL_NGFW', 'NGFW / UTM Firewall'],
+    ['OT_SHIELD_GATEWAY', 'OT Shield Industrial Gateway'],
+    ['OT_SENSOR', 'OT / SCADA Security Sensor'],
+    ['SMPS_UPS', 'Power Supply (SMPS / UPS)'],
+    ['CABLING', 'Structured Cabling & Fiber'],
+  ] as const) {
+    await prisma.deviceType.upsert({
+      where: { code },
+      update: { name },
+      create: { id: newId(), code, name },
+    });
+  }
+
+  for (const [code, name] of [
+    ['ANEXGATE', 'AnexGATE'],
+    ['ANEXSECURE', 'AnexSECURE'],
+    ['OT_SHIELD', 'OT Shield'],
+    ['HIKVISION', 'Hikvision'],
+    ['CP_PLUS', 'CP Plus'],
+    ['DAHUA', 'Dahua'],
+    ['CISCO', 'Cisco'],
+    ['FORTINET', 'Fortinet'],
+    ['MIKROTIK', 'MikroTik'],
+    ['OTHER', 'Other / Generic'],
+  ] as const) {
+    await prisma.brand.upsert({
+      where: { code },
+      update: { name },
+      create: { id: newId(), code, name },
+    });
+  }
+
+  // 5. Priority-based SLA policies (doc 01 §5.7, doc 02 §10)
+  const slaPolicies = [
+    {
+      priority: PriorityLevel.CRITICAL,
+      assignWithinMinutes: 60,
+      reachWithinMinutes: 240,
+      completeWithinMinutes: 480,
+      reminderAfterMinutes: 60,
+      escalateAfterMinutes: 120,
+      calendar: SlaCalendarType.ALWAYS_24X7,
+    },
+    {
+      priority: PriorityLevel.HIGH,
+      assignWithinMinutes: 120,
+      reachWithinMinutes: 480,
+      completeWithinMinutes: 1440,
+      reminderAfterMinutes: 240,
+      escalateAfterMinutes: 480,
+      calendar: SlaCalendarType.ALWAYS_24X7,
+    },
+    {
+      priority: PriorityLevel.NORMAL,
+      assignWithinMinutes: 240,
+      reachWithinMinutes: 1440,
+      completeWithinMinutes: 2880,
+      reminderAfterMinutes: 1440,
+      escalateAfterMinutes: 2880,
+      calendar: SlaCalendarType.BUSINESS_HOURS,
+    },
+    {
+      priority: PriorityLevel.LOW,
+      assignWithinMinutes: 480,
+      reachWithinMinutes: 2880,
+      completeWithinMinutes: 4320,
+      reminderAfterMinutes: 2880,
+      escalateAfterMinutes: 4320,
+      calendar: SlaCalendarType.BUSINESS_HOURS,
+    },
+  ];
+
+  for (const policy of slaPolicies) {
+    await prisma.slaPolicy.upsert({
+      where: { priority: policy.priority },
+      update: policy,
+      create: { id: newId(), ...policy },
+    });
+  }
+
+  // 6. Configurable dispatch waves (10 / 25 / 50 km; 10 / 15 / 20 min; 5 partners/wave)
+  const waves = [
+    { waveNo: 1, minRadiusKm: 0, maxRadiusKm: 10, maxPartners: 5, windowMinutes: 10 },
+    { waveNo: 2, minRadiusKm: 10, maxRadiusKm: 25, maxPartners: 5, windowMinutes: 15 },
+    { waveNo: 3, minRadiusKm: 25, maxRadiusKm: 50, maxPartners: 5, windowMinutes: 20 },
+  ];
+  for (const wave of waves) {
+    await prisma.dispatchPolicy.upsert({
+      where: { waveNo: wave.waveNo },
+      update: wave,
+      create: { id: newId(), ...wave },
+    });
+  }
+
+  // 7. National & Tamil Nadu pilot-city sample holidays (2027)
+  const holidays = [
+    { date: new Date('2027-01-14'), stateCode: 'TN', name: 'Pongal' },
+    { date: new Date('2027-01-26'), stateCode: 'ALL', name: 'Republic Day' },
+    { date: new Date('2027-04-14'), stateCode: 'TN', name: 'Tamil New Year' },
+    { date: new Date('2027-08-15'), stateCode: 'ALL', name: 'Independence Day' },
+    { date: new Date('2027-10-02'), stateCode: 'ALL', name: 'Gandhi Jayanti' },
+  ];
+  for (const h of holidays) {
+    await prisma.holidayCalendar.upsert({
+      where: { date_stateCode: { date: h.date, stateCode: h.stateCode } },
+      update: { name: h.name },
+      create: { id: newId(), ...h },
+    });
+  }
+
+  // 8. Notification templates (English baseline; ta/hi added in Phase 5)
+  const templates = [
+    {
+      code: 'OTP_LOGIN',
+      channel: 'SMS',
+      language: 'en',
+      dltTemplateId: 'PENDING_DLT_REGISTRATION',
+      subject: null,
+      body: 'Your AnexSECURE (AnexTicket) verification code is {{otp}}. Valid for 5 minutes. Do not share it with anyone.',
+    },
+    {
+      code: 'TICKET_RECEIVED_CUSTOMER',
+      channel: 'SMS',
+      language: 'en',
+      dltTemplateId: 'PENDING_DLT_REGISTRATION',
+      subject: null,
+      body: 'AnexSECURE received your support request {{ticketNo}} ({{productLine}}). Our team is reviewing and will assign a certified engineer shortly.',
+    },
+    {
+      code: 'PARTNER_APPROVED',
+      channel: 'EMAIL',
+      language: 'en',
+      dltTemplateId: null,
+      subject: 'Your AnexTicket Authorized Partner account is approved',
+      body: 'Congratulations! Your company {{companyName}} is approved as an authorized AnexGATE field partner (Tier {{tier}}).',
+    },
+  ];
+  for (const tpl of templates) {
+    await prisma.notificationTemplate.upsert({
+      where: {
+        code_channel_language_version: {
+          code: tpl.code,
+          channel: tpl.channel,
+          language: tpl.language,
+          version: 1,
+        },
+      },
+      update: { body: tpl.body, subject: tpl.subject },
+      create: { id: newId(), version: 1, ...tpl },
+    });
+  }
+
+  // 9. App settings (tier limits, business hours, dispatch weights, platform rules)
+  const appSettings = [
+    {
+      key: 'tier_limits',
+      description: 'Default max concurrent open requests and coverage radius by tier (doc 01 §5.2)',
+      value: {
+        A: { maxOpenTickets: 30, maxRadiusKm: 50 },
+        B: { maxOpenTickets: 15, maxRadiusKm: 25 },
+        C: { maxOpenTickets: 5, maxRadiusKm: 10, reviewAfterMonths: 3 },
+      },
+    },
+    {
+      key: 'business_hours',
+      description: 'Default business calendar for Normal & Low priority SLA clocks (IST)',
+      value: {
+        timezone: 'Asia/Kolkata',
+        startHour: 8,
+        endHour: 20,
+        workingDays: [1, 2, 3, 4, 5, 6],
+      },
+    },
+    {
+      key: 'dispatch_weights',
+      description: 'Weighted partner ranking formula coefficients (doc 02 §8.2)',
+      value: {
+        distance: 0.4,
+        rating: 0.2,
+        acceptance: 0.15,
+        capacity: 0.15,
+        tier: 0.1,
+      },
+    },
+    {
+      key: 'ticket_rules',
+      description: 'Admin-first triage, geofence, OTP, reopen, and auto-complete policy knobs (v4.0)',
+      value: {
+        allocationMode: 'ADMIN_FIRST_ALLOCATION',
+        customerWhiteLabelBrand: 'AnexSECURE',
+        hidePartnerIdentityFromCustomer: true,
+        reachedRadiusMeters: 300,
+        completionOtpExpiryMinutes: 30,
+        completionOtpMaxAttempts: 5,
+        autoCompleteAfterHours: 72,
+        closureWindowHours: 72,
+        reopenWindowDays: 7,
+        reopenPartnerResponseHours: 4,
+      },
+    },
+  ];
+  for (const s of appSettings) {
+    await prisma.appSetting.upsert({
+      where: { key: s.key },
+      update: { value: s.value, description: s.description },
+      create: s,
+    });
+  }
+
+  // 10. Sample Chennai pincodes in PostGIS geo.pincodes (idempotent)
+  const pincodes = [
+    ['600001', 'Chennai GPO', 'Chennai', 'Tamil Nadu', 'TN', 13.0895, 80.2877],
+    ['600004', 'Mylapore', 'Chennai', 'Tamil Nadu', 'TN', 13.0339, 80.2619],
+    ['600017', 'T Nagar', 'Chennai', 'Tamil Nadu', 'TN', 13.0418, 80.2341],
+    ['600020', 'Adyar', 'Chennai', 'Tamil Nadu', 'TN', 13.0012, 80.2565],
+    ['600040', 'Anna Nagar', 'Chennai', 'Tamil Nadu', 'TN', 13.085, 80.2101],
+    ['600042', 'Velachery', 'Chennai', 'Tamil Nadu', 'TN', 12.9815, 80.218],
+    ['600096', 'Perungudi', 'Chennai', 'Tamil Nadu', 'TN', 12.9654, 80.2461],
+    ['600119', 'Sholinganallur', 'Chennai', 'Tamil Nadu', 'TN', 12.901, 80.2279],
+    ['641001', 'Coimbatore HO', 'Coimbatore', 'Tamil Nadu', 'TN', 11.0168, 76.9558],
+    ['560001', 'Bengaluru GPO', 'Bengaluru Urban', 'Karnataka', 'KA', 12.9716, 77.5946],
+    ['400001', 'Mumbai GPO', 'Mumbai', 'Maharashtra', 'MH', 18.9322, 72.8264],
+  ] as const;
+
+  for (const [pincode, office, district, state, stateCode, lat, lon] of pincodes) {
+    await prisma.$executeRaw`
+      INSERT INTO "geo"."pincodes" ("pincode", "office_name", "district", "state", "state_code", "location")
+      VALUES (${pincode}, ${office}, ${district}, ${state}, ${stateCode}, ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)::geography)
+      ON CONFLICT ("pincode", "office_name") DO NOTHING
+    `;
+  }
+
+  // 11. Demo accounts & sample partners (non-production ONLY)
+  if (process.env.NODE_ENV !== 'production') {
+    const passwordHash = await hash(SEED_DEV_PASSWORD, {
+      memoryCost: 19456,
+      timeCost: 2,
+      parallelism: 1,
+    });
+    const encryptedAdminTotp = encryptSecret(SEED_ADMIN_TOTP_SECRET, DATA_ENCRYPTION_KEY);
+
+    // Admin demo accounts start unenrolled so first-time login shows the scannable 2FA QR code
+    // (mandatory enrollment happens before issuing any access token).
+    await upsertDemoUser({
+      email: 'admin@anexticket.local',
+      phone: '+919000000001',
+      fullName: 'AnexTicket Super Admin',
+      userType: UserType.ADMIN,
+      roleCode: 'SUPER_ADMIN',
+      passwordHash,
+      mfaEnabled: false,
+      totpSecretEnc: undefined,
+    });
+
+    // Verification Officer (admin sub-role — pre-enrolled for non-interactive tests if needed)
+    await upsertDemoUser({
+      email: 'verify@anexticket.local',
+      phone: '+919000000002',
+      fullName: 'Priya Nair (Verification)',
+      userType: UserType.ADMIN,
+      roleCode: 'VERIFICATION_OFFICER',
+      passwordHash,
+      mfaEnabled: true,
+      totpSecretEnc: encryptedAdminTotp,
+    });
+
+    // Support Agent (cannot access financial documents)
+    await upsertDemoUser({
+      email: 'support@anexticket.local',
+      phone: '+919000000003',
+      fullName: 'Karthik Rao (Support)',
+      userType: UserType.ADMIN,
+      roleCode: 'SUPPORT_AGENT',
+      passwordHash,
+      mfaEnabled: true,
+      totpSecretEnc: encryptedAdminTotp,
+    });
+
+    // Two Partner companies (used for testing PostgreSQL RLS isolation!)
+    const partnerA = await upsertPartner(
+      '33AABCS1429B1Z5',
+      'Sentinel Secure Vision Pvt Ltd',
+      'Sentinel Vision',
+      PartnerTierCode.A,
+      30,
+      50,
+    );
+    const partnerB = await upsertPartner(
+      '33AAFCK9012M1Z2',
+      'Kavach Eye Technologies LLP',
+      'Kavach Eye',
+      PartnerTierCode.B,
+      15,
+      25,
+    );
+
+    const partnerAOwner = await upsertDemoUser({
+      email: 'partner@anexticket.local',
+      phone: '+919000000010',
+      fullName: 'Arjun Menon',
+      userType: UserType.PARTNER_USER,
+      roleCode: 'PARTNER_OWNER',
+      passwordHash,
+      mfaEnabled: false,
+    });
+    await prisma.partnerUser.upsert({
+      where: { userId: partnerAOwner.id },
+      update: { partnerId: partnerA.id, isOwner: true },
+      create: {
+        id: newId(),
+        partnerId: partnerA.id,
+        userId: partnerAOwner.id,
+        title: 'Managing Director',
+        isOwner: true,
+      },
+    });
+
+    const partnerBOwner = await upsertDemoUser({
+      email: 'partner2@anexticket.local',
+      phone: '+919000000011',
+      fullName: 'Deepa Sundaram',
+      userType: UserType.PARTNER_USER,
+      roleCode: 'PARTNER_OWNER',
+      passwordHash,
+      mfaEnabled: false,
+    });
+    await prisma.partnerUser.upsert({
+      where: { userId: partnerBOwner.id },
+      update: { partnerId: partnerB.id, isOwner: true },
+      create: {
+        id: newId(),
+        partnerId: partnerB.id,
+        userId: partnerBOwner.id,
+        title: 'Designated Partner',
+        isOwner: true,
+      },
+    });
+
+    // Engineer (OTP login)
+    await upsertDemoUser({
+      email: null,
+      phone: '+919000000020',
+      fullName: 'Suresh Kumar',
+      userType: UserType.ENGINEER,
+      roleCode: 'ENGINEER',
+      passwordHash: null,
+      mfaEnabled: false,
+    });
+
+    // Customer (OTP login)
+    await upsertDemoUser({
+      email: 'customer@anexticket.local',
+      phone: '+919000000030',
+      fullName: 'Meera Krishnan',
+      userType: UserType.CUSTOMER,
+      roleCode: 'CUSTOMER',
+      passwordHash: null,
+      mfaEnabled: false,
+    });
+
+    // Genesis audit record (if table empty)
+    const auditCount = await prisma.auditLog.count();
+    if (auditCount === 0) {
+      const createdAt = new Date();
+      const prevHash = '0'.repeat(64);
+      const rowHash = computeAuditRowHash(prevHash, {
+        actorUserId: null,
+        action: 'SYSTEM_SEED_INITIALIZED',
+        entity: 'system',
+        entityId: 'phase-1-foundation',
+        reason: 'Initial AnexTicket Phase 1 master data and RBAC seeded',
+        createdAtIso: createdAt.toISOString(),
+      });
+      await prisma.auditLog.create({
+        data: {
+          actorUserId: null,
+          action: 'SYSTEM_SEED_INITIALIZED',
+          entity: 'system',
+          entityId: 'phase-1-foundation',
+          after: { version: '0.1.0', rolesSeeded: Object.keys(ROLE_META).length },
+          reason: 'Initial AnexTicket Phase 1 master data and RBAC seeded',
+          prevHash,
+          rowHash,
+          createdAt,
+        },
+      });
+    }
+  }
+
+  console.log('Seed complete.');
+  if (process.env.NODE_ENV !== 'production') {
+    console.log('Local demo credentials (non-prod only):');
+    console.log(`  Admin:   admin@anexticket.local   (First login displays scannable 2FA QR code!)`);
+    console.log(`  Verify:  verify@anexticket.local  (TOTP secret: ${SEED_ADMIN_TOTP_SECRET})`);
+    console.log(`  Support: support@anexticket.local (TOTP secret: ${SEED_ADMIN_TOTP_SECRET})`);
+    console.log('  Partner: partner@anexticket.local');
+    console.log('  Customer OTP phone: +919000000030');
+    console.log('  Engineer OTP phone: +919000000020');
+  }
+
+  async function upsertPartner(
+    gstin: string,
+    legalName: string,
+    tradeName: string,
+    tier: PartnerTierCode,
+    maxOpenTickets: number,
+    maxRadiusKm: number,
+  ) {
+    const existing = await prisma.partner.findUnique({ where: { gstin } });
+    if (existing) return existing;
+    return prisma.partner.create({
+      data: {
+        id: newId(),
+        gstin,
+        legalName,
+        tradeName,
+        entityType: 'PRIVATE_LIMITED',
+        approvalStatus: PartnerApprovalStatus.APPROVED,
+        status: PartnerStatus.ACTIVE,
+        tier,
+        maxOpenTickets,
+        maxRadiusKm,
+        documentsValid: true,
+      },
+    });
+  }
+
+  async function upsertDemoUser(params: {
+    email: string | null;
+    phone: string | null;
+    fullName: string;
+    userType: UserType;
+    roleCode: RoleCode;
+    passwordHash: string | null;
+    mfaEnabled: boolean;
+    totpSecretEnc?: string;
+  }) {
+    const existing = params.email
+      ? await prisma.user.findUnique({ where: { email: params.email } })
+      : params.phone
+        ? await prisma.user.findUnique({ where: { phone: params.phone } })
+        : null;
+
+    const user =
+      existing ??
+      (await prisma.user.create({
+        data: {
+          id: newId(),
+          email: params.email,
+          phone: params.phone,
+          fullName: params.fullName,
+          userType: params.userType,
+          passwordHash: params.passwordHash,
+          status: UserStatus.ACTIVE,
+          mfaEnabled: params.mfaEnabled,
+          totpSecretEnc: params.totpSecretEnc ?? null,
+        },
+      }));
+
+    const roleId = roleMap.get(params.roleCode);
+    if (roleId) {
+      await prisma.userRole.upsert({
+        where: { userId_roleId: { userId: user.id, roleId } },
+        update: {},
+        create: { userId: user.id, roleId },
+      });
+    }
+    return user;
+  }
+}
+
+main()
+  .catch((err) => {
+    console.error('Seed failed:', err);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

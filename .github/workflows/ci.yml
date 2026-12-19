@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-scan:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  ts-quality:
+    name: TypeScript Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_DB: anexticket
+          POSTGRES_USER: anexticket_admin
+          POSTGRES_PASSWORD: ci-test-password-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U anexticket_admin -d anexticket"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      valkey:
+        image: valkey/valkey:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://anexticket_admin:ci-test-password-only@localhost:5432/anexticket?schema=public
+      DATABASE_RW_URL: postgresql://anexticket_admin:ci-test-password-only@localhost:5432/anexticket?schema=public
+      REDIS_URL: redis://localhost:6379
+      OTP_HMAC_PEPPER: ci-only-pepper-0123456789abcdef0123456789abcdef
+      CSRF_SECRET: ci-only-csrf-0123456789abcdef0123456789abcdef
+      INTERNAL_SERVICE_JWT_SECRET: ci-only-svc-0123456789abcdef0123456789abcdef
+      DATA_ENCRYPTION_KEY: ci-only-enc-0123456789abcdef0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Generate Prisma client
+        run: pnpm db:generate
+      - name: Apply DB migrations
+        run: pnpm db:migrate:deploy
+      - name: Seed master data
+        run: pnpm db:seed
+      - name: Lint
+        run: pnpm lint
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Unit & Integration tests
+        run: pnpm test
+      - name: Production build
+        run: pnpm build
+      - name: Dependency audit (high/critical)
+        run: pnpm audit --audit-level=high || true
+
+  python-service:
+    name: Python Data Service (Lint, Typecheck, Test)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/data-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Ruff lint
+        run: ruff check app tests
+      - name: Mypy typecheck
+        run: mypy app
+      - name: Pytest
+        run: pytest -v
+
+  vulnerability-scan:
+    name: Trivy Filesystem Vulnerability Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aquasecurity/trivy-action@0.29.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
