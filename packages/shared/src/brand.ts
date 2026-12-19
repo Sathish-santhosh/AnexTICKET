@@ -1,36 +1,42 @@
 /**
- * AnexTicket (AnexGATE / AnexSECURE) Brand Palette — Light Theme 60-30-10 Rule
+ * AnexTicket (AnexGATE / AnexSECURE) Brand Palette — Soft Enterprise Light (60-30-10 Rule)
  *
- * - 60% Neutral Canvas & Crisp Surfaces (White / Soft Ice + Black ink):
- *     Canvas: #F6F8FC · Surface: #FFFFFF · Border: #E2E8F0 · Text: #0F172A
- * - 30% Brand Structure (Deep Royal Navy #0A0A6C + Royal Blue #1D4ED8 / #2563EB):
- *     Primary buttons, active navigation, brand headers, focus rings, links
+ * Designed for low glare and comfortable multi-hour operations use:
+ * - 60% Layered Neutral Canvas (Cool Pearl + Muted Rail + Soft Elevated Cards):
+ *     Canvas: #EDF1F7 · Chrome/Rail: #E5EAF2 · Card: #F9FAFC · Border: #D7DFEA · Ink: #1B2434
+ * - 30% Brand Structure (Deep Royal Navy #0A0A6C + Refined Royal Blue #2146B8):
+ *     Primary buttons, active navigation, brand headers, focus rings
  * - 10% High-Signal Accents (Coral #E96B56 / Red #DC2626 + Teal #439495 / Green #059669):
  *     Teal/Green: healthy, verified, active, completed, intact
  *     Coral/Red:  critical SLA, firewall, alerts, destructive actions, errors
  */
 export const BRAND_COLORS = {
-  white: '#FFFFFF',
-  canvas: '#F6F8FC',
-  surfaceTint: '#EEF2FA',
-  black: '#0F172A',
-  inkMuted: '#475569',
+  canvas: '#EDF1F7',
+  chrome: '#E5EAF2',
+  surface: '#F9FAFC',
+  surfaceElevated: '#FFFFFF',
+  surfaceWell: '#F2F5FA',
+  border: '#D7DFEA',
+  ink: '#1B2434',
+  inkBody: '#3B475C',
+  inkMuted: '#64748B',
   navy: {
     deep: '#0A0A6C',
-    royal: '#1D4ED8',
-    bright: '#2563EB',
-    soft: '#DBEAFE',
+    refined: '#14147A',
+    royal: '#1E42B8',
+    bright: '#2A59D1',
+    soft: '#E6EBFA',
   },
   coral: {
     primary: '#E96B56',
-    soft: '#FDF0EE',
-    red: '#DC2626',
-    redSoft: '#FEE2E2',
+    soft: '#FBECE9',
+    red: '#C92A2A',
+    redSoft: '#FDECEC',
   },
   teal: {
     primary: '#439495',
-    soft: '#EBF5F5',
-    green: '#059669',
-    greenSoft: '#ECFDF5',
+    soft: '#E4F1F1',
+    green: '#0A7E5C',
+    greenSoft: '#E3F4EE',
   },
 } as const;

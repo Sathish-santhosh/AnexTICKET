@@ -1,18 +1,30 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { verify } from '@node-rs/argon2';
-import { Prisma, UserStatus, UserType } from '@prisma/client';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { hash, verify } from '@node-rs/argon2';
+import {
+  CustomerAccountType,
+  PartnerApprovalStatus,
+  PartnerStatus,
+  PartnerTierCode,
+  Prisma,
+  UserStatus,
+  UserType,
+} from '@prisma/client';
 import {
   AuthUserProfile,
   Language,
   LoginResponseData,
+  PartnerRegistrationResponseData,
   PermissionCode,
   RoleCode,
 } from '@anexticket/shared';
 import {
   decryptSecret,
   encryptSecret,
+  generateNumericOtp,
   generateOpaqueToken,
+  hmacSha256Hex,
   sha256Hex,
+  timingSafeEqualHex,
 } from '../../common/crypto/crypto.util';
 import { buildTotpUri, generateTotpSecret, verifyTotpCode } from '../../common/crypto/totp.util';
 import { AppException } from '../../common/exceptions/app-exception';
@@ -23,11 +35,14 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { AuditService } from '../audit/audit.service';
 import { JwtTokenService } from './jwt-token.service';
+import { OTP_DELIVERY_PROVIDER, OtpDeliveryProvider } from './otp-delivery.provider';
 import { OtpService } from './otp.service';
 
 const MAX_FAILED_LOGINS = 5;
 const LOCKOUT_MINUTES = 15;
 const REFRESH_GRACE_MS = 20_000; // 20s parallel-tab rotation grace window (doc 02 §13.1)
+const RESET_CODE_TTL_SECONDS = 600; // 10 minutes
+const RESET_MAX_ATTEMPTS = 5;
 
 const REFRESH_TTL_DAYS: Record<UserType, number> = {
   CUSTOMER: 30,
@@ -53,6 +68,8 @@ export class AuthService {
     private readonly jwtTokens: JwtTokenService,
     private readonly otpService: OtpService,
     private readonly audit: AuditService,
+    @Inject(OTP_DELIVERY_PROVIDER)
+    private readonly deliveryProvider: OtpDeliveryProvider,
   ) {}
 
   async sendOtp(phone: string, meta: RequestMeta) {
@@ -63,7 +80,7 @@ export class AuthService {
     params: {
       phone: string;
       code: string;
-      audience: 'CUSTOMER' | 'ENGINEER';
+      audience: 'CUSTOMER' | 'ENGINEER' | 'PORTAL';
       deviceId?: string;
       preferredLanguage?: Language;
     },
@@ -118,10 +135,14 @@ export class AuthService {
       throw new AppException('ACCOUNT_INACTIVE', 'Account is suspended or inactive', HttpStatus.FORBIDDEN);
     }
 
-    if (user.userType !== params.audience) {
+    const allowedTypes: UserType[] =
+      params.audience === 'PORTAL'
+        ? [UserType.CUSTOMER, UserType.ENGINEER]
+        : [params.audience];
+    if (!allowedTypes.includes(user.userType)) {
       throw new AppException(
         'WRONG_PORTAL',
-        `This phone number is registered for a different account type`,
+        'This phone number is registered for a different account type',
         HttpStatus.FORBIDDEN,
       );
     }
@@ -149,7 +170,7 @@ export class AuthService {
     params: {
       identifier: string;
       password: string;
-      portal: 'ADMIN' | 'PARTNER';
+      portal: 'ADMIN' | 'PARTNER' | 'CUSTOMER' | 'ENGINEER' | 'PORTAL';
       deviceId?: string;
     },
     meta: RequestMeta,
@@ -157,7 +178,11 @@ export class AuthService {
     const normalized = params.identifier.trim().toLowerCase();
     const isEmail = normalized.includes('@');
     const phoneNormalized =
-      !isEmail && /^[6-9]\d{9}$/.test(normalized) ? `+91${normalized}` : normalized;
+      !isEmail && /^[6-9]\d{9}$/.test(normalized.replace(/[\s()-]/g, ''))
+        ? `+91${normalized.replace(/[\s()-]/g, '')}`
+        : isEmail
+          ? normalized
+          : normalized.replace(/[\s()-]/g, '');
 
     const user = await this.prisma.user.findFirst({
       where: isEmail ? { email: normalized } : { phone: phoneNormalized },
@@ -188,8 +213,11 @@ export class AuthService {
       throw new AppException('ACCOUNT_INACTIVE', 'Account is suspended or inactive', HttpStatus.FORBIDDEN);
     }
 
-    const expectedType = params.portal === 'ADMIN' ? UserType.ADMIN : UserType.PARTNER_USER;
-    if (user.userType !== expectedType) {
+    const allowedTypes: UserType[] =
+      params.portal === 'PORTAL'
+        ? [UserType.CUSTOMER, UserType.ENGINEER]
+        : [this.portalToUserType(params.portal)];
+    if (!allowedTypes.includes(user.userType)) {
       await this.logLoginAttempt(user.id, normalized, 'PASSWORD', false, 'WRONG_PORTAL', meta);
       throw new AppException(
         'INVALID_CREDENTIALS',
@@ -225,6 +253,27 @@ export class AuthService {
       data: { failedLoginCount: 0, lockedUntil: null },
     });
 
+    // Enforce Admin approval gate before allowing Partner users to sign in
+    if (user.userType === UserType.PARTNER_USER) {
+      const partner = user.partnerLink?.partner;
+      if (!partner || partner.approvalStatus === PartnerApprovalStatus.PENDING_REVIEW || partner.approvalStatus === PartnerApprovalStatus.DRAFT || partner.approvalStatus === PartnerApprovalStatus.INFO_REQUESTED) {
+        await this.logLoginAttempt(user.id, normalized, 'PASSWORD', false, 'PARTNER_PENDING_APPROVAL', meta);
+        throw new AppException(
+          'PARTNER_PENDING_APPROVAL',
+          'Your partner account is pending AnexSECURE Admin approval. You can sign in once approved.',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+      if (partner.approvalStatus === PartnerApprovalStatus.REJECTED || partner.status !== PartnerStatus.ACTIVE) {
+        await this.logLoginAttempt(user.id, normalized, 'PASSWORD', false, 'PARTNER_NOT_ACTIVE', meta);
+        throw new AppException(
+          'PARTNER_NOT_ACTIVE',
+          'This partner organization is not active. Please contact AnexSECURE Operations.',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+    }
+
     // Mandatory TOTP 2FA for Admin users (doc 02 §13.1)
     if (user.userType === UserType.ADMIN || user.mfaEnabled) {
       const purpose = user.mfaEnabled && user.totpSecretEnc ? 'MFA_VERIFY' : 'MFA_SETUP';
@@ -258,6 +307,409 @@ export class AuthService {
     });
 
     return { issued: await this.issueSessionForUser(user, params.deviceId, meta) };
+  }
+
+  async registerCustomer(
+    params: {
+      accountType: 'INDIVIDUAL' | 'BUSINESS';
+      fullName: string;
+      companyName?: string;
+      gstin?: string;
+      phone: string;
+      otpCode: string;
+      email?: string;
+      password?: string;
+      addressLine: string;
+      city: string;
+      state: string;
+      pincode: string;
+      preferredLanguage?: Language;
+      acceptTerms: true;
+      deviceId?: string;
+    },
+    meta: RequestMeta,
+  ): Promise<IssuedSessionResult> {
+    await this.otpService.verifyLoginOtp(params.phone, params.otpCode);
+
+    const existingPhone = await this.prisma.user.findUnique({ where: { phone: params.phone } });
+    if (existingPhone) {
+      throw new AppException(
+        'PHONE_ALREADY_REGISTERED',
+        'An account with this mobile number already exists. Please sign in instead.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const normalizedEmail = params.email?.trim().toLowerCase() || undefined;
+    if (normalizedEmail) {
+      const existingEmail = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
+      if (existingEmail) {
+        throw new AppException(
+          'EMAIL_ALREADY_REGISTERED',
+          'An account with this email address already exists.',
+          HttpStatus.CONFLICT,
+        );
+      }
+    }
+
+    const customerRole = await this.prisma.role.findUnique({ where: { code: 'CUSTOMER' } });
+    if (!customerRole) {
+      throw new AppException('ROLE_NOT_FOUND', 'Customer role is not seeded', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    const passwordHash = params.password ? await hash(params.password) : null;
+    const now = new Date();
+    const user = await this.prisma.user.create({
+      data: {
+        id: newId(),
+        userType: UserType.CUSTOMER,
+        fullName: params.fullName.trim(),
+        phone: params.phone,
+        email: normalizedEmail ?? null,
+        passwordHash,
+        status: UserStatus.ACTIVE,
+        preferredLanguage: params.preferredLanguage ?? 'en',
+        lastLoginAt: now,
+        userRoles: { create: { roleId: customerRole.id } },
+        customerProfile: {
+          create: {
+            id: newId(),
+            accountType: params.accountType as CustomerAccountType,
+            companyName: params.accountType === 'BUSINESS' ? (params.companyName?.trim() ?? null) : null,
+            gstin: params.accountType === 'BUSINESS' ? (params.gstin ?? null) : null,
+            addressLine: params.addressLine.trim(),
+            city: params.city.trim(),
+            state: params.state.trim(),
+            pincode: params.pincode,
+            acceptedTermsAt: now,
+          },
+        },
+      },
+      include: this.userInclude(),
+    });
+
+    await this.audit.record({
+      actorUserId: user.id,
+      action: 'CUSTOMER_REGISTERED',
+      entity: 'user',
+      entityId: user.id,
+      after: { accountType: params.accountType, city: params.city.trim(), pincode: params.pincode },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    return this.issueSessionForUser(user, params.deviceId, meta);
+  }
+
+  /**
+   * Self-registered Partner accounts stay PENDING_REVIEW with NO active session until
+   * AnexSECURE Admin approves them. (Admin-created partners auto-approve via PartnersService.)
+   */
+  async registerPartner(
+    params: {
+      companyName: string;
+      tradeName?: string;
+      entityType: string;
+      contactName: string;
+      email: string;
+      phone: string;
+      password: string;
+      gstin?: string;
+      pan?: string;
+      addressLine: string;
+      city: string;
+      state: string;
+      pincode: string;
+      serviceCategories: string[];
+      maxRadiusKm: number;
+      teamSize: number;
+      acceptTerms: true;
+      deviceId?: string;
+    },
+    meta: RequestMeta,
+  ): Promise<PartnerRegistrationResponseData> {
+    const normalizedEmail = params.email.trim().toLowerCase();
+    const [existingEmail, existingPhone, existingGstin, ownerRole] = await Promise.all([
+      this.prisma.user.findUnique({ where: { email: normalizedEmail } }),
+      this.prisma.user.findUnique({ where: { phone: params.phone } }),
+      params.gstin ? this.prisma.partner.findUnique({ where: { gstin: params.gstin } }) : null,
+      this.prisma.role.findUnique({ where: { code: 'PARTNER_OWNER' } }),
+    ]);
+
+    if (existingEmail) {
+      throw new AppException(
+        'EMAIL_ALREADY_REGISTERED',
+        'An account with this work email already exists. Please sign in instead.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    if (existingPhone) {
+      throw new AppException(
+        'PHONE_ALREADY_REGISTERED',
+        'An account with this mobile number already exists.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    if (existingGstin) {
+      throw new AppException(
+        'GSTIN_ALREADY_REGISTERED',
+        'A partner organization with this GSTIN is already registered.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    if (!ownerRole) {
+      throw new AppException('ROLE_NOT_FOUND', 'Partner owner role is not seeded', HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    const passwordHash = await hash(params.password);
+    const partnerId = newId();
+    const userId = newId();
+    const now = new Date();
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.partner.create({
+        data: {
+          id: partnerId,
+          legalName: params.companyName.trim(),
+          tradeName: params.tradeName?.trim() || params.companyName.trim(),
+          entityType: params.entityType,
+          gstin: params.gstin ?? null,
+          pan: params.pan ?? null,
+          contactEmail: normalizedEmail,
+          contactPhone: params.phone,
+          addressLine: params.addressLine.trim(),
+          city: params.city.trim(),
+          state: params.state.trim(),
+          pincode: params.pincode,
+          serviceCategories: params.serviceCategories,
+          teamSize: params.teamSize,
+          approvalStatus: PartnerApprovalStatus.PENDING_REVIEW,
+          status: PartnerStatus.ACTIVE,
+          tier: PartnerTierCode.C,
+          maxOpenTickets: 0,
+          maxRadiusKm: params.maxRadiusKm,
+          documentsValid: false,
+          acceptedTermsAt: now,
+        },
+      });
+      await tx.user.create({
+        data: {
+          id: userId,
+          userType: UserType.PARTNER_USER,
+          fullName: params.contactName.trim(),
+          email: normalizedEmail,
+          phone: params.phone,
+          passwordHash,
+          status: UserStatus.ACTIVE,
+          userRoles: { create: { roleId: ownerRole.id } },
+          partnerLink: {
+            create: {
+              id: newId(),
+              partnerId,
+              title: 'Primary Owner',
+              isOwner: true,
+            },
+          },
+        },
+      });
+    });
+
+    await this.audit.record({
+      actorUserId: userId,
+      action: 'PARTNER_ACCOUNT_REGISTERED',
+      entity: 'partner',
+      entityId: partnerId,
+      after: {
+        companyName: params.companyName.trim(),
+        city: params.city.trim(),
+        pincode: params.pincode,
+        serviceCategories: params.serviceCategories,
+        approvalStatus: 'PENDING_REVIEW',
+      },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    return {
+      submitted: true,
+      status: 'PENDING_REVIEW',
+      partnerId,
+      message:
+        'Partner registration submitted! Your account will be activated after AnexSECURE Admin reviews and approves your application.',
+    };
+  }
+
+  /**
+   * Anti-enumeration password reset trigger: always returns the exact same generic
+   * response regardless of whether an account exists for the supplied identifier.
+   */
+  async forgotPassword(
+    params: { identifier: string; portal: 'ADMIN' | 'PARTNER' | 'CUSTOMER' | 'ENGINEER' | 'PORTAL' },
+    meta: RequestMeta,
+  ): Promise<{ message: string; expiresInSeconds: number }> {
+    const env = loadEnv();
+    const { normalized, isEmail, phoneNormalized } = this.normalizeIdentifier(params.identifier);
+
+    const [idCount, ipCount] = await Promise.all([
+      this.redis.incrementWindow(`pwdreset:req:15m:${params.portal}:${normalized}`, 15 * 60),
+      this.redis.incrementWindow(`pwdreset:req:ip:${meta.ipAddress}`, 15 * 60),
+    ]);
+    if (idCount > 3 || ipCount > 15) {
+      throw new AppException(
+        'RESET_RATE_LIMITED',
+        'Too many password reset requests. Please wait 15 minutes and try again.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const allowedResetTypes: UserType[] =
+      params.portal === 'PORTAL'
+        ? [UserType.CUSTOMER, UserType.ENGINEER]
+        : [this.portalToUserType(params.portal)];
+    const user = await this.prisma.user.findFirst({
+      where: isEmail ? { email: normalized } : { phone: phoneNormalized },
+      select: { id: true, email: true, phone: true, status: true, userType: true, deletedAt: true },
+    });
+
+    if (user && !user.deletedAt && user.status === UserStatus.ACTIVE && allowedResetTypes.includes(user.userType)) {
+      const code = generateNumericOtp(6);
+      const codeHash = hmacSha256Hex(
+        `${params.portal}:${normalized}:RESET:${code}`,
+        env.OTP_HMAC_PEPPER,
+      );
+      const key = `pwdreset:code:${params.portal}:${normalized}`;
+      await this.redis.setString(
+        key,
+        JSON.stringify({ userId: user.id, codeHash, attempts: 0 }),
+        RESET_CODE_TTL_SECONDS,
+      );
+
+      const channel = isEmail ? 'email' : 'phone';
+      const target = isEmail ? (user.email ?? normalized) : (user.phone ?? phoneNormalized);
+      await this.deliveryProvider.deliverPasswordResetCode(target, code, channel);
+
+      await this.audit.record({
+        actorUserId: user.id,
+        action: 'PASSWORD_RESET_REQUESTED',
+        entity: 'user',
+        entityId: user.id,
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        requestId: meta.requestId,
+      });
+    }
+
+    return {
+      message: 'If an account matches those details, a 6-digit reset code has been sent.',
+      expiresInSeconds: RESET_CODE_TTL_SECONDS,
+    };
+  }
+
+  async resetPassword(
+    params: {
+      identifier: string;
+      portal: 'ADMIN' | 'PARTNER' | 'CUSTOMER' | 'ENGINEER' | 'PORTAL';
+      code: string;
+      newPassword: string;
+    },
+    meta: RequestMeta,
+  ): Promise<{ reset: true }> {
+    const env = loadEnv();
+    const { normalized } = this.normalizeIdentifier(params.identifier);
+    const key = `pwdreset:code:${params.portal}:${normalized}`;
+    const raw = await this.redis.getString(key);
+
+    if (!raw) {
+      throw new AppException(
+        'RESET_CODE_INVALID',
+        'Reset code is invalid or expired. Please request a new code.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const record = JSON.parse(raw) as { userId: string; codeHash: string; attempts: number };
+    const candidateHash = hmacSha256Hex(
+      `${params.portal}:${normalized}:RESET:${params.code}`,
+      env.OTP_HMAC_PEPPER,
+    );
+
+    if (!timingSafeEqualHex(candidateHash, record.codeHash)) {
+      const nextAttempts = record.attempts + 1;
+      if (nextAttempts >= RESET_MAX_ATTEMPTS) {
+        await this.redis.deleteKey(key);
+        throw new AppException(
+          'RESET_ATTEMPTS_EXCEEDED',
+          'Maximum reset attempts exceeded. Please request a new code.',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      await this.redis.setString(
+        key,
+        JSON.stringify({ ...record, attempts: nextAttempts }),
+        RESET_CODE_TTL_SECONDS,
+      );
+      throw new AppException(
+        'RESET_CODE_INVALID',
+        `Invalid reset code. ${RESET_MAX_ATTEMPTS - nextAttempts} attempt(s) remaining.`,
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
+    const newHash = await hash(params.newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: record.userId },
+        data: {
+          passwordHash: newHash,
+          failedLoginCount: 0,
+          lockedUntil: null,
+          sessionEpoch: { increment: 1 },
+        },
+      });
+      await tx.session.updateMany({
+        where: { userId: record.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    });
+
+    await this.redis.deleteKey(key);
+    await this.redis.invalidateSessionEpoch(record.userId);
+    await this.audit.record({
+      actorUserId: record.userId,
+      action: 'PASSWORD_RESET_COMPLETED',
+      entity: 'user',
+      entityId: record.userId,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+
+    return { reset: true };
+  }
+
+  private normalizeIdentifier(raw: string) {
+    const normalized = raw.trim().toLowerCase();
+    const isEmail = normalized.includes('@');
+    const phoneNormalized =
+      !isEmail && /^[6-9]\d{9}$/.test(normalized.replace(/[\s()-]/g, ''))
+        ? `+91${normalized.replace(/[\s()-]/g, '')}`
+        : isEmail
+          ? normalized
+          : normalized.replace(/[\s()-]/g, '');
+    return {
+      normalized: isEmail ? normalized : phoneNormalized,
+      isEmail,
+      phoneNormalized,
+    };
+  }
+
+  private portalToUserType(portal: 'ADMIN' | 'PARTNER' | 'CUSTOMER' | 'ENGINEER'): UserType {
+    if (portal === 'ADMIN') return UserType.ADMIN;
+    if (portal === 'PARTNER') return UserType.PARTNER_USER;
+    if (portal === 'ENGINEER') return UserType.ENGINEER;
+    return UserType.CUSTOMER;
   }
 
   async initTotpSetup(challengeToken: string): Promise<{ secret: string; otpauthUri: string }> {
@@ -594,7 +1046,22 @@ export class AuthService {
           },
         },
       },
-      partnerLink: true,
+      partnerLink: {
+        include: {
+          partner: {
+            select: {
+              legalName: true,
+              approvalStatus: true,
+              status: true,
+              tier: true,
+              maxOpenTickets: true,
+              openTicketCount: true,
+              maxRadiusKm: true,
+              documentsValid: true,
+            },
+          },
+        },
+      },
     } satisfies Prisma.UserInclude;
   }
 
@@ -606,6 +1073,7 @@ export class AuthService {
         permSet.add(rp.permission.code as PermissionCode);
       }
     }
+    const partner = user.userType === UserType.PARTNER_USER ? user.partnerLink?.partner : null;
     return {
       id: user.id,
       userType: user.userType,
@@ -615,7 +1083,8 @@ export class AuthService {
       status: user.status,
       mfaEnabled: user.mfaEnabled,
       preferredLanguage: (user.preferredLanguage as Language) || 'en',
-      partnerId: user.partnerLink?.partnerId ?? null,
+      partnerId: user.userType === UserType.PARTNER_USER ? (user.partnerLink?.partnerId ?? null) : null,
+      ...(partner ? { partnerSummary: partner } : {}),
       roles,
       permissions: Array.from(permSet),
       lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
@@ -662,6 +1131,21 @@ type UserWithRelations = Prisma.UserGetPayload<{
         };
       };
     };
-    partnerLink: true;
+    partnerLink: {
+      include: {
+        partner: {
+          select: {
+            legalName: true;
+            approvalStatus: true;
+            status: true;
+            tier: true;
+            maxOpenTickets: true;
+            openTicketCount: true;
+            maxRadiusKm: true;
+            documentsValid: true;
+          };
+        };
+      };
+    };
   };
 }>;

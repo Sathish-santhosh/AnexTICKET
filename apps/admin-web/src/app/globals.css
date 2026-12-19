@@ -25,11 +25,11 @@
   }
 
   body {
-    @apply bg-[#F6F8FC] text-ink-900 antialiased selection:bg-navy-900/15 selection:text-navy-900;
+    @apply bg-canvas text-ink-900 antialiased selection:bg-navy-900/15 selection:text-navy-900;
     background-image:
-      radial-gradient(ellipse 75% 45% at 10% -5%, rgba(10, 10, 108, 0.07), transparent 55%),
-      radial-gradient(ellipse 55% 40% at 92% 0%, rgba(67, 148, 149, 0.09), transparent 55%),
-      radial-gradient(ellipse 45% 35% at 85% 95%, rgba(233, 107, 86, 0.07), transparent 55%);
+      radial-gradient(ellipse 70% 45% at 6% -6%, rgba(10, 10, 108, 0.055), transparent 58%),
+      radial-gradient(ellipse 55% 42% at 94% 2%, rgba(67, 148, 149, 0.075), transparent 58%),
+      radial-gradient(ellipse 45% 38% at 88% 96%, rgba(233, 107, 86, 0.055), transparent 58%);
     background-attachment: fixed;
     min-height: 100vh;
   }
@@ -37,23 +37,90 @@
 
 @layer components {
   .glass-panel {
-    @apply rounded-2xl border border-navy-900/10 bg-white/90 shadow-glass backdrop-blur-xl;
+    @apply rounded-2xl border border-line/90 bg-canvas-card/95 shadow-glass backdrop-blur-lg;
   }
 
   .glass-card {
-    @apply rounded-xl border border-slate-200/90 bg-white shadow-soft transition-all duration-200 hover:-translate-y-0.5 hover:border-royal-600/35 hover:shadow-glass;
+    @apply rounded-xl border border-line-soft bg-canvas-card shadow-soft transition-all duration-200 hover:-translate-y-0.5 hover:border-royal-600/30 hover:bg-white hover:shadow-glass;
+  }
+
+  .surface-well {
+    @apply rounded-xl border border-line-soft bg-canvas-well;
   }
 
   .btn-royal {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-navy-900 via-royal-700 to-royal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-royal transition-all duration-200 hover:brightness-110 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-royal-600 focus:ring-offset-2 focus:ring-offset-white;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-navy-900 via-royal-700 to-royal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-royal transition-all duration-200 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-royal-600 focus:ring-offset-2 focus:ring-offset-canvas-card;
+  }
+
+  .btn-teal {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-tealBrand-700 to-tealBrand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-soft transition-all duration-200 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-tealBrand-500 focus:ring-offset-2 focus:ring-offset-canvas-card;
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-ink-900 transition-all duration-150 hover:border-navy-900/25 hover:bg-navy-50/70 focus:outline-none focus:ring-2 focus:ring-royal-500;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-canvas-card px-3.5 py-2 text-sm font-medium text-ink-900 transition-all duration-150 hover:border-navy-900/25 hover:bg-navy-50 focus:outline-none focus:ring-2 focus:ring-royal-500/50;
   }
 
   .input-light {
-    @apply w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-slate-400 transition-all focus:border-navy-900 focus:outline-none focus:ring-2 focus:ring-royal-600/20 disabled:bg-slate-50 disabled:text-slate-500;
+    @apply w-full rounded-xl border border-line bg-canvas-well px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-slate-400 transition-all duration-150 focus:border-royal-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-royal-600/15 disabled:bg-canvas-muted disabled:text-ink-500;
+  }
+
+  .auth-panel-bg {
+    background:
+      radial-gradient(circle at 18% 20%, rgba(42, 89, 209, 0.22), transparent 48%),
+      radial-gradient(circle at 82% 14%, rgba(67, 148, 149, 0.24), transparent 45%),
+      radial-gradient(circle at 75% 86%, rgba(233, 107, 86, 0.18), transparent 44%),
+      linear-gradient(155deg, #101846 0%, #0A0A6C 52%, #133A5E 100%);
+  }
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background-color: #e2e8f2;
+    background-image: linear-gradient(
+      90deg,
+      rgba(226, 232, 242, 0) 0%,
+      rgba(250, 251, 254, 0.72) 50%,
+      rgba(226, 232, 242, 0) 100%
+    );
+    background-size: 200% 100%;
+    animation: skeleton-shimmer 1.35s ease-in-out infinite;
+  }
+}
+
+@keyframes skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes radar-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes blip-pop {
+  0%, 100% {
+    opacity: 0.25;
+    transform: scale(0.85);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+
+@keyframes float-bob {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
   }
 }
 

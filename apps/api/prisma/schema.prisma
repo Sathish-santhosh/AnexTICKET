@@ -79,6 +79,13 @@ enum SlaCalendarType {
   @@map("sla_calendar_type")
 }
 
+enum CustomerAccountType {
+  INDIVIDUAL
+  BUSINESS
+
+  @@map("customer_account_type")
+}
+
 // =============================================================================
 // Identity, RBAC & Sessions
 // =============================================================================
@@ -102,11 +109,12 @@ model User {
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(6)
 
-  userRoles     UserRole[]
-  sessions      Session[]
-  partnerLink   PartnerUser?
-  loginAttempts LoginAttempt[]
-  auditLogs     AuditLog[]     @relation("AuditActor")
+  userRoles       UserRole[]
+  sessions        Session[]
+  partnerLink     PartnerUser?
+  customerProfile CustomerProfile?
+  loginAttempts   LoginAttempt[]
+  auditLogs       AuditLog[]       @relation("AuditActor")
 
   @@index([userType, status])
   @@map("users")
@@ -220,31 +228,64 @@ model LoginAttempt {
   @@map("login_attempts")
 }
 
+model CustomerProfile {
+  id              String              @id @db.Uuid
+  userId          String              @unique @map("user_id") @db.Uuid
+  accountType     CustomerAccountType @default(INDIVIDUAL) @map("account_type")
+  companyName     String?             @map("company_name") @db.VarChar(200)
+  gstin           String?             @db.VarChar(20)
+  addressLine     String              @map("address_line") @db.VarChar(300)
+  city            String              @db.VarChar(100)
+  state           String              @db.VarChar(100)
+  pincode         String              @db.VarChar(10)
+  acceptedTermsAt DateTime?           @map("accepted_terms_at") @db.Timestamptz(6)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([pincode])
+  @@map("customer_profiles")
+}
+
 // =============================================================================
 // Partner Tenant Stub (anchors PostgreSQL RLS from Phase 1)
 // =============================================================================
 
 model Partner {
-  id              String                @id @db.Uuid
-  legalName       String                @map("legal_name") @db.VarChar(200)
-  tradeName       String?               @map("trade_name") @db.VarChar(200)
-  entityType      String                @map("entity_type") @db.VarChar(60)
-  gstin           String?               @unique @db.VarChar(20)
-  pan             String?               @db.VarChar(15)
-  approvalStatus  PartnerApprovalStatus @default(DRAFT) @map("approval_status")
-  status          PartnerStatus         @default(ACTIVE)
-  tier            PartnerTierCode       @default(C)
-  maxOpenTickets  Int                   @default(5) @map("max_open_tickets")
-  maxRadiusKm     Int                   @default(10) @map("max_radius_km")
-  openTicketCount Int                   @default(0) @map("open_ticket_count")
-  documentsValid  Boolean               @default(false) @map("documents_valid")
-  ratingAvg       Decimal               @default(0) @map("rating_avg") @db.Decimal(3, 2)
-  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                String                @id @db.Uuid
+  legalName         String                @map("legal_name") @db.VarChar(200)
+  tradeName         String?               @map("trade_name") @db.VarChar(200)
+  entityType        String                @map("entity_type") @db.VarChar(60)
+  gstin             String?               @unique @db.VarChar(20)
+  pan               String?               @db.VarChar(15)
+  contactEmail      String?               @map("contact_email") @db.VarChar(255)
+  contactPhone      String?               @map("contact_phone") @db.VarChar(20)
+  addressLine       String?               @map("address_line") @db.VarChar(300)
+  city              String?               @db.VarChar(100)
+  state             String?               @db.VarChar(100)
+  pincode           String?               @db.VarChar(10)
+  serviceCategories String[]              @default([]) @map("service_categories")
+  teamSize          Int                   @default(1) @map("team_size")
+  approvalStatus    PartnerApprovalStatus @default(DRAFT) @map("approval_status")
+  rejectionReason   String?               @map("rejection_reason") @db.VarChar(500)
+  approvedByUserId  String?               @map("approved_by_user_id") @db.Uuid
+  approvedAt        DateTime?             @map("approved_at") @db.Timestamptz(6)
+  acceptedTermsAt   DateTime?             @map("accepted_terms_at") @db.Timestamptz(6)
+  status            PartnerStatus         @default(ACTIVE)
+  tier              PartnerTierCode       @default(C)
+  maxOpenTickets    Int                   @default(5) @map("max_open_tickets")
+  maxRadiusKm       Int                   @default(10) @map("max_radius_km")
+  openTicketCount   Int                   @default(0) @map("open_ticket_count")
+  documentsValid    Boolean               @default(false) @map("documents_valid")
+  ratingAvg         Decimal               @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   partnerUsers PartnerUser[]
 
   @@index([approvalStatus, status])
+  @@index([pincode])
   @@map("partners")
 }
 

@@ -8,7 +8,7 @@
 import type { SendOtpDtoAudience } from './sendOtpDtoAudience';
 
 export interface SendOtpDto {
-  /** 10-digit Indian mobile number */
+  /** Mobile number in E.164 format with country code */
   phone: string;
   audience?: SendOtpDtoAudience;
 }

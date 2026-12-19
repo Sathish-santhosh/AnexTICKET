@@ -13,4 +13,7 @@ export type PasswordLoginDtoPortal = typeof PasswordLoginDtoPortal[keyof typeof 
 export const PasswordLoginDtoPortal = {
   ADMIN: 'ADMIN',
   PARTNER: 'PARTNER',
+  CUSTOMER: 'CUSTOMER',
+  ENGINEER: 'ENGINEER',
+  PORTAL: 'PORTAL',
 } as const;

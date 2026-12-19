@@ -9,7 +9,7 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
 
 export const metadata: Metadata = {
-  title: 'AnexTicket by AnexGATE — Unified Support for CCTV, Routers, Firewalls & OT Shield',
+  title: 'AnexTicket by AnexGATE — Customer & Field Engineer Support Portal',
   description:
     'Official AnexSECURE pan-India support portal for CCTV surveillance, enterprise routers, firewalls, and OT Shield industrial security.',
 };

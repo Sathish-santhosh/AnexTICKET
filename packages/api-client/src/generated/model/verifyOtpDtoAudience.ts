@@ -13,4 +13,5 @@ export type VerifyOtpDtoAudience = typeof VerifyOtpDtoAudience[keyof typeof Veri
 export const VerifyOtpDtoAudience = {
   CUSTOMER: 'CUSTOMER',
   ENGINEER: 'ENGINEER',
+  PORTAL: 'PORTAL',
 } as const;

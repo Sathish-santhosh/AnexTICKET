@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AdminPartnerRow } from '@anexticket/shared';
 import { apiRequest, checkApiReady, queryKeys } from '@anexticket/api-client';
 
 export interface OverviewResponse {
@@ -102,7 +103,7 @@ export function useMasterDataQuery(enabled = true) {
   });
 }
 
-export function useAuditLogsQuery(action = '', page = 1, limit = 50) {
+export function useAuditLogsQuery(action = '', page = 1, limit = 50, enabled = true) {
   const qs = new URLSearchParams({
     page: String(page),
     limit: String(limit),
@@ -112,6 +113,7 @@ export function useAuditLogsQuery(action = '', page = 1, limit = 50) {
   return useQuery({
     queryKey: queryKeys.admin.auditLogs(page, limit, action),
     queryFn: async () => (await apiRequest<AuditRow[]>(`/admin/audit-logs?${qs}`)).data,
+    enabled,
   });
 }
 
@@ -122,11 +124,12 @@ export function useVerifyAuditChainMutation() {
   });
 }
 
-export function useAdminUsersQuery(page = 1, limit = 50) {
+export function useAdminUsersQuery(page = 1, limit = 50, enabled = true) {
   return useQuery({
     queryKey: queryKeys.admin.users(page, limit),
     queryFn: async () =>
       (await apiRequest<UserRow[]>(`/admin/users?page=${page}&limit=${limit}`)).data,
+    enabled,
   });
 }
 
@@ -173,6 +176,104 @@ export function useUpdateSettingMutation() {
       ).data,
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: queryKeys.settings.masterData });
+      void qc.invalidateQueries({ queryKey: queryKeys.admin.overview });
+      void qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
+    },
+  });
+}
+
+export interface PincodeRow {
+  pincode: string;
+  officeName: string;
+  district: string;
+  state: string;
+  latitude: number;
+  longitude: number;
+}
+
+export function usePincodeSearchQuery(query: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.geo.pincodes(query),
+    queryFn: async () =>
+      (await apiRequest<PincodeRow[]>(`/geo/pincodes?q=${encodeURIComponent(query.trim())}`)).data,
+    enabled,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useAdminPartnersQuery(status = 'ALL', enabled = true) {
+  const qs = status && status !== 'ALL' ? `?status=${encodeURIComponent(status)}` : '';
+  return useQuery({
+    queryKey: ['admin', 'partners', status] as const,
+    queryFn: async () =>
+      (
+        await apiRequest<{ items: AdminPartnerRow[]; pendingCount: number }>(
+          `/admin/partners${qs}`,
+        )
+      ).data,
+    enabled,
+  });
+}
+
+export function useCreatePartnerMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: Record<string, unknown>) =>
+      (
+        await apiRequest<AdminPartnerRow>('/admin/partners', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+      ).data,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['admin', 'partners'] });
+      void qc.invalidateQueries({ queryKey: queryKeys.admin.overview });
+      void qc.invalidateQueries({ queryKey: ['admin', 'users'] });
+      void qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
+    },
+  });
+}
+
+export function useApprovePartnerMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      partnerId,
+      tier = 'C',
+      maxOpenTickets = 10,
+      maxRadiusKm,
+    }: {
+      partnerId: string;
+      tier?: 'A' | 'B' | 'C';
+      maxOpenTickets?: number;
+      maxRadiusKm?: number;
+    }) =>
+      (
+        await apiRequest(`/admin/partners/${partnerId}/approve`, {
+          method: 'POST',
+          body: JSON.stringify({ tier, maxOpenTickets, maxRadiusKm }),
+        })
+      ).data,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['admin', 'partners'] });
+      void qc.invalidateQueries({ queryKey: queryKeys.admin.overview });
+      void qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
+    },
+  });
+}
+
+export function useRejectPartnerMutation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ partnerId, reason }: { partnerId: string; reason: string }) =>
+      (
+        await apiRequest(`/admin/partners/${partnerId}/reject`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        })
+      ).data,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['admin', 'partners'] });
       void qc.invalidateQueries({ queryKey: queryKeys.admin.overview });
       void qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
     },

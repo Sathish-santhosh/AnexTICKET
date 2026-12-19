@@ -9,9 +9,9 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
 
 export const metadata: Metadata = {
-  title: 'AnexTicket — AnexSECURE Command Console (AnexGATE)',
+  title: 'AnexTicket — Operations Portal (Admin & Partner)',
   description:
-    'Central triage, partner allocation, and governance console for AnexGATE products (CCTV, Routers, Firewalls, OT Shield).',
+    'Unified AnexSECURE Admin command console and Authorized Service Partner operations desk for AnexGATE products (CCTV, Routers, Firewalls, OT Shield).',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

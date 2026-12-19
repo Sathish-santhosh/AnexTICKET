@@ -64,6 +64,21 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
+  async getString(key: string): Promise<string | null> {
+    await this.ensureConnected();
+    return this.client.get(key);
+  }
+
+  async setString(key: string, value: string, ttlSeconds: number): Promise<void> {
+    await this.ensureConnected();
+    await this.client.set(key, value, 'EX', ttlSeconds);
+  }
+
+  async deleteKey(key: string): Promise<void> {
+    await this.ensureConnected();
+    await this.client.del(key);
+  }
+
   /**
    * Sliding fixed-window atomic counter used for OTP & brute-force rate limits.
    */

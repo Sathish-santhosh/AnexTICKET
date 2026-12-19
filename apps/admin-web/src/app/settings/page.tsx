@@ -3,12 +3,13 @@
 import React, { useEffect, useState } from 'react';
 import { Save, Settings } from 'lucide-react';
 import { AdminShell } from '@/components/admin-shell';
+import { PolicyCardsSkeleton } from '@/components/skeleton';
 import { useMasterDataQuery, useUpdateSettingMutation } from '@/lib/api-hooks';
 import { useAuth } from '@/lib/auth-context';
 
 export default function SettingsPage() {
-  const { hasPermission } = useAuth();
-  const masterQuery = useMasterDataQuery();
+  const { user, hasPermission } = useAuth();
+  const masterQuery = useMasterDataQuery(Boolean(user));
   const updateSetting = useUpdateSettingMutation();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
@@ -61,39 +62,49 @@ export default function SettingsPage() {
           </div>
         )}
 
+        {masterQuery.isError && (
+          <div className="rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3 text-xs font-medium text-signalRed-700">
+            Unable to load policy settings: {masterQuery.error.message}
+          </div>
+        )}
+
         <div className="grid gap-5 lg:grid-cols-2">
-          {masterQuery.data?.settings.map((s) => (
-            <div key={s.key} className="glass-panel flex flex-col gap-3 p-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="font-mono text-sm font-bold text-navy-900">{s.key}</div>
-                  <div className="text-xs text-ink-500">{s.description}</div>
+          {!user || masterQuery.isPending ? (
+            <PolicyCardsSkeleton count={4} />
+          ) : (
+            masterQuery.data?.settings.map((s) => (
+              <div key={s.key} className="glass-panel flex flex-col gap-3 p-5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="font-mono text-sm font-bold text-navy-900">{s.key}</div>
+                    <div className="text-xs text-ink-500">{s.description}</div>
+                  </div>
+                  <span className="rounded-md bg-navy-50 px-2 py-0.5 font-mono text-[11px] font-bold text-navy-900">
+                    v{s.version}
+                  </span>
                 </div>
-                <span className="rounded-md bg-navy-50 px-2 py-0.5 font-mono text-[11px] font-bold text-navy-900">
-                  v{s.version}
-                </span>
+                <textarea
+                  rows={7}
+                  data-lenis-prevent
+                  disabled={!canEdit}
+                  value={drafts[s.key] ?? ''}
+                  onChange={(e) => setDrafts((prev) => ({ ...prev, [s.key]: e.target.value }))}
+                  className="input-light font-mono text-xs"
+                />
+                {canEdit && (
+                  <div className="flex justify-end">
+                    <button
+                      onClick={() => void saveSetting(s.key)}
+                      disabled={updateSetting.isPending}
+                      className="btn-royal"
+                    >
+                      <Save className="h-3.5 w-3.5" /> Save Policy
+                    </button>
+                  </div>
+                )}
               </div>
-              <textarea
-                rows={7}
-                data-lenis-prevent
-                disabled={!canEdit}
-                value={drafts[s.key] ?? ''}
-                onChange={(e) => setDrafts((prev) => ({ ...prev, [s.key]: e.target.value }))}
-                className="input-light font-mono text-xs"
-              />
-              {canEdit && (
-                <div className="flex justify-end">
-                  <button
-                    onClick={() => void saveSetting(s.key)}
-                    disabled={updateSetting.isPending}
-                    className="btn-royal"
-                  >
-                    <Save className="h-3.5 w-3.5" /> Save Policy
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
+            ))
+          )}
         </div>
       </div>
     </AdminShell>

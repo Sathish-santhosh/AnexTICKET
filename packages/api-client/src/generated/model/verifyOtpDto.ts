@@ -9,6 +9,7 @@ import type { VerifyOtpDtoAudience } from './verifyOtpDtoAudience';
 import type { VerifyOtpDtoPreferredLanguage } from './verifyOtpDtoPreferredLanguage';
 
 export interface VerifyOtpDto {
+  /** Mobile number in E.164 format with country code */
   phone: string;
   code: string;
   audience?: VerifyOtpDtoAudience;

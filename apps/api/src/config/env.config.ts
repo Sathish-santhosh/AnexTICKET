@@ -37,7 +37,19 @@ const envSchema = z.object({
     .transform((v) => v === 'true'),
   SMTP_HOST: z.string().default('localhost'),
   SMTP_PORT: z.coerce.number().int().default(1025),
+  SMTP_SECURE: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().default('no-reply@anexticket.local'),
+  MSG91_BASE_URL: z.string().url().default('https://control.msg91.com/api/v5'),
+  MSG91_AUTH_KEY: z.string().optional(),
+  MSG91_SENDER_ID: z.string().default('ANXTKT'),
+  MSG91_TEMPLATE_ID_OTP: z.string().optional(),
+  MSG91_TEMPLATE_ID_RESET: z.string().optional(),
+  MSG91_OTP_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(60).default(5),
   DATA_SERVICE_URL: z.string().optional(),
   NEXT_PUBLIC_SUPPORT_PHONE: z.string().default('+91 1800-000-0000'),
   NEXT_PUBLIC_SUPPORT_EMAIL: z.string().default('support@anexticket.local'),
@@ -79,6 +91,11 @@ export function loadEnv(): AppEnv {
     if (!env.JWT_PRIVATE_KEY_PEM || !env.JWT_PUBLIC_KEY_PEM) {
       throw new Error(
         'Production startup refused: JWT_PRIVATE_KEY_PEM and JWT_PUBLIC_KEY_PEM are required',
+      );
+    }
+    if (env.OTP_PROVIDER === 'msg91' && (!env.MSG91_AUTH_KEY || !env.MSG91_TEMPLATE_ID_OTP)) {
+      throw new Error(
+        'Production startup refused: MSG91_AUTH_KEY and MSG91_TEMPLATE_ID_OTP are required when OTP_PROVIDER=msg91',
       );
     }
   }

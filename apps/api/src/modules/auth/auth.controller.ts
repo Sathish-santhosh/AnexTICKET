@@ -4,7 +4,11 @@ import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import {
+  forgotPasswordSchema,
   passwordLoginSchema,
+  registerCustomerSchema,
+  registerPartnerSchema,
+  resetPasswordSchema,
   sendOtpSchema,
   verify2faSchema,
   verifyOtpSchema,
@@ -17,7 +21,11 @@ import { AuthenticatedPrincipal, RequestMeta } from '../../common/types/auth-pri
 import { loadEnv } from '../../config/env.config';
 import {
   ChallengeTokenDto,
+  ForgotPasswordDto,
   PasswordLoginDto,
+  RegisterCustomerDto,
+  RegisterPartnerDto,
+  ResetPasswordDto,
   SendOtpDto,
   Verify2faDto,
   VerifyOtpDto,
@@ -87,6 +95,68 @@ export class AuthController {
       result.issued!.csrfToken,
     );
     return result.issued!.loginData;
+  }
+
+  @Public()
+  @Post('register/customer')
+  @HttpCode(HttpStatus.CREATED)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({ operationId: 'registerCustomer', summary: 'Self-register a new Customer account after OTP verification' })
+  @ApiBody({ type: RegisterCustomerDto })
+  async registerCustomer(
+    @Body(new ZodValidationPipe(registerCustomerSchema))
+    body: z.infer<typeof registerCustomerSchema>,
+    @ReqMeta() meta: RequestMeta,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = await this.authService.registerCustomer(body, meta);
+    this.setAuthCookies(res, result.refreshToken, result.refreshMaxAgeMs, result.csrfToken);
+    return result.loginData;
+  }
+
+  @Public()
+  @Post('register/partner')
+  @HttpCode(HttpStatus.CREATED)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({
+    operationId: 'registerPartner',
+    summary: 'Submit a Partner registration (requires Admin approval before sign-in)',
+  })
+  @ApiBody({ type: RegisterPartnerDto })
+  async registerPartner(
+    @Body(new ZodValidationPipe(registerPartnerSchema))
+    body: z.infer<typeof registerPartnerSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.authService.registerPartner(body, meta);
+  }
+
+  @Public()
+  @Post('password/forgot')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({ operationId: 'forgotPassword', summary: 'Request a 6-digit password reset code (anti-enumeration)' })
+  @ApiBody({ type: ForgotPasswordDto })
+  async forgotPassword(
+    @Body(new ZodValidationPipe(forgotPasswordSchema))
+    body: z.infer<typeof forgotPasswordSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.authService.forgotPassword(body, meta);
+  }
+
+  @Public()
+  @Post('password/reset')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({ operationId: 'resetPassword', summary: 'Verify reset code, update password, and revoke active sessions' })
+  @ApiBody({ type: ResetPasswordDto })
+  async resetPassword(
+    @Body(new ZodValidationPipe(resetPasswordSchema))
+    body: z.infer<typeof resetPasswordSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.authService.resetPassword(body, meta);
   }
 
   @Public()

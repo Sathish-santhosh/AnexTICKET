@@ -13,4 +13,5 @@ export type SendOtpDtoAudience = typeof SendOtpDtoAudience[keyof typeof SendOtpD
 export const SendOtpDtoAudience = {
   CUSTOMER: 'CUSTOMER',
   ENGINEER: 'ENGINEER',
+  PORTAL: 'PORTAL',
 } as const;

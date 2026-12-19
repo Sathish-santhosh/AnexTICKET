@@ -5,28 +5,58 @@ Enterprise multi-product support & all-India field operations platform covering 
 - **Authoritative Flow Spec (v4.0):** [`docs/ANEXTICKET_V4_FLOW_SPEC.md`](./docs/ANEXTICKET_V4_FLOW_SPEC.md) — **Admin-first triage & partner allocation** with strict customer white-labeling (customers never see intermediate Partner/Vendor companies).
 - **Design Pack Archive:** [`CCTV_Platform_Project_Pack/`](./CCTV_Platform_Project_Pack/) (v3.1 + v4.0 amendment notices).
 
+## Portal Architecture (Role-Split)
+
+| App | Local URL | Audience | Behavior |
+|---|---|---|---|
+| **`apps/portal-web`** | `http://localhost:3000` | Customers & Field Engineers (single unified login) | Strict AnexGATE / AnexSECURE white-label — no Partner/Vendor or separate Engineer tab exposed. Backend routes signed-in users automatically by `userType` (`CUSTOMER` / `ENGINEER`). Public overview preserved at `/welcome`. |
+| **`apps/admin-web`** | `http://localhost:3001` | AnexSECURE Admins & Service Partners | Single Operations Portal with role-aware navigation: `ADMIN` → `/`, `/partners`, `/users`, `/audit`, `/settings`; `PARTNER_USER` → `/partner` only. |
+| **`apps/api`** | `http://localhost:4000` | REST API (`/api/v1`) & Swagger (`/api/docs`) | NestJS 11 modular monolith, Prisma, PostgreSQL 17 + PostGIS 3.5, Valkey 8, ES256 JWT + opaque refresh rotation, RBAC, CASL, PostgreSQL RLS, append-only SHA-256 hash-chained `audit_logs`. |
+| **`services/data-service`** | `http://127.0.0.1:8000` | Internal Python FastAPI service | Data, OCR, ETL & AI scaffold (internal JWT protected). |
+
 ## Repository Layout
 
 ```text
 AnexTicket/
 ├── apps/
-│   ├── api/            # NestJS 11 REST API (/api/v1), Swagger (/api/docs), Prisma, Auth, RBAC, RLS
-│   ├── admin-web/      # Next.js 15 isolated Admin Console (port 3001, Obsidian 60-30-10 UI)
-│   └── portal-web/     # Next.js 15 Landing + Customer/Partner/Engineer Portal (port 3000)
+│   ├── api/            # NestJS 11 REST API (/api/v1), Swagger (/api/docs), Prisma, Auth, Partners, RBAC, RLS
+│   ├── admin-web/      # Next.js 15 Operations Portal (Admin + Partner, port 3001)
+│   └── portal-web/     # Next.js 15 Support & Field Portal (Customer + Engineer, port 3000)
 ├── services/
 │   └── data-service/   # Internal Python FastAPI data, OCR, ETL & AI service (port 8000)
 ├── packages/
-│   ├── shared/         # Shared TS enums, Zod schemas, RBAC matrix, API envelopes, brand tokens
+│   ├── shared/         # Shared TS enums (23 Indian languages), 245-country dial codes, Zod schemas, RBAC matrix, brand tokens
 │   ├── api-client/     # Shared single-flight HTTP client, queryKeys, OpenAPI 3.1 & Orval TanStack Query hooks
 │   └── config/         # Shared TSConfig presets
 ├── infra/docker/       # Local & production-compatible Docker Compose definitions
 └── .github/workflows/  # CI pipeline (secret scan, lint, typecheck, tests, build, Trivy)
 ```
 
+## Phase 1 Highlights
+
+- **Soft Enterprise Light Theme (60-30-10):** Layered cool-pearl palette (`#EDF1F7`, `#E8EDF5`, `#FAFBFE`) with Royal Navy (`#0A0A6C`), Royal Blue, Teal (`#439495`), Coral (`#E96B56`), Green, and Red accents, plus Lenis smooth scrolling.
+- **Auth & Security Flows:**
+  - **Login-as-index:** Unauthenticated `/` serves the login screen directly on both `:3000` and `:3001`; authenticated users are redirected away from `/login` (with BFCache `pageshow` protection and origin-isolated UI session hint).
+  - **Two-step Back guard (`useRootBackGuard`):** On `/dashboard`, `/partner`, and `/login`, the 1st Back click resets the URL to `/` while keeping the current view; the 2nd Back exits normally.
+  - **Unified `portal-web` sign-in (`Mobile OTP` | `Email`):** `Forgot password?` appears strictly on the `Email` tab. Mobile OTP includes a 30s resend cooldown and `one-time-code` autofill.
+  - **Admin TOTP 2FA:** Mandatory two-step verification with 100% locally generated in-browser QR codes (`admin@anexticket.local` seeds with `mfaEnabled: false` for first-login QR scan).
+  - **Anti-enumeration Password Reset:** Generic response, HMAC-hashed 6-digit code in Valkey (10 min TTL), max 5 attempts, and atomic `sessionEpoch` increment + session revocation on reset.
+- **Full Onboarding & Partner Approval Gate:**
+  - **Customer Self-Registration (`customer_profiles`):** Individual/Business toggle (conditional Company Name & optional GSTIN), OTP-verified mobile, optional email/password, full primary service address & pincode, preferred language (**English + all 22 Eighth Schedule Indian languages**), and DPDP Act 2023 consent.
+  - **Partner Self-Registration:** Full organization details, entity type, contact, GSTIN/PAN, office address, product categories (`CCTV`, `ROUTER`, `FIREWALL`, `OT_SHIELD`), radius (`10/25/50 km`), and team size. Saved as **`PENDING_REVIEW`** with **no session issued**; login is blocked (`403 PARTNER_PENDING_APPROVAL`) until Admin approves.
+  - **Admin Partner Console (`/partners`):** Filter by status (`ALL`, `PENDING_REVIEW`, `APPROVED`, `REJECTED`), approve with Tier & capacity, reject with reason (revoking active sessions), or **create a Partner directly (auto-approved immediately)**.
+- **Phone Input & OTP Delivery:**
+  - Reusable `PhoneInput` with **245 countries** (`India +91` default), offline SVG flags (`country-flag-icons`), searchable/scrollable dropdown (`data-lenis-prevent`), and E.164 validation.
+  - **MSG91 OTP API v5** provider ready (`OTP_PROVIDER=msg91`). In local dev (`OTP_PROVIDER=console` + `DEV_EXPOSE_OTP_PREVIEW=true`), phone OTP is displayed in a non-blocking **top-right toast** with one-click Copy (production always disables preview OTPs via `NODE_ENV !== 'production'`).
+- **UX Polish:**
+  - Scoped dynamic-only shimmer skeletons (sidebars, headers, and static chrome never skeletonize; login never shows dashboard skeletons).
+  - `280ms` debounced search inputs (`pincode`, `audit` filter) and two-step inline user suspend confirmation.
+  - Branded `error.tsx` and animated domain-themed `404` pages (panning CCTV/router on `portal-web`, 500 km radar sweep on `admin-web`).
+
 ## Quick Start (Local Development)
 
-1. Copy `.env.example` to `.env` and review values (never commit `.env`).
-2. Start local infrastructure (PostgreSQL 17 + PostGIS 3.5, Valkey 8, Mailpit; add `--profile s3` via `pnpm infra:up:s3` when you need LocalStack S3 in Phase 2+):
+1. Copy `.env.example` to `.env` (and `apps/api/.env`) and review values (never commit `.env`).
+2. Start local infrastructure (PostgreSQL 17 + PostGIS 3.5 on `:5434`, Valkey 8 on `:6380`, Mailpit on `:1025/:8025`; add S3 via `pnpm infra:up:s3` in Phase 2+):
    ```bash
    pnpm infra:up
    ```
@@ -55,11 +85,30 @@ AnexTicket/
    pnpm build
    ```
 
+## Enabling Live MSG91 SMS OTP (After DLT Approval)
+
+Once Principal Entity (PE ID), approved 6-letter Sender ID (Header), PE-TM chain binding with MSG91, and approved OTP template (`##OTP##`) are ready, set these values in `.env` and `apps/api/.env` and restart the API:
+
+```env
+OTP_PROVIDER=msg91
+DEV_EXPOSE_OTP_PREVIEW=false
+MSG91_BASE_URL=https://control.msg91.com/api/v5
+MSG91_AUTH_KEY=<your_msg91_authkey>
+MSG91_SENDER_ID=<approved_sender_id>
+MSG91_TEMPLATE_ID_OTP=<msg91_otp_template_id>
+MSG91_TEMPLATE_ID_RESET=<optional_reset_template_id>
+MSG91_OTP_EXPIRY_MINUTES=5
+```
+
 ## Local Demo Accounts (non-production seed only)
 
 - **Password for seeded password accounts:** `AnexTicket@2027!`
-- **Admin TOTP secret (local dev only):** `JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP`
-- **Admin accounts:** `admin@anexticket.local` (Super Admin), `verify@anexticket.local` (Verification Officer), `support@anexticket.local` (Support Agent)
-- **Partner accounts:** `partner@anexticket.local`, `partner2@anexticket.local`
-- **Customer OTP phone:** `+919000000030` (OTP logged to API console & Mailpit `http://localhost:8025`)
-- **Engineer OTP phone:** `+919000000020`
+- **Admin TOTP secret (pre-enrolled dev accounts):** `JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP`
+- **Operations Portal (`http://localhost:3001`):**
+  - Admin (first-login QR setup): `admin@anexticket.local` (Super Admin)
+  - Pre-enrolled admins: `verify@anexticket.local` (Verification Officer), `support@anexticket.local` (Support Agent)
+  - Approved partners (`Service Partner` tab): `partner@anexticket.local`, `partner2@anexticket.local`
+- **Support & Field Portal (`http://localhost:3000`):**
+  - Customer OTP phone: `+919000000030`
+  - Engineer OTP phone: `+919000000020`
+  - Mailpit inbox (dev reset codes & email mirror): `http://localhost:8025`

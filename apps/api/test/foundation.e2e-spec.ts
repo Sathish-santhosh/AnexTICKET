@@ -255,4 +255,203 @@ describe('AnexTicket Phase 1 Foundation E2E (Postgres + PostGIS + Valkey + RLS)'
       prisma.$executeRaw`UPDATE "audit_logs" SET "action" = 'TAMPERED' WHERE "id" = (SELECT MIN("id") FROM "audit_logs")`,
     ).rejects.toThrow(/append-only/);
   });
+
+  it('supports unified PORTAL login, full customer registration, partner approval gate, admin auto-approved partner creation, and password reset', async () => {
+    const suffix = `${Date.now()}`.slice(-6);
+    const custPhone = `+9197${suffix}11`.slice(0, 13);
+    const custEmail = `e2e.cust.${suffix}@anexticket.local`;
+    const partnerEmail = `e2e.part.${suffix}@anexticket.local`;
+    const partnerPhone = `+9196${suffix}22`.slice(0, 13);
+    const adminPartnerEmail = `e2e.apart.${suffix}@anexticket.local`;
+    const adminPartnerPhone = `+9195${suffix}33`.slice(0, 13);
+    const companyName = `E2E Test Partner ${suffix} Pvt Ltd`;
+    const adminCompanyName = `E2E Direct Partner ${suffix} Pvt Ltd`;
+
+    // 1. Customer OTP + Full Business Registration
+    const otpRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/otp/send')
+      .send({ phone: custPhone, audience: 'PORTAL' })
+      .expect(200);
+
+    const custReg = await request(app.getHttpServer())
+      .post('/api/v1/auth/register/customer')
+      .send({
+        accountType: 'BUSINESS',
+        fullName: 'E2E Customer',
+        companyName: `E2E Client Corp ${suffix}`,
+        phone: custPhone,
+        otpCode: otpRes.body.data.devPreviewOtp,
+        email: custEmail,
+        password: 'CustPass@2027!',
+        addressLine: '14 Anna Nagar East',
+        city: 'Chennai',
+        state: 'Tamil Nadu',
+        pincode: '600102',
+        preferredLanguage: 'en',
+        acceptTerms: true,
+      })
+      .expect(201);
+    expect(custReg.body.data.user.userType).toBe('CUSTOMER');
+    expect(custReg.body.data.user.partnerSummary).toBeUndefined();
+
+    const custProfile = await prisma.customerProfile.findUnique({
+      where: { userId: custReg.body.data.user.id },
+    });
+    expect(custProfile?.city).toBe('Chennai');
+    expect(custProfile?.accountType).toBe('BUSINESS');
+
+    // 2. Customer AND seeded Field Engineer both sign in through unified PORTAL login
+    const custLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ identifier: custEmail, password: 'CustPass@2027!', portal: 'PORTAL' })
+      .expect(200);
+    expect(custLogin.body.data.user.email).toBe(custEmail);
+
+    const engOtp = await request(app.getHttpServer())
+      .post('/api/v1/auth/otp/send')
+      .send({ phone: '+919000000020', audience: 'PORTAL' })
+      .expect(200);
+    const engLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/otp/verify')
+      .send({ phone: '+919000000020', code: engOtp.body.data.devPreviewOtp, audience: 'PORTAL' })
+      .expect(200);
+    expect(engLogin.body.data.user.userType).toBe('ENGINEER');
+
+    // 3. Partner Self-Registration creates PENDING_REVIEW with NO session & blocks login
+    const partnerReg = await request(app.getHttpServer())
+      .post('/api/v1/auth/register/partner')
+      .send({
+        companyName,
+        entityType: 'PVT_LTD',
+        contactName: 'E2E Partner Owner',
+        email: partnerEmail,
+        phone: partnerPhone,
+        password: 'PartnerPass@2027!',
+        addressLine: '42 Mount Road, Guindy',
+        city: 'Chennai',
+        state: 'Tamil Nadu',
+        pincode: '600032',
+        serviceCategories: ['CCTV', 'FIREWALL'],
+        maxRadiusKm: 25,
+        teamSize: 4,
+        acceptTerms: true,
+      })
+      .expect(201);
+    expect(partnerReg.body.data.submitted).toBe(true);
+    expect(partnerReg.body.data.status).toBe('PENDING_REVIEW');
+    expect(partnerReg.body.data.accessToken).toBeUndefined();
+
+    const blockedLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ identifier: partnerEmail, password: 'PartnerPass@2027!', portal: 'PARTNER' })
+      .expect(403);
+    expect(blockedLogin.body.error.code).toBe('PARTNER_PENDING_APPROVAL');
+
+    // 4. Verification Officer logs in & approves self-registered partner
+    const officerLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ identifier: 'verify@anexticket.local', password: SEED_PASSWORD, portal: 'ADMIN' })
+      .expect(200);
+    const officerMfa = await request(app.getHttpServer())
+      .post('/api/v1/auth/2fa/verify')
+      .send({
+        challengeToken: officerLogin.body.data.challengeToken,
+        code: generateTotpCode(SEED_TOTP_SECRET),
+      })
+      .expect(200);
+    const officerToken = officerMfa.body.data.accessToken as string;
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/admin/partners/${partnerReg.body.data.partnerId}/approve`)
+      .set('Authorization', `Bearer ${officerToken}`)
+      .send({ tier: 'B', maxOpenTickets: 12 })
+      .expect(200);
+
+    // Approved partner can now sign in!
+    const partnerAgent = request.agent(app.getHttpServer());
+    const approvedLogin = await partnerAgent
+      .post('/api/v1/auth/login')
+      .send({ identifier: partnerEmail, password: 'PartnerPass@2027!', portal: 'PARTNER' })
+      .expect(200);
+    expect(approvedLogin.body.data.user.partnerSummary.approvalStatus).toBe('APPROVED');
+
+    // 5. Admin-created Partner is AUTO-APPROVED immediately and can sign in right away
+    const adminCreated = await request(app.getHttpServer())
+      .post('/api/v1/admin/partners')
+      .set('Authorization', `Bearer ${officerToken}`)
+      .send({
+        companyName: adminCompanyName,
+        entityType: 'LLP',
+        contactName: 'Direct Owner',
+        email: adminPartnerEmail,
+        phone: adminPartnerPhone,
+        password: 'DirectPass@2027!',
+        addressLine: '10 MG Road',
+        city: 'Bengaluru',
+        state: 'Karnataka',
+        pincode: '560001',
+        serviceCategories: ['ROUTER', 'OT_SHIELD'],
+        maxRadiusKm: 50,
+        teamSize: 8,
+        tier: 'A',
+        maxOpenTickets: 20,
+      })
+      .expect(201);
+    expect(adminCreated.body.data.approvalStatus).toBe('APPROVED');
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ identifier: adminPartnerEmail, password: 'DirectPass@2027!', portal: 'PARTNER' })
+      .expect(200);
+
+    // 6. Forgot password anti-enumeration & reset revokes active partner session
+    const ghostRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/password/forgot')
+      .send({ identifier: `nobody.${suffix}@example.com`, portal: 'PARTNER' })
+      .expect(200);
+    const realRes = await request(app.getHttpServer())
+      .post('/api/v1/auth/password/forgot')
+      .send({ identifier: partnerEmail, portal: 'PARTNER' })
+      .expect(200);
+    expect(ghostRes.body.data.message).toBe(realRes.body.data.message);
+    expect(realRes.body.data.devPreviewOtp).toBeUndefined();
+
+    const resetCode = '654321';
+    const { hmacSha256Hex } = await import('../src/common/crypto/crypto.util');
+    const codeHash = hmacSha256Hex(
+      `PARTNER:${partnerEmail}:RESET:${resetCode}`,
+      process.env.OTP_HMAC_PEPPER!,
+    );
+    await redis.setString(
+      `pwdreset:code:PARTNER:${partnerEmail}`,
+      JSON.stringify({ userId: approvedLogin.body.data.user.id, codeHash, attempts: 0 }),
+      600,
+    );
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/password/reset')
+      .send({
+        identifier: partnerEmail,
+        portal: 'PARTNER',
+        code: resetCode,
+        newPassword: 'PartnerNew@2028!',
+      })
+      .expect(200);
+
+    await partnerAgent.post('/api/v1/auth/refresh').expect(401);
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ identifier: partnerEmail, password: 'PartnerNew@2028!', portal: 'PARTNER' })
+      .expect(200);
+
+    // Soft-deactivate audited test rows (append-only audit_logs trigger blocks hard delete)
+    await prisma.user.updateMany({
+      where: { email: { in: [custEmail, partnerEmail, adminPartnerEmail] } },
+      data: { status: 'INACTIVE', deletedAt: new Date() },
+    });
+    await prisma.partner.updateMany({
+      where: { legalName: { in: [companyName, adminCompanyName] } },
+      data: { status: 'INACTIVE' },
+    });
+  });
 });

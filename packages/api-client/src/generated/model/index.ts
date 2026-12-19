@@ -6,11 +6,32 @@
  * OpenAPI spec version: 1.0.0
  */
 
+export * from './adminApprovePartnerDto';
+export * from './adminApprovePartnerDtoMaxRadiusKm';
+export * from './adminApprovePartnerDtoTier';
+export * from './adminCreatePartnerDto';
+export * from './adminCreatePartnerDtoEntityType';
+export * from './adminCreatePartnerDtoMaxRadiusKm';
+export * from './adminCreatePartnerDtoServiceCategoriesItem';
+export * from './adminCreatePartnerDtoTier';
+export * from './adminRejectPartnerDto';
 export * from './auditControllerListV1Params';
 export * from './challengeTokenDto';
+export * from './forgotPasswordDto';
+export * from './forgotPasswordDtoPortal';
 export * from './geoControllerSearchV1Params';
+export * from './partnersControllerListV1Params';
 export * from './passwordLoginDto';
 export * from './passwordLoginDtoPortal';
+export * from './registerCustomerDto';
+export * from './registerCustomerDtoAccountType';
+export * from './registerCustomerDtoPreferredLanguage';
+export * from './registerPartnerDto';
+export * from './registerPartnerDtoEntityType';
+export * from './registerPartnerDtoMaxRadiusKm';
+export * from './registerPartnerDtoServiceCategoriesItem';
+export * from './resetPasswordDto';
+export * from './resetPasswordDtoPortal';
 export * from './sendOtpDto';
 export * from './sendOtpDtoAudience';
 export * from './usersControllerListV1Params';

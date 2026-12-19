@@ -149,6 +149,106 @@
         ]
       }
     },
+    "/api/v1/auth/register/customer": {
+      "post": {
+        "operationId": "registerCustomer",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterCustomerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Self-register a new Customer account after OTP verification",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/register/partner": {
+      "post": {
+        "operationId": "registerPartner",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPartnerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Submit a Partner registration (requires Admin approval before sign-in)",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/password/forgot": {
+      "post": {
+        "operationId": "forgotPassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Request a 6-digit password reset code (anti-enumeration)",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/api/v1/auth/password/reset": {
+      "post": {
+        "operationId": "resetPassword",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Verify reset code, update password, and revoke active sessions",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/api/v1/auth/2fa/setup": {
       "post": {
         "operationId": "setup2fa",
@@ -374,6 +474,141 @@
         ]
       }
     },
+    "/api/v1/admin/partners": {
+      "get": {
+        "operationId": "PartnersController_list_v1",
+        "parameters": [
+          {
+            "name": "status",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List registered service partners with approval status filter",
+        "tags": [
+          "Admin - Partners"
+        ]
+      },
+      "post": {
+        "operationId": "PartnersController_create_v1",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminCreatePartnerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Create a service partner directly (auto-approved immediately)",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partners/{id}/approve": {
+      "post": {
+        "operationId": "PartnersController_approve_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminApprovePartnerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve a pending partner registration and unlock login",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partners/{id}/reject": {
+      "post": {
+        "operationId": "PartnersController_reject_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminRejectPartnerDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reject a pending partner registration with reason",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
     "/api/v1/app/config": {
       "get": {
         "operationId": "SettingsController_getAppConfig_v1",
@@ -538,15 +773,16 @@
           "phone": {
             "type": "string",
             "example": "+919000000030",
-            "description": "10-digit Indian mobile number"
+            "description": "Mobile number in E.164 format with country code"
           },
           "audience": {
             "type": "string",
             "enum": [
               "CUSTOMER",
-              "ENGINEER"
+              "ENGINEER",
+              "PORTAL"
             ],
-            "default": "CUSTOMER"
+            "default": "PORTAL"
           }
         },
         "required": [
@@ -558,7 +794,8 @@
         "properties": {
           "phone": {
             "type": "string",
-            "example": "+919000000030"
+            "example": "+919000000030",
+            "description": "Mobile number in E.164 format with country code"
           },
           "code": {
             "type": "string",
@@ -568,9 +805,10 @@
             "type": "string",
             "enum": [
               "CUSTOMER",
-              "ENGINEER"
+              "ENGINEER",
+              "PORTAL"
             ],
-            "default": "CUSTOMER"
+            "default": "PORTAL"
           },
           "deviceId": {
             "type": "string",
@@ -606,7 +844,10 @@
             "type": "string",
             "enum": [
               "ADMIN",
-              "PARTNER"
+              "PARTNER",
+              "CUSTOMER",
+              "ENGINEER",
+              "PORTAL"
             ],
             "default": "PARTNER"
           },
@@ -618,6 +859,258 @@
         "required": [
           "identifier",
           "password"
+        ]
+      },
+      "RegisterCustomerDto": {
+        "type": "object",
+        "properties": {
+          "accountType": {
+            "type": "string",
+            "enum": [
+              "INDIVIDUAL",
+              "BUSINESS"
+            ],
+            "default": "INDIVIDUAL"
+          },
+          "fullName": {
+            "type": "string",
+            "example": "Priya Sundaram"
+          },
+          "companyName": {
+            "type": "string",
+            "example": "Sundaram Industrial Systems"
+          },
+          "gstin": {
+            "type": "string",
+            "example": "33AAACA1234A1Z5"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+919876543210"
+          },
+          "otpCode": {
+            "type": "string",
+            "example": "123456",
+            "description": "6-digit OTP sent to the mobile number"
+          },
+          "email": {
+            "type": "string",
+            "example": "priya@example.com"
+          },
+          "password": {
+            "type": "string",
+            "example": "SecurePass@123"
+          },
+          "addressLine": {
+            "type": "string",
+            "example": "14 Anna Nagar East"
+          },
+          "city": {
+            "type": "string",
+            "example": "Chennai"
+          },
+          "state": {
+            "type": "string",
+            "example": "Tamil Nadu"
+          },
+          "pincode": {
+            "type": "string",
+            "example": "600102"
+          },
+          "preferredLanguage": {
+            "type": "string",
+            "enum": [
+              "en",
+              "ta",
+              "hi"
+            ],
+            "default": "en"
+          },
+          "acceptTerms": {
+            "type": "boolean",
+            "example": true
+          },
+          "deviceId": {
+            "type": "string",
+            "example": "web-portal-01"
+          }
+        },
+        "required": [
+          "fullName",
+          "phone",
+          "otpCode",
+          "addressLine",
+          "city",
+          "state",
+          "pincode",
+          "acceptTerms"
+        ]
+      },
+      "RegisterPartnerDto": {
+        "type": "object",
+        "properties": {
+          "companyName": {
+            "type": "string",
+            "example": "Apex Security Systems Pvt Ltd"
+          },
+          "tradeName": {
+            "type": "string",
+            "example": "ApexSec"
+          },
+          "entityType": {
+            "type": "string",
+            "enum": [
+              "PROPRIETORSHIP",
+              "PARTNERSHIP",
+              "LLP",
+              "PVT_LTD",
+              "PUBLIC_LTD"
+            ]
+          },
+          "contactName": {
+            "type": "string",
+            "example": "Karthik Raj"
+          },
+          "email": {
+            "type": "string",
+            "example": "ops@apexsecurity.in"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+919876501234"
+          },
+          "password": {
+            "type": "string",
+            "example": "PartnerPass@2027!"
+          },
+          "gstin": {
+            "type": "string",
+            "example": "33AAACA1234A1Z5"
+          },
+          "pan": {
+            "type": "string",
+            "example": "AAACA1234A"
+          },
+          "addressLine": {
+            "type": "string",
+            "example": "42 Mount Road, Guindy"
+          },
+          "city": {
+            "type": "string",
+            "example": "Chennai"
+          },
+          "state": {
+            "type": "string",
+            "example": "Tamil Nadu"
+          },
+          "pincode": {
+            "type": "string",
+            "example": "600032"
+          },
+          "serviceCategories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CCTV",
+                "ROUTER",
+                "FIREWALL",
+                "OT_SHIELD"
+              ]
+            }
+          },
+          "maxRadiusKm": {
+            "type": "number",
+            "enum": [
+              10,
+              25,
+              50
+            ],
+            "default": 10
+          },
+          "teamSize": {
+            "type": "number",
+            "example": 5,
+            "default": 1
+          },
+          "acceptTerms": {
+            "type": "boolean",
+            "example": true
+          },
+          "deviceId": {
+            "type": "string",
+            "example": "web-ops-01"
+          }
+        },
+        "required": [
+          "companyName",
+          "entityType",
+          "contactName",
+          "email",
+          "phone",
+          "password",
+          "addressLine",
+          "city",
+          "state",
+          "pincode",
+          "serviceCategories",
+          "acceptTerms"
+        ]
+      },
+      "ForgotPasswordDto": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "example": "partner@anexticket.local"
+          },
+          "portal": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "PARTNER",
+              "CUSTOMER",
+              "ENGINEER",
+              "PORTAL"
+            ],
+            "default": "PORTAL"
+          }
+        },
+        "required": [
+          "identifier"
+        ]
+      },
+      "ResetPasswordDto": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "example": "partner@anexticket.local"
+          },
+          "portal": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "PARTNER",
+              "CUSTOMER",
+              "ENGINEER",
+              "PORTAL"
+            ],
+            "default": "PORTAL"
+          },
+          "code": {
+            "type": "string",
+            "example": "123456"
+          },
+          "newPassword": {
+            "type": "string",
+            "example": "NewSecurePass@2027!"
+          }
+        },
+        "required": [
+          "identifier",
+          "code",
+          "newPassword"
         ]
       },
       "ChallengeTokenDto": {
@@ -645,6 +1138,161 @@
         "required": [
           "challengeToken",
           "code"
+        ]
+      },
+      "AdminCreatePartnerDto": {
+        "type": "object",
+        "properties": {
+          "companyName": {
+            "type": "string",
+            "example": "Apex Security Systems Pvt Ltd"
+          },
+          "tradeName": {
+            "type": "string",
+            "example": "ApexSec"
+          },
+          "entityType": {
+            "type": "string",
+            "enum": [
+              "PROPRIETORSHIP",
+              "PARTNERSHIP",
+              "LLP",
+              "PVT_LTD",
+              "PUBLIC_LTD"
+            ]
+          },
+          "contactName": {
+            "type": "string",
+            "example": "Karthik Raj"
+          },
+          "email": {
+            "type": "string",
+            "example": "ops@apexsecurity.in"
+          },
+          "phone": {
+            "type": "string",
+            "example": "+919876501234"
+          },
+          "password": {
+            "type": "string",
+            "example": "PartnerPass@2027!"
+          },
+          "gstin": {
+            "type": "string",
+            "example": "33AAACA1234A1Z5"
+          },
+          "pan": {
+            "type": "string",
+            "example": "AAACA1234A"
+          },
+          "addressLine": {
+            "type": "string",
+            "example": "42 Mount Road, Guindy"
+          },
+          "city": {
+            "type": "string",
+            "example": "Chennai"
+          },
+          "state": {
+            "type": "string",
+            "example": "Tamil Nadu"
+          },
+          "pincode": {
+            "type": "string",
+            "example": "600032"
+          },
+          "serviceCategories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "CCTV",
+                "ROUTER",
+                "FIREWALL",
+                "OT_SHIELD"
+              ]
+            }
+          },
+          "maxRadiusKm": {
+            "type": "number",
+            "enum": [
+              10,
+              25,
+              50
+            ],
+            "default": 10
+          },
+          "teamSize": {
+            "type": "number",
+            "example": 5,
+            "default": 1
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ],
+            "default": "B"
+          },
+          "maxOpenTickets": {
+            "type": "number",
+            "example": 10,
+            "default": 10
+          }
+        },
+        "required": [
+          "companyName",
+          "entityType",
+          "contactName",
+          "email",
+          "phone",
+          "password",
+          "addressLine",
+          "city",
+          "state",
+          "pincode",
+          "serviceCategories"
+        ]
+      },
+      "AdminApprovePartnerDto": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C"
+            ],
+            "default": "C"
+          },
+          "maxOpenTickets": {
+            "type": "number",
+            "example": 10,
+            "default": 10
+          },
+          "maxRadiusKm": {
+            "type": "number",
+            "enum": [
+              10,
+              25,
+              50
+            ]
+          }
+        }
+      },
+      "AdminRejectPartnerDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "Incomplete business address and GSTIN verification details"
+          }
+        },
+        "required": [
+          "reason"
         ]
       }
     }

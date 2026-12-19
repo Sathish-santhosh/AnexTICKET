@@ -16,6 +16,7 @@
     "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "libphonenumber-js": "^1.13.19",
     "zod": "^3.24.4"
   },
   "devDependencies": {

@@ -3,12 +3,17 @@
 import React from 'react';
 import { FileSearch, Search, ShieldCheck } from 'lucide-react';
 import { AdminShell } from '@/components/admin-shell';
+import { TableRowsSkeleton } from '@/components/skeleton';
 import { useAuditLogsQuery, useVerifyAuditChainMutation } from '@/lib/api-hooks';
+import { useAuth } from '@/lib/auth-context';
 import { useAdminUiStore } from '@/lib/ui-store';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 export default function AuditLogsPage() {
+  const { user } = useAuth();
   const { auditActionFilter, setAuditActionFilter } = useAdminUiStore();
-  const auditQuery = useAuditLogsQuery(auditActionFilter);
+  const debouncedFilter = useDebouncedValue(auditActionFilter, 280);
+  const auditQuery = useAuditLogsQuery(debouncedFilter, 1, 50, Boolean(user));
   const verifyMutation = useVerifyAuditChainMutation();
 
   return (
@@ -67,7 +72,7 @@ export default function AuditLogsPage() {
 
         <div className="glass-panel overflow-x-auto p-4">
           <table className="w-full min-w-[780px] text-left text-xs">
-            <thead className="border-b border-slate-200 bg-navy-50/50 text-[11px] uppercase tracking-wider text-ink-500">
+            <thead className="border-b border-line bg-canvas-well text-[11px] uppercase tracking-wider text-ink-500">
               <tr>
                 <th className="p-3">#</th>
                 <th className="p-3">Action</th>
@@ -77,7 +82,7 @@ export default function AuditLogsPage() {
                 <th className="p-3">Timestamp (IST)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-line-soft">
               {auditQuery.data?.map((r) => (
                 <tr key={r.id} className="hover:bg-navy-50/40">
                   <td className="p-3 font-mono text-ink-500">{r.id}</td>
@@ -92,12 +97,12 @@ export default function AuditLogsPage() {
                   </td>
                 </tr>
               ))}
-              {auditQuery.isPending && (
-                <tr>
-                  <td colSpan={6} className="p-6 text-center text-ink-500">
-                    Loading audit trail…
-                  </td>
-                </tr>
+              {(!user || auditQuery.isPending) && (
+                <TableRowsSkeleton
+                  rows={8}
+                  cols={6}
+                  columnWidths={['w-10', 'w-44', 'w-28', 'w-20', 'w-28', 'w-32']}
+                />
               )}
             </tbody>
           </table>

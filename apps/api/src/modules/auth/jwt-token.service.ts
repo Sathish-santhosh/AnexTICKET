@@ -17,7 +17,7 @@ export interface AccessTokenClaims {
 export interface MfaChallengeClaims {
   sub: string;
   purpose: 'MFA_VERIFY' | 'MFA_SETUP';
-  portal: 'ADMIN' | 'PARTNER';
+  portal: 'ADMIN' | 'PARTNER' | 'CUSTOMER' | 'ENGINEER' | 'PORTAL';
 }
 
 @Injectable()
@@ -119,7 +119,7 @@ export class JwtTokenService {
       return {
         sub: payload.sub,
         purpose: payload.purpose as 'MFA_VERIFY' | 'MFA_SETUP',
-        portal: payload.portal as 'ADMIN' | 'PARTNER',
+        portal: payload.portal as 'ADMIN' | 'PARTNER' | 'CUSTOMER' | 'ENGINEER',
       };
     } catch {
       throw new AppException(

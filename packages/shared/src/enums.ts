@@ -4,8 +4,58 @@ export type UserType = (typeof USER_TYPES)[number];
 export const USER_STATUSES = ['ACTIVE', 'SUSPENDED', 'INACTIVE', 'PENDING'] as const;
 export type UserStatus = (typeof USER_STATUSES)[number];
 
-export const LANGUAGES = ['en', 'ta', 'hi'] as const;
+export const LANGUAGES = [
+  'en',
+  'hi',
+  'kn',
+  'ta',
+  'te',
+  'ml',
+  'mr',
+  'bn',
+  'gu',
+  'pa',
+  'or',
+  'as',
+  'ur',
+  'kok',
+  'mai',
+  'ne',
+  'sa',
+  'sd',
+  'doi',
+  'ks',
+  'mni',
+  'brx',
+  'sat',
+] as const;
 export type Language = (typeof LANGUAGES)[number];
+
+export const LANGUAGE_OPTIONS: ReadonlyArray<{ code: Language; label: string }> = [
+  { code: 'en', label: 'English' },
+  { code: 'kn', label: 'ಕನ್ನಡ (Kannada)' },
+  { code: 'hi', label: 'हिन्दी (Hindi)' },
+  { code: 'ta', label: 'தமிழ் (Tamil)' },
+  { code: 'te', label: 'తెలుగు (Telugu)' },
+  { code: 'ml', label: 'മലയാളം (Malayalam)' },
+  { code: 'mr', label: 'मराठी (Marathi)' },
+  { code: 'bn', label: 'বাংলা (Bengali)' },
+  { code: 'gu', label: 'ગુજરાતી (Gujarati)' },
+  { code: 'pa', label: 'ਪੰਜਾਬੀ (Punjabi)' },
+  { code: 'or', label: 'ଓଡ଼ିଆ (Odia)' },
+  { code: 'as', label: 'অসমীয়া (Assamese)' },
+  { code: 'ur', label: 'اردو (Urdu)' },
+  { code: 'kok', label: 'कोंकणी (Konkani)' },
+  { code: 'mai', label: 'मैथिली (Maithili)' },
+  { code: 'ne', label: 'नेपाली (Nepali)' },
+  { code: 'sa', label: 'संस्कृतम् (Sanskrit)' },
+  { code: 'sd', label: 'सिंधी (Sindhi)' },
+  { code: 'doi', label: 'डोगरी (Dogri)' },
+  { code: 'ks', label: 'कश्मीरी (Kashmiri)' },
+  { code: 'mni', label: 'মৈতৈলোন্ (Manipuri)' },
+  { code: 'brx', label: 'बड़ो (Bodo)' },
+  { code: 'sat', label: 'ᱥᱟᱱᱛᱟᱲᱤ (Santali)' },
+];
 
 export const ADMIN_ROLES = [
   'SUPER_ADMIN',
