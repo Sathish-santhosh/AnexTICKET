@@ -82,16 +82,11 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
     setNotifOpen(false);
   }, [pathname, setSidebarOpen]);
 
-  const isSampleDashboard = pathname === '/dashboard';
-  const showSidebar = isSampleDashboard || navLayout === 'sidebar';
-  const showDock = !isSampleDashboard && navLayout === 'dock';
-
   // Keyboard: Ctrl/⌘+K focuses quick jump, Escape closes any open overlay
   useEffect(() => {
     if (/Mac|iPhone|iPad/i.test(window.navigator.userAgent)) setShortcutLabel('⌘K');
     function handleKey(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        if (isSampleDashboard) return;
         e.preventDefault();
         searchInputRef.current?.focus();
         setSearchFocused(true);
@@ -103,7 +98,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
     }
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [setSidebarOpen, isSampleDashboard]);
+  }, [setSidebarOpen]);
 
   const isPublicPath = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   const isKnownSession = Boolean(user) || (loading && roleHint !== null);
@@ -114,11 +109,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
     effectiveRole === 'PARTNER_USER' ||
     (pathname.startsWith('/partner') && !pathname.startsWith('/partners'));
   const canReadPartners = Boolean(
-    shouldShowChrome &&
-      !isSampleDashboard &&
-      user &&
-      user.userType === 'ADMIN' &&
-      hasPermission('partner:read_all'),
+    shouldShowChrome && user && user.userType === 'ADMIN' && hasPermission('partner:read_all'),
   );
 
   const pendingQuery = useAdminPartnersQuery('ALL', canReadPartners);
@@ -150,12 +141,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
     ? ADMIN_NAV_ITEMS.filter((item) => hasPermission(item.perm))
     : ADMIN_NAV_ITEMS;
 
-  const baseNavList = isPartner ? PARTNER_NAV_ITEMS : visibleAdminNav;
-  const activeNavList = isSampleDashboard
-    ? baseNavList.map((item, idx) =>
-        idx === 0 ? { ...item, href: '/dashboard', label: 'Dashboard', shortLabel: 'Dashboard' } : item,
-      )
-    : baseNavList;
+  const activeNavList = isPartner ? PARTNER_NAV_ITEMS : visibleAdminNav;
   const matchesPath = (href: string) =>
     href === '/'
       ? pathname === '/'
@@ -164,10 +150,8 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
         : pathname === href || pathname.startsWith(`${href}/`);
   const activeItem = activeNavList.find((item) => matchesPath(item.href));
   // Title/breadcrumb resolve against every route: a page can be open without being in this role's nav.
-  const pageItem = isSampleDashboard
-    ? { label: 'Dashboard' }
-    : (activeItem ??
-      (isPartner ? PARTNER_NAV_ITEMS : ADMIN_NAV_ITEMS).find((item) => matchesPath(item.href)));
+  const pageItem =
+    activeItem ?? (isPartner ? PARTNER_NAV_ITEMS : ADMIN_NAV_ITEMS).find((item) => matchesPath(item.href));
 
   const searchResults = useMemo(() => {
     const q = quickQuery.trim().toLowerCase();
@@ -185,7 +169,6 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
   }
 
   const isRouteActive = (href: string) => {
-    if (isSampleDashboard) return href === '/dashboard';
     if (isPartner) return pathname === '/partner' && href === '/partner';
     return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
   };
@@ -205,29 +188,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
       {activeNavList.map((item) => {
         const active = isRouteActive(item.href);
         const Icon = item.icon;
-        const badge =
-          !isSampleDashboard && !isPartner && item.href === '/partners' && pendingCount > 0
-            ? pendingCount
-            : 0;
-        if (isSampleDashboard) {
-          return (
-            <button
-              key={item.href}
-              type="button"
-              disabled
-              aria-disabled="true"
-              title={collapsed ? item.label : undefined}
-              aria-label={collapsed ? item.label : undefined}
-              aria-current={active ? 'page' : undefined}
-              className={`chrome-nav-item relative flex min-h-[44px] w-full items-center rounded-xl text-left text-[14px] font-semibold ${
-                collapsed ? 'justify-center px-0' : 'gap-3 px-3'
-              } ${active ? '' : 'opacity-60'}`}
-            >
-              <Icon className="h-[18px] w-[18px] shrink-0" />
-              {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
-            </button>
-          );
-        }
+        const badge = !isPartner && item.href === '/partners' && pendingCount > 0 ? pendingCount : 0;
         return (
           <Link
             key={item.href}
@@ -258,21 +219,25 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-canvas">
-      {showSidebar && (
+      {navLayout === 'sidebar' && (
         <aside
           className={`glass-sidebar z-30 hidden h-full shrink-0 flex-col lg:flex ${
-            !isSampleDashboard && sidebarCollapsed ? 'w-[76px]' : 'w-64'
+            sidebarCollapsed ? 'w-[76px]' : 'w-64'
           }`}
         >
           {/* Brand */}
           <div
             className={`flex h-[70px] shrink-0 items-center ${
-              !isSampleDashboard && sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-5'
+              sidebarCollapsed ? 'justify-center px-2' : 'gap-3 px-5'
             }`}
           >
-            {isSampleDashboard ? (
-              <div className="flex items-center gap-3 rounded-xl" aria-label="AnexTicket">
-                <BrandMark isPartner={isPartner} />
+            <Link
+              href={isPartner ? '/partner' : '/'}
+              className="flex items-center gap-3 rounded-xl"
+              aria-label="AnexTicket home"
+            >
+              <BrandMark isPartner={isPartner} />
+              {!sidebarCollapsed && (
                 <div className="min-w-0">
                   <div className="truncate text-[17px] font-extrabold leading-tight tracking-tight text-ink-950">
                     AnexTicket
@@ -281,63 +246,35 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
                     {isPartner ? 'Partner Desk' : 'AnexSECURE Ops'}
                   </div>
                 </div>
-              </div>
-            ) : (
-              <Link
-                href={isPartner ? '/partner' : '/'}
-                className="flex items-center gap-3 rounded-xl"
-                aria-label="AnexTicket home"
-              >
-                <BrandMark isPartner={isPartner} />
-                {!sidebarCollapsed && (
-                  <div className="min-w-0">
-                    <div className="truncate text-[17px] font-extrabold leading-tight tracking-tight text-ink-950">
-                      AnexTicket
-                    </div>
-                    <div className="truncate text-xs font-semibold text-ink-500">
-                      {isPartner ? 'Partner Desk' : 'AnexSECURE Ops'}
-                    </div>
-                  </div>
-                )}
-              </Link>
-            )}
+              )}
+            </Link>
           </div>
 
           {/* Nav links */}
           <div data-lenis-prevent className="chrome-scrollbar flex-1 overflow-y-auto py-3">
-            {renderSidebarNav(!isSampleDashboard && sidebarCollapsed)}
+            {renderSidebarNav(sidebarCollapsed)}
           </div>
 
           {/* Bottom: pending-review card, signed-in user + collapse toggle */}
           <div className="shrink-0 space-y-3 p-3">
-            {!isSampleDashboard && !sidebarCollapsed && canReadPartners && pendingCount > 0 && (
+            {!sidebarCollapsed && canReadPartners && pendingCount > 0 && (
               <PendingPartnersCard count={pendingCount} />
             )}
 
             <div
               className={`flex items-center border-t border-line pt-3 ${
-                !isSampleDashboard && sidebarCollapsed ? 'flex-col gap-2' : 'gap-2'
+                sidebarCollapsed ? 'flex-col gap-2' : 'gap-2'
               }`}
             >
-              {(isSampleDashboard || !sidebarCollapsed) && <SidebarUser user={user} />}
+              {!sidebarCollapsed && <SidebarUser user={user} />}
               <button
                 type="button"
-                disabled={isSampleDashboard}
-                aria-disabled={isSampleDashboard || undefined}
-                onClick={isSampleDashboard ? undefined : toggleSidebarCollapsed}
-                title={
-                  isSampleDashboard
-                    ? 'Sidebar locked on sample Dashboard'
-                    : sidebarCollapsed
-                      ? 'Expand sidebar'
-                      : 'Collapse sidebar'
-                }
-                aria-label={
-                  !isSampleDashboard && sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'
-                }
-                className="chrome-btn h-10 w-10 shrink-0 disabled:cursor-not-allowed disabled:opacity-45"
+                onClick={toggleSidebarCollapsed}
+                title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                className="chrome-btn h-10 w-10 shrink-0"
               >
-                {!isSampleDashboard && sidebarCollapsed ? (
+                {sidebarCollapsed ? (
                   <PanelLeftOpen className="h-4 w-4" />
                 ) : (
                   <PanelLeftClose className="h-4 w-4" />
@@ -419,23 +356,14 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
               <Menu className="h-5 w-5" />
             </button>
             {/* Brand shows here whenever the sidebar is not visible (mobile, or dock layout) */}
-            {isSampleDashboard ? (
-              <div
-                className="flex shrink-0 items-center gap-2 rounded-xl lg:hidden"
-                aria-label="AnexTicket"
-              >
-                <BrandMark isPartner={isPartner} small />
-              </div>
-            ) : (
-              <Link
-                href={isPartner ? '/partner' : '/'}
-                className={`shrink-0 items-center gap-2 rounded-xl ${showDock ? 'flex' : 'flex lg:hidden'}`}
-                aria-label="AnexTicket home"
-              >
-                <BrandMark isPartner={isPartner} small />
-                <span className="hidden text-sm font-extrabold text-ink-950 lg:inline">AnexTicket</span>
-              </Link>
-            )}
+            <Link
+              href={isPartner ? '/partner' : '/'}
+              className={`shrink-0 items-center gap-2 rounded-xl ${navLayout === 'dock' ? 'flex' : 'flex lg:hidden'}`}
+              aria-label="AnexTicket home"
+            >
+              <BrandMark isPartner={isPartner} small />
+              <span className="hidden text-sm font-extrabold text-ink-950 lg:inline">AnexTicket</span>
+            </Link>
             {/* Mobile: current page title */}
             <b className="truncate text-sm font-extrabold text-ink-950 sm:hidden">
               {pageItem?.label ?? (isPartner ? 'Partner Desk' : 'Command Center')}
@@ -456,13 +384,10 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
             <input
               ref={searchInputRef}
               value={quickQuery}
-              disabled={isSampleDashboard}
-              onFocus={() => {
-                if (!isSampleDashboard) setSearchFocused(true);
-              }}
+              onFocus={() => setSearchFocused(true)}
               onChange={(e) => setQuickQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (!isSampleDashboard && e.key === 'Enter' && searchResults[0]) {
+                if (e.key === 'Enter' && searchResults[0]) {
                   e.preventDefault();
                   router.push(searchResults[0].href);
                   setSearchFocused(false);
@@ -470,18 +395,18 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
                   searchInputRef.current?.blur();
                 }
               }}
-              placeholder={isSampleDashboard ? 'Navigation locked on sample page' : 'Jump to partners, audit, settings…'}
-              className="chrome-search h-11 pr-4 disabled:cursor-not-allowed disabled:opacity-55 lg:pr-[76px]"
+              placeholder="Jump to partners, audit, settings…"
+              className="chrome-search h-11 pr-4 lg:pr-[76px]"
               aria-label="Quick jump to a page"
               role="combobox"
-              aria-expanded={!isSampleDashboard && searchFocused}
+              aria-expanded={searchFocused}
               aria-controls="quick-jump-results"
               aria-autocomplete="list"
             />
             <kbd className="pointer-events-none absolute right-3 top-3 hidden rounded-md lg:block border border-line bg-canvas-card px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-500">
               {shortcutLabel}
             </kbd>
-            {!isSampleDashboard && searchFocused && (
+            {searchFocused && (
               <div
                 id="quick-jump-results"
                 role="listbox"
@@ -525,7 +450,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
 
           {/* Right Action Buttons */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-            {showDock && (
+            {navLayout === 'dock' && (
               <button
                 type="button"
                 onClick={() => setNavLayout('sidebar')}
@@ -548,22 +473,20 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
             <div ref={notifRef} className="relative">
               <button
                 type="button"
-                disabled={isSampleDashboard}
-                aria-disabled={isSampleDashboard || undefined}
-                onClick={isSampleDashboard ? undefined : () => setNotifOpen((o) => !o)}
-                className="chrome-icon-btn relative h-11 w-11 disabled:cursor-not-allowed disabled:opacity-45"
+                onClick={() => setNotifOpen((o) => !o)}
+                className="chrome-icon-btn relative h-11 w-11"
                 aria-label={totalAlerts > 0 ? `Notifications, ${totalAlerts} new` : 'Notifications'}
                 aria-haspopup="dialog"
-                aria-expanded={!isSampleDashboard && notifOpen}
+                aria-expanded={notifOpen}
               >
                 <Bell className="h-[18px] w-[18px]" />
-                {!isSampleDashboard && totalAlerts > 0 && (
+                {totalAlerts > 0 && (
                   <span className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-chrome bg-brandRed px-1 text-[10px] font-bold text-white">
                     {totalAlerts}
                   </span>
                 )}
               </button>
-              {!isSampleDashboard && notifOpen && (
+              {notifOpen && (
                 <div
                   role="dialog"
                   aria-label="Notifications"
@@ -651,7 +574,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
           ref={mainRef}
           data-lenis-prevent
           className={`custom-scrollbar flex-1 overflow-y-auto overflow-x-hidden scroll-smooth ${
-            showDock ? 'pb-24' : ''
+            navLayout === 'dock' ? 'pb-24' : ''
           }`}
         >
           <div key={pathname} className="page-enter mx-auto w-full max-w-[1480px] p-4 sm:p-7">
@@ -661,7 +584,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
       </div>
 
       {/* Responsive Floating Dock */}
-      {showDock && (
+      {navLayout === 'dock' && (
         <nav
           aria-label="Floating navigation dock"
           className="floating-dock no-scrollbar fixed bottom-3 left-1/2 z-40 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 items-center gap-1 overflow-x-auto sm:bottom-4 sm:gap-1.5"
