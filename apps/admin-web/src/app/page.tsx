@@ -10,13 +10,11 @@ import {
   Camera,
   CheckCircle2,
   Cpu,
-  Download,
   Flame,
   Layers,
   MapPin,
   Maximize2,
   Minimize2,
-  Plus,
   RotateCcw,
   Router as RouterIcon,
   Users,
@@ -62,13 +60,6 @@ function getInitials(name: string): string {
   if (parts.length === 0) return 'PA';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-}
-
-function safeCsvCell(value: string | number | null | undefined): string {
-  const raw = String(value ?? '');
-  // Neutralize spreadsheet formula injection
-  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
 function AnimatedCount({
@@ -138,20 +129,9 @@ export default function AdminIndexOrDashboardPage() {
   const [partnerMapReset, setPartnerMapReset] = useState(0);
   const [customerMapReset, setCustomerMapReset] = useState(0);
   const [fullscreenMap, setFullscreenMap] = useState<'partner' | 'customer' | null>(null);
-  const [todayLabel, setTodayLabel] = useState('');
   // One tooltip binder for every inline dashboard visual (keys are namespaced per chart)
   const { bind: tipBind, activeKey: tipKey } = useChartTooltip();
   const tipActiveIn = (chart: string) => Boolean(tipKey && tipKey.startsWith(`${chart}:`));
-
-  useEffect(() => {
-    setTodayLabel(
-      new Date().toLocaleDateString('en-IN', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-      }),
-    );
-  }, []);
 
   useEffect(() => {
     if (!fullscreenMap) return;
@@ -268,48 +248,6 @@ export default function AdminIndexOrDashboardPage() {
     ],
     [],
   );
-
-  const exportPartnersCsv = () => {
-    if (!partnerItems.length) return;
-    const headers = [
-      'ID',
-      'Legal Name',
-      'Approval Status',
-      'Status',
-      'Tier',
-      'Max Open Tickets',
-      'City',
-      'State',
-      'Pincode',
-      'Created At',
-    ];
-    const lines = [
-      headers.map(safeCsvCell).join(','),
-      ...partnerItems.map((p) =>
-        [
-          p.id,
-          p.legalName,
-          p.approvalStatus,
-          p.status,
-          p.tier,
-          p.maxOpenTickets,
-          p.city ?? '',
-          p.state ?? '',
-          p.pincode ?? '',
-          p.createdAt,
-        ]
-          .map(safeCsvCell)
-          .join(','),
-      ),
-    ];
-    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `anexticket-partners-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
 
   // Zero-flash SSR check (roleHint hydrated from HTTP cookie in layout.tsx)
   if (!hintChecked) {
@@ -458,58 +396,6 @@ export default function AdminIndexOrDashboardPage() {
             Unable to load live dashboard metrics: {overviewQuery.error.message}
           </div>
         )}
-
-        {/* Headline Strip (matches HTML .head) */}
-        <section className="bento-enter flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="text-[clamp(26px,3.2vw,38px)] font-extrabold leading-[1.06] tracking-[-0.03em] text-ink-950">
-              {overviewLoading || geoLoading ? (
-                <Skeleton className="h-10 w-[min(560px,90vw)] rounded-xl" />
-              ) : totalAwaitingReview > 0 ? (
-                <>
-                  Partner network is {activePct}% live — {totalAwaitingReview} KYB review
-                  {totalAwaitingReview === 1 ? '' : 's'} need you today
-                </>
-              ) : (
-                <>Partner network is {activePct}% live — all KYB reviews caught up</>
-              )}
-            </h1>
-            <div className="mt-2 text-sm text-ink-500">
-              {overviewLoading || geoLoading ? (
-                <Skeleton className="h-4 w-72 rounded" />
-              ) : (
-                <>
-                  {todayLabel ? `${todayLabel} · ` : ''}
-                  {totalPartnersCount} partner{totalPartnersCount === 1 ? '' : 's'} across India ·{' '}
-                  {overview?.counts.pincodesLoaded ?? 0} PIN codes cached
-                </>
-              )}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="chip-teal inline-flex h-11 items-center gap-2 rounded-xl px-3.5 text-[13.5px] font-bold">
-              <i className="live-dot inline-block h-2 w-2 rounded-full bg-tealBrand" />
-              Live
-            </span>
-            {canReadPartners && (
-              <>
-                <button
-                  type="button"
-                  onClick={exportPartnersCsv}
-                  disabled={partnersLoading || partnerItems.length === 0}
-                  className="btn-ghost h-11 px-4 text-sm font-bold disabled:opacity-50"
-                >
-                  <Download className="h-4 w-4" />
-                  Export
-                </button>
-                <Link href="/partners" className="btn-red h-11 px-4 text-sm font-bold">
-                  <Plus className="h-4 w-4" />
-                  Onboard partner
-                </Link>
-              </>
-            )}
-          </div>
-        </section>
 
         {/* Row 1: Navy Hero Card (5fr) + 2x2 KPI Tiles (7fr) */}
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
