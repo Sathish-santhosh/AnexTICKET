@@ -1,0 +1,180 @@
+/* ==========================================================================
+   ANEXTICKET THEME — single source of truth for admin-web AND portal-web
+   Light (brand) + Dim navy (dark) · 60% navy · 30% red · 10% teal + orange
+
+   Change a colour HERE and both apps follow. Each token exists twice:
+     --x      hex, for hand-written CSS            (e.g. var(--navy))
+     --x-rgb  "r g b" triplet, used by Tailwind    (e.g. bg-navy-900/40)
+   The shared Tailwind preset (./preset.ts) maps class names onto these.
+
+   Palette values are used as-is for surfaces, bars, dots and tints.
+   Where a palette colour fails WCAG AA (4.5:1) as TEXT or as a button
+   behind white text, a derived token carries the readable shade:
+     --*-ink   coloured text on card / bg / tint chips
+     --*-fill  solid buttons with white text
+   Dark mode applies when <html> has class "dark" (admin theme toggle).
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg: #f4f5fa;
+  --card: #ffffff;
+  --soft: #f7f8fc;
+  --line: #e6e8f2;
+
+  /* Text */
+  --ink: #0b0d3a;
+  --mute: #5d6286;
+  --faint: #6a6f8f;
+
+  /* Navy · primary */
+  --navy: #000066;
+  --navy-d: #000042;
+  --navy-m: #0000b8;
+  --accent-fill: #0000b8;
+  --navy-50: #eeeefb;
+  --navy-100: #ddddfd;
+  --navy-ink: #000066;
+
+  /* Red · CTA / alerts */
+  --red: #e31e27;
+  --red-d: #a3141b;
+  --red-fill: #e31e27;
+  --red-50: #fdecec;
+  --red-ink: #c4141d;
+
+  /* Teal · success */
+  --teal: #1eaaa3;
+  --teal-fill: #17817c;
+  --teal-fill-d: #116963;
+  --teal-50: #e4f7f6;
+  --teal-ink: #167a75;
+
+  /* Orange · warning */
+  --orange: #ff6702;
+  --orange-50: #fff0e5;
+  --orange-ink: #b84a00;
+
+  /* Hero card + app chrome (header / sidebar = card surface) */
+  --hero: #000066;
+  --hero-glow: #1a1ab8;
+  --chrome: #ffffff;
+  --chrome-line: #e6e8f2;
+
+  --radius-card: 18px;
+  --shadow-card: 0 1px 2px rgba(11, 13, 58, 0.04), 0 8px 24px -12px rgba(0, 0, 80, 0.12);
+  --shadow-chrome: 0 1px 2px rgba(11, 13, 58, 0.04);
+  --shadow-pop: 0 1px 2px rgba(11, 13, 58, 0.06), 0 18px 40px -16px rgba(0, 0, 80, 0.28);
+
+  /* RGB triplets (Tailwind `<alpha-value>` support) */
+  --bg-rgb: 244 245 250;
+  --card-rgb: 255 255 255;
+  --soft-rgb: 247 248 252;
+  --line-rgb: 230 232 242;
+  --ink-rgb: 11 13 58;
+  --mute-rgb: 93 98 134;
+  --faint-rgb: 106 111 143;
+  --navy-rgb: 0 0 102;
+  --navy-d-rgb: 0 0 66;
+  --navy-m-rgb: 0 0 184;
+  --accent-fill-rgb: 0 0 184;
+  --navy-50-rgb: 238 238 251;
+  --navy-100-rgb: 221 221 253;
+  --navy-ink-rgb: 0 0 102;
+  --red-rgb: 227 30 39;
+  --red-d-rgb: 163 20 27;
+  --red-fill-rgb: 227 30 39;
+  --red-50-rgb: 253 236 236;
+  --red-ink-rgb: 196 20 29;
+  --teal-rgb: 30 170 163;
+  --teal-fill-rgb: 23 129 124;
+  --teal-fill-d-rgb: 17 105 99;
+  --teal-50-rgb: 228 247 246;
+  --teal-ink-rgb: 22 122 117;
+  --orange-rgb: 255 103 2;
+  --orange-50-rgb: 255 240 229;
+  --orange-ink-rgb: 184 74 0;
+  --hero-rgb: 0 0 102;
+  --chrome-rgb: 255 255 255;
+  --scrim-rgb: 11 13 58;
+}
+
+/* Dim navy — never black */
+:root.dark {
+  color-scheme: dark;
+
+  --bg: #1a2035;
+  --card: #232a42;
+  --soft: #2a3250;
+  --line: #333c5a;
+
+  --ink: #e8eaf5;
+  --mute: #a6adc8;
+  --faint: #8a91ae;
+
+  --navy: #4a5ba8;
+  --navy-d: #3f4f96;
+  --navy-m: #a9b4f0;
+  --accent-fill: #4a5ba8;
+  --navy-50: #2c3558;
+  --navy-100: #38436e;
+  --navy-ink: #a9b4f0;
+
+  --red: #e0646c;
+  --red-d: #c9505a;
+  --red-fill: #bc545b;
+  --red-50: #3d2633;
+  --red-ink: #e68086;
+
+  --teal: #3a9e92;
+  --teal-fill: #2f8076;
+  --teal-fill-d: #286d65;
+  --teal-50: #1e3a40;
+  --teal-ink: #5aaea3;
+
+  --orange: #e3893f;
+  --orange-50: #3d3029;
+  --orange-ink: #e3893f;
+
+  --hero: #2b3560;
+  --hero-glow: #3d4a8c;
+  --chrome: #232a42;
+  --chrome-line: #333c5a;
+
+  --shadow-card: 0 1px 2px rgba(8, 10, 24, 0.3), 0 14px 32px -18px rgba(8, 10, 24, 0.7);
+  --shadow-chrome: 0 1px 2px rgba(8, 10, 24, 0.3);
+  --shadow-pop: 0 1px 2px rgba(8, 10, 24, 0.4), 0 18px 40px -16px rgba(8, 10, 24, 0.85);
+
+  --bg-rgb: 26 32 53;
+  --card-rgb: 35 42 66;
+  --soft-rgb: 42 50 80;
+  --line-rgb: 51 60 90;
+  --ink-rgb: 232 234 245;
+  --mute-rgb: 166 173 200;
+  --faint-rgb: 138 145 174;
+  --navy-rgb: 74 91 168;
+  --navy-d-rgb: 63 79 150;
+  --navy-m-rgb: 169 180 240;
+  --accent-fill-rgb: 74 91 168;
+  --navy-50-rgb: 44 53 88;
+  --navy-100-rgb: 56 67 110;
+  --navy-ink-rgb: 169 180 240;
+  --red-rgb: 224 100 108;
+  --red-d-rgb: 201 80 90;
+  --red-fill-rgb: 188 84 91;
+  --red-50-rgb: 61 38 51;
+  --red-ink-rgb: 230 128 134;
+  --teal-rgb: 58 158 146;
+  --teal-fill-rgb: 47 128 118;
+  --teal-fill-d-rgb: 40 109 101;
+  --teal-50-rgb: 30 58 64;
+  --teal-ink-rgb: 90 174 163;
+  --orange-rgb: 227 137 63;
+  --orange-50-rgb: 61 48 41;
+  --orange-ink-rgb: 227 137 63;
+  --hero-rgb: 43 53 96;
+  --chrome-rgb: 35 42 66;
+  --scrim-rgb: 8 10 24;
+}

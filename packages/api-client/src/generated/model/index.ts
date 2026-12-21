@@ -20,6 +20,7 @@ export * from './challengeTokenDto';
 export * from './forgotPasswordDto';
 export * from './forgotPasswordDtoPortal';
 export * from './geoControllerSearchV1Params';
+export * from './partnersControllerListEngineersV1Params';
 export * from './partnersControllerListV1Params';
 export * from './passwordLoginDto';
 export * from './passwordLoginDtoPortal';

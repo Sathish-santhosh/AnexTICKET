@@ -1,15 +1,38 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { subject } from '@casl/ability';
+import { KybCheckType } from '@prisma/client';
 import { z } from 'zod';
 import {
   adminApprovePartnerSchema,
+  adminAssignTierSchema,
   adminCreatePartnerSchema,
   adminRejectPartnerSchema,
+  adminRequestInfoSchema,
+  adminSuspendPartnerSchema,
+  reviewDocumentSchema,
+  reviewFinancialsSchema,
+  runKybChecksSchema,
+  verifyEngineerSchema,
 } from '@anexticket/shared';
 import { CurrentUser, RequirePermissions } from '../../common/decorators/auth.decorators';
 import { ReqMeta } from '../../common/decorators/request-meta.decorator';
+import { AppException } from '../../common/exceptions/app-exception';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AuthenticatedPrincipal, RequestMeta } from '../../common/types/auth-principal';
+import { CaslAbilityFactory } from '../auth/casl-ability.factory';
+import { PartnerOnboardingService } from '../partner-onboarding/partner-onboarding.service';
 import {
   AdminApprovePartnerDto,
   AdminCreatePartnerDto,
@@ -19,18 +42,68 @@ import { PartnersService } from './partners.service';
 
 @ApiTags('Admin - Partners')
 @ApiBearerAuth()
-@Controller('admin/partners')
+@Controller('admin')
 export class PartnersController {
-  constructor(private readonly partnersService: PartnersService) {}
+  constructor(
+    private readonly partnersService: PartnersService,
+    private readonly onboardingService: PartnerOnboardingService,
+    private readonly casl: CaslAbilityFactory,
+  ) {}
 
-  @Get()
+  @Get('partners')
   @RequirePermissions('partner:read_all')
   @ApiOperation({ summary: 'List registered service partners with approval status filter' })
   async list(@Query('status') status?: string) {
     return this.partnersService.listPartners({ status });
   }
 
-  @Post()
+  @Get('partner-tiers')
+  @RequirePermissions('partner:read_all')
+  @ApiOperation({ summary: 'List configured partner tier definitions (A/B/C)' })
+  async listTiers() {
+    return this.partnersService.listTiers();
+  }
+
+  @Get('partners/:id')
+  @RequirePermissions('partner:read_all')
+  @ApiOperation({ summary: 'Get full partner verification dossier (excludes financial figures)' })
+  async getDossier(@Param('id', ParseUUIDPipe) id: string) {
+    return this.onboardingService.getDossier(id);
+  }
+
+  @Get('partners/:id/financials')
+  @RequirePermissions('financial:view')
+  @ApiOperation({ summary: 'View partner financial details (Verification Officer / Super Admin; audited)' })
+  async getFinancials(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const ability = this.casl.createForUser(actor);
+    if (!ability.can('viewFinancials', subject('PartnerFinancial', { partnerId: id }))) {
+      throw new AppException(
+        'FORBIDDEN',
+        'You are not permitted to view partner financial records',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    return this.onboardingService.getFinancialsMasked(id, actor.userId, meta, true);
+  }
+
+  @Put('partners/:id/financials/review')
+  @RequirePermissions('financial:review')
+  @ApiOperation({ summary: 'Record manual financial review figures & decision' })
+  async reviewFinancials(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(reviewFinancialsSchema))
+    body: z.infer<typeof reviewFinancialsSchema>,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.partnersService.reviewFinancials(id, body, actor.userId, meta);
+  }
+
+  @Post('partners')
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions('partner:approve')
   @ApiOperation({ summary: 'Create a service partner directly (auto-approved immediately)' })
@@ -44,7 +117,31 @@ export class PartnersController {
     return this.partnersService.createPartnerAutoApproved(body, actor.userId, meta);
   }
 
-  @Post(':id/approve')
+  @Post('partners/:id/kyb/run')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('partner:approve')
+  @ApiOperation({ summary: 'Run KYB checks (failed/unavailable routes to MANUAL_REVIEW, never auto-reject)' })
+  async runKyb(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(runKybChecksSchema)) body: z.infer<typeof runKybChecksSchema>,
+  ) {
+    return this.onboardingService.runKybChecks(id, body.checkTypes as KybCheckType[] | undefined);
+  }
+
+  @Post('partners/:id/request-info')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('partner:approve')
+  @ApiOperation({ summary: 'Request additional info/documents from applicant' })
+  async requestInfo(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(adminRequestInfoSchema)) body: z.infer<typeof adminRequestInfoSchema>,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.partnersService.requestInfo(id, body.message, actor.userId, meta);
+  }
+
+  @Post('partners/:id/approve')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('partner:approve')
   @ApiOperation({ summary: 'Approve a pending partner registration and unlock login' })
@@ -59,7 +156,7 @@ export class PartnersController {
     return this.partnersService.approvePartner(id, body, actor.userId, meta);
   }
 
-  @Post(':id/reject')
+  @Post('partners/:id/reject')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('partner:approve')
   @ApiOperation({ summary: 'Reject a pending partner registration with reason' })
@@ -72,5 +169,87 @@ export class PartnersController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.partnersService.rejectPartner(id, body.reason, actor.userId, meta);
+  }
+
+  @Post('partners/:id/suspend')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('partner:suspend')
+  @ApiOperation({ summary: 'Suspend an active partner and revoke all partner sessions immediately' })
+  async suspend(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(adminSuspendPartnerSchema))
+    body: z.infer<typeof adminSuspendPartnerSchema>,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.partnersService.suspendPartner(id, body.reason, actor.userId, meta);
+  }
+
+  @Post('partners/:id/reactivate')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('partner:suspend')
+  @ApiOperation({ summary: 'Reactivate a suspended partner' })
+  async reactivate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.partnersService.reactivatePartner(id, actor.userId, meta);
+  }
+
+  @Put('partners/:id/tier')
+  @RequirePermissions('tier:assign')
+  @ApiOperation({ summary: 'Assign partner tier (A/B/C) and ticket/radius limits' })
+  async assignTier(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(adminAssignTierSchema)) body: z.infer<typeof adminAssignTierSchema>,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.partnersService.assignTier(id, body, actor.userId, meta);
+  }
+
+  @Post('partners/:id/documents/:docId/review')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('partner:approve')
+  @ApiOperation({ summary: 'Approve or reject a partner document (requires scan_status=CLEAN to approve)' })
+  async reviewDoc(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('docId', ParseUUIDPipe) docId: string,
+    @Body(new ZodValidationPipe(reviewDocumentSchema)) body: z.infer<typeof reviewDocumentSchema>,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.partnersService.reviewDocument(id, docId, body, actor.userId, meta);
+  }
+
+  @Get('partners/:id/documents/:docId/download')
+  @RequirePermissions('partner:read_all')
+  @ApiOperation({ summary: 'Get 5-minute presigned S3 download URL for a CLEAN document' })
+  async downloadDoc(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('docId', ParseUUIDPipe) docId: string,
+  ) {
+    return this.partnersService.getDocumentDownloadUrl(id, docId);
+  }
+
+  @Get('engineers')
+  @RequirePermissions('engineer:verify')
+  @ApiOperation({ summary: 'List field engineers across all partners for verification queue' })
+  async listEngineers(@Query('status') status?: string) {
+    return this.partnersService.listAllEngineers(status);
+  }
+
+  @Post('engineers/:id/verify')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('engineer:verify')
+  @ApiOperation({ summary: 'Verify, reject, or suspend a field engineer profile' })
+  async verifyEngineer(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(verifyEngineerSchema)) body: z.infer<typeof verifyEngineerSchema>,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.partnersService.verifyEngineer(id, body, actor.userId, meta);
   }
 }

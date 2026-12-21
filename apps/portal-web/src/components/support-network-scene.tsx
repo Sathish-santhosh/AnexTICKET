@@ -39,13 +39,13 @@ export function SupportNetworkScene() {
           </div>
           <div>
             <div className="text-lg font-bold tracking-tight">AnexTicket</div>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8CE0E1]">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8BE3DC]">
               by AnexGATE · AnexSECURE
             </div>
           </div>
         </Link>
         <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-white/90 backdrop-blur-md">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-[#4ADE80]" />
+          <span className="h-2 w-2 animate-pulse rounded-full bg-tealBrand" />
           24×7 Critical Care
         </div>
       </div>
@@ -54,7 +54,7 @@ export function SupportNetworkScene() {
       <div className="relative my-6 space-y-6">
         <div className="relative mx-auto max-w-[430px]">
           <div className="animate-float-slow absolute left-0 top-4 z-10 flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-[11px] shadow-lg backdrop-blur-md">
-            <UserCheck className="h-3.5 w-3.5 text-[#8CE0E1]" />
+            <UserCheck className="h-3.5 w-3.5 text-[#8BE3DC]" />
             <div>
               <div className="font-bold leading-none">Verified Specialist</div>
               <div className="mt-0.5 text-[10px] text-white/70">AnexSECURE ID Checked</div>
@@ -62,7 +62,7 @@ export function SupportNetworkScene() {
           </div>
 
           <div className="animate-float-delayed absolute bottom-6 right-0 z-10 flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-[11px] shadow-lg backdrop-blur-md">
-            <CheckCircle2 className="h-3.5 w-3.5 text-[#F4A597]" />
+            <CheckCircle2 className="h-3.5 w-3.5 text-[#FFC59E]" />
             <div>
               <div className="font-bold leading-none">OTP Closure</div>
               <div className="mt-0.5 text-[10px] text-white/70">Before/After Photo Proof</div>
@@ -72,13 +72,13 @@ export function SupportNetworkScene() {
           <svg viewBox="0 0 400 280" className="h-auto w-full" aria-hidden="true">
             <defs>
               <linearGradient id="care-flow" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="#8CE0E1" />
+                <stop offset="0%" stopColor="#8BE3DC" />
                 <stop offset="55%" stopColor="#FFFFFF" stopOpacity="0.9" />
-                <stop offset="100%" stopColor="#E96B56" />
+                <stop offset="100%" stopColor="var(--orange)" />
               </linearGradient>
               <radialGradient id="care-glow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="#439495" stopOpacity="0.45" />
-                <stop offset="100%" stopColor="#0A0A6C" stopOpacity="0" />
+                <stop offset="0%" stopColor="var(--teal)" stopOpacity="0.45" />
+                <stop offset="100%" stopColor="rgb(var(--navy-rgb))" stopOpacity="0" />
               </radialGradient>
             </defs>
 
@@ -102,19 +102,19 @@ export function SupportNetworkScene() {
             />
 
             <circle cx="60" cy="156" r="14" fill="rgba(140,224,225,0.22)" className="animate-pulse-ring" style={{ transformOrigin: '60px 156px' }} />
-            <circle cx="60" cy="156" r="8" fill="#8CE0E1" stroke="#FFFFFF" strokeWidth="2" />
+            <circle cx="60" cy="156" r="8" fill="#8BE3DC" stroke="#FFFFFF" strokeWidth="2" />
             <text x="38" y="182" fill="rgba(255,255,255,0.82)" fontSize="10" fontWeight="600">
               Site Ticket
             </text>
 
             <circle cx="200" cy="142" r="24" fill="rgba(255,255,255,0.14)" className="animate-pulse-ring" style={{ transformOrigin: '200px 142px', animationDelay: '0.5s' }} />
-            <circle cx="200" cy="142" r="12" fill="#FFFFFF" stroke="#439495" strokeWidth="3" />
+            <circle cx="200" cy="142" r="12" fill="#FFFFFF" stroke="var(--teal)" strokeWidth="3" />
             <text x="160" y="172" fill="#FFFFFF" fontSize="11" fontWeight="700">
               AnexSECURE Desk
             </text>
 
             <circle cx="342" cy="126" r="16" fill="rgba(233,107,86,0.28)" className="animate-pulse-ring" style={{ transformOrigin: '342px 126px', animationDelay: '1s' }} />
-            <circle cx="342" cy="126" r="8" fill="#E96B56" stroke="#FFFFFF" strokeWidth="2" />
+            <circle cx="342" cy="126" r="8" fill="var(--orange)" stroke="#FFFFFF" strokeWidth="2" />
             <text x="314" y="152" fill="rgba(255,255,255,0.82)" fontSize="10" fontWeight="600">
               On-Site Fix
             </text>
@@ -124,7 +124,7 @@ export function SupportNetworkScene() {
         <div className="max-w-md space-y-3">
           <h1 className="text-3xl font-bold leading-tight tracking-tight xl:text-4xl">
             Direct OEM Care for{' '}
-            <span className="text-[#8CE0E1]">Every AnexGATE Device.</span>
+            <span className="text-[#8BE3DC]">Every AnexGATE Device.</span>
           </h1>
           <p className="text-sm leading-relaxed text-white/75">
             Raise and track support tickets for CCTV, Routers, Firewalls, and OT Shield across India.
@@ -145,7 +145,7 @@ export function SupportNetworkScene() {
                 key={p.label}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white/90 backdrop-blur-md"
               >
-                <Icon className="h-3.5 w-3.5 text-[#8CE0E1]" />
+                <Icon className="h-3.5 w-3.5 text-[#8BE3DC]" />
                 {p.label}
               </span>
             );

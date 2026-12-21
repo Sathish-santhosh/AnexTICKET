@@ -25,7 +25,7 @@ export default function AdminNotFound() {
 
         {/* Animated Radar Sweep Illustration */}
         <div className="mx-auto mt-6 flex flex-col items-center">
-          <div className="relative h-48 w-full max-w-md rounded-2xl border border-line-soft bg-gradient-to-b from-[#E8EEF7] via-[#F2F6FC] to-[#E7F1F1] p-4 shadow-inner">
+          <div className="relative h-48 w-full max-w-md rounded-2xl border border-line-soft bg-gradient-to-b from-navy-50 via-canvas-muted to-tealBrand-50 p-4 shadow-inner">
             <svg
               viewBox="0 0 380 155"
               className="h-full w-full"
@@ -34,52 +34,52 @@ export default function AdminNotFound() {
             >
               <defs>
                 <radialGradient id="radarFill" cx="50%" cy="50%" r="50%">
-                  <stop offset="0%" stopColor="#439495" stopOpacity="0.16" />
-                  <stop offset="100%" stopColor="#0A0A6C" stopOpacity="0.06" />
+                  <stop offset="0%" stopColor="var(--teal)" stopOpacity="0.16" />
+                  <stop offset="100%" stopColor="rgb(var(--navy-rgb))" stopOpacity="0.08" />
                 </radialGradient>
               </defs>
 
               {/* Radar circles centered at (190, 78) */}
               <g transform="translate(190, 78)">
-                <circle r="64" fill="url(#radarFill)" stroke="#0A0A6C" strokeWidth="1.5" strokeOpacity="0.28" />
-                <circle r="44" fill="none" stroke="#439495" strokeWidth="1" strokeDasharray="4 4" strokeOpacity="0.55" />
-                <circle r="24" fill="none" stroke="#0A0A6C" strokeWidth="1" strokeOpacity="0.25" />
-                <line x1="-64" y1="0" x2="64" y2="0" stroke="#0A0A6C" strokeOpacity="0.16" />
-                <line x1="0" y1="-64" x2="0" y2="64" stroke="#0A0A6C" strokeOpacity="0.16" />
+                <circle r="64" fill="url(#radarFill)" stroke="rgb(var(--navy-rgb))" strokeWidth="1.5" strokeOpacity="0.28" />
+                <circle r="44" fill="none" stroke="var(--teal)" strokeWidth="1" strokeDasharray="4 4" strokeOpacity="0.55" />
+                <circle r="24" fill="none" stroke="rgb(var(--navy-rgb))" strokeWidth="1" strokeOpacity="0.25" />
+                <line x1="-64" y1="0" x2="64" y2="0" stroke="rgb(var(--navy-rgb))" strokeOpacity="0.16" />
+                <line x1="0" y1="-64" x2="0" y2="64" stroke="rgb(var(--navy-rgb))" strokeOpacity="0.16" />
 
                 {/* Sweeping wedge */}
                 <g style={{ animation: 'radar-spin 3.4s linear infinite' }}>
-                  <path d="M 0 0 L 0 -64 A 64 64 0 0 1 55 -32 Z" fill="#439495" fillOpacity="0.26" />
-                  <line x1="0" y1="0" x2="0" y2="-64" stroke="#0A0A6C" strokeWidth="2.2" strokeLinecap="round" />
+                  <path d="M 0 0 L 0 -64 A 64 64 0 0 1 55 -32 Z" fill="var(--teal)" fillOpacity="0.26" />
+                  <line x1="0" y1="0" x2="0" y2="-64" stroke="rgb(var(--navy-rgb))" strokeWidth="2.2" strokeLinecap="round" />
                 </g>
 
                 {/* Center Hub */}
-                <circle r="6" fill="#0A0A6C" />
-                <circle r="2.5" fill="#FAFBFE" />
+                <circle r="6" fill="rgb(var(--navy-rgb))" />
+                <circle r="2.5" fill="var(--card)" />
               </g>
 
               {/* Elusive blinking lost-route blip */}
               <g transform="translate(232, 46)" style={{ animation: 'blip-pop 1.9s ease-in-out infinite' }}>
-                <circle r="10" fill="#E96B56" fillOpacity="0.22" />
-                <circle r="4" fill="#E96B56" />
+                <circle r="10" fill="var(--orange)" fillOpacity="0.22" />
+                <circle r="4" fill="var(--orange)" />
               </g>
 
               {/* Floating "?" markers */}
               <g style={{ animation: 'float-bob 2.5s ease-in-out infinite' }}>
-                <rect x="64" y="34" width="66" height="24" rx="8" fill="#FAFBFE" stroke="#D7DFEA" />
-                <text x="97" y="50" textAnchor="middle" fill="#0A0A6C" fontSize="10" fontWeight="700" fontFamily="monospace">
+                <rect x="64" y="34" width="66" height="24" rx="8" fill="var(--card)" stroke="var(--line)" />
+                <text x="97" y="50" textAnchor="middle" fill="rgb(var(--navy-rgb))" fontSize="10" fontWeight="700" fontFamily="monospace">
                   10 km: 0
                 </text>
               </g>
               <g style={{ animation: 'float-bob 3s ease-in-out infinite 0.6s' }}>
-                <rect x="52" y="96" width="72" height="24" rx="8" fill="#FAFBFE" stroke="#D7DFEA" />
-                <text x="88" y="112" textAnchor="middle" fill="#439495" fontSize="10" fontWeight="700" fontFamily="monospace">
+                <rect x="52" y="96" width="72" height="24" rx="8" fill="var(--card)" stroke="var(--line)" />
+                <text x="88" y="112" textAnchor="middle" fill="var(--teal)" fontSize="10" fontWeight="700" fontFamily="monospace">
                   50 km: 0
                 </text>
               </g>
               <g style={{ animation: 'float-bob 2.8s ease-in-out infinite 0.3s' }}>
-                <rect x="262" y="88" width="78" height="24" rx="8" fill="#FEF2F0" stroke="#E96B56" strokeOpacity="0.55" />
-                <text x="301" y="104" textAnchor="middle" fill="#C92A2A" fontSize="10" fontWeight="700" fontFamily="monospace">
+                <rect x="262" y="88" width="78" height="24" rx="8" fill="var(--red-50)" stroke="var(--orange)" strokeOpacity="0.55" />
+                <text x="301" y="104" textAnchor="middle" fill="var(--red-ink)" fontSize="10" fontWeight="700" fontFamily="monospace">
                   500 km: ??
                 </text>
               </g>

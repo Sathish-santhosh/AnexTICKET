@@ -3,6 +3,7 @@ import { Logger, VersioningType } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
+import express from 'express';
 import helmet from 'helmet';
 import pinoHttp from 'pino-http';
 import { AppModule } from './app.module';
@@ -10,8 +11,27 @@ import { loadEnv } from './config/env.config';
 
 async function bootstrap() {
   const env = loadEnv();
-  const app = await NestFactory.create(AppModule, { bufferLogs: false });
+  const app = await NestFactory.create(AppModule, { bufferLogs: false, bodyParser: false });
   const logger = new Logger('Bootstrap');
+
+  const httpApp = app.getHttpAdapter().getInstance() as express.Express;
+  httpApp.disable('x-powered-by');
+  if (env.NODE_ENV === 'production') {
+    httpApp.set('trust proxy', 1);
+  }
+
+  // Capture rawBody buffer for timing-safe HMAC webhook verification while capping payload size
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req: express.Request & { rawBody?: Buffer }, _res, buf) => {
+        if (req.originalUrl?.includes('/webhooks/')) {
+          req.rawBody = Buffer.from(buf);
+        }
+      },
+    }),
+  );
+  app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
   app.use(
     helmet({
@@ -35,6 +55,9 @@ async function bootstrap() {
           '*.challengeToken',
           '*.accessToken',
           '*.refreshToken',
+          '*.bankAccount',
+          '*.ifsc',
+          '*.aadhaar',
         ],
         censor: '[REDACTED]',
       },

@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Ban, CheckCircle, Users } from 'lucide-react';
 import { AdminShell } from '@/components/admin-shell';
-import { TableRowsSkeleton } from '@/components/skeleton';
+import { DataTable, DataTableColumn } from '@/components/data-table';
 import {
   useAdminUsersQuery,
   useReactivateUserMutation,
@@ -14,7 +14,10 @@ import { useAuth } from '@/lib/auth-context';
 
 export default function UsersPage() {
   const { user: currentUser } = useAuth();
-  const usersQuery = useAdminUsersQuery(1, 50, Boolean(currentUser));
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [search, setSearch] = useState('');
+  const usersQuery = useAdminUsersQuery(page, pageSize, Boolean(currentUser));
   const suspendMutation = useSuspendUserMutation();
   const reactivateMutation = useReactivateUserMutation();
   const [msg, setMsg] = useState<string | null>(null);
@@ -39,139 +42,187 @@ export default function UsersPage() {
     }
   }
 
+  const filteredRows = useMemo(() => {
+    const items = usersQuery.data?.items ?? [];
+    const q = search.trim().toLowerCase();
+    if (!q) return items;
+    return items.filter(
+      (r) =>
+        r.fullName.toLowerCase().includes(q) ||
+        (r.email ?? '').toLowerCase().includes(q) ||
+        (r.phone ?? '').toLowerCase().includes(q) ||
+        r.roles.some((role) => role.toLowerCase().includes(q)),
+    );
+  }, [usersQuery.data?.items, search]);
+
+  const columns = useMemo<DataTableColumn<UserRow>[]>(
+    () => [
+      {
+        key: 'user',
+        header: 'User',
+        sortValue: (r) => r.fullName,
+        render: (row) => (
+          <div>
+            <div className="font-bold text-ink-950">{row.fullName}</div>
+            <div className="text-[11px] text-ink-500">{row.email || row.phone}</div>
+          </div>
+        ),
+      },
+      {
+        key: 'roles',
+        header: 'Type / Role',
+        sortValue: (r) => r.roles[0] ?? r.userType,
+        render: (row) => (
+          <div className="flex flex-wrap gap-1">
+            {row.roles.map((r) => (
+              <span
+                key={r}
+                className="rounded-md bg-navy-50 px-2 py-0.5 text-[10px] font-bold text-navy-900"
+              >
+                {r}
+              </span>
+            ))}
+          </div>
+        ),
+      },
+      {
+        key: 'mfa',
+        header: 'MFA',
+        sortValue: (r) => (r.mfaEnabled ? 1 : 0),
+        render: (row) => (
+          <span
+            className={
+              row.mfaEnabled ? 'font-semibold text-tealBrand-700' : 'text-ink-500'
+            }
+          >
+            {row.mfaEnabled ? 'TOTP On' : 'Off'}
+          </span>
+        ),
+      },
+      {
+        key: 'epoch',
+        header: 'Epoch',
+        sortValue: (r) => r.sessionEpoch,
+        render: (row) => <span className="tabular-nums font-mono text-ink-700">#{row.sessionEpoch}</span>,
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        sortValue: (r) => r.status,
+        render: (row) => (
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+              row.status === 'ACTIVE'
+                ? 'bg-signalGreen-50 text-signalGreen-700'
+                : 'bg-signalRed-50 text-signalRed-700'
+            }`}
+          >
+            {row.status}
+          </span>
+        ),
+      },
+      {
+        key: 'action',
+        header: 'Action',
+        align: 'right',
+        render: (row) =>
+          row.id !== currentUser?.id ? (
+            row.status === 'ACTIVE' && confirmSuspendId === row.id ? (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  onClick={() => void toggleStatus(row)}
+                  disabled={suspendMutation.isPending}
+                  className="rounded-lg bg-signalRed-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-signalRed-700 disabled:opacity-50"
+                >
+                  Confirm Suspend
+                </button>
+                <button
+                  onClick={() => setConfirmSuspendId(null)}
+                  className="btn-ghost px-2.5 py-1.5 text-[11px]"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() =>
+                  row.status === 'ACTIVE'
+                    ? setConfirmSuspendId(row.id)
+                    : void toggleStatus(row)
+                }
+                disabled={suspendMutation.isPending || reactivateMutation.isPending}
+                className="btn-ghost py-1.5 text-xs"
+              >
+                {row.status === 'ACTIVE' ? (
+                  <>
+                    <Ban className="h-3.5 w-3.5 text-coral-600" /> Suspend
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle className="h-3.5 w-3.5 text-signalGreen-700" /> Reactivate
+                  </>
+                )}
+              </button>
+            )
+          ) : (
+            <span className="text-[11px] font-semibold text-ink-500">Current session</span>
+          ),
+      },
+    ],
+    [currentUser?.id, confirmSuspendId, suspendMutation.isPending, reactivateMutation.isPending],
+  );
+
   return (
     <AdminShell>
-      <div className="space-y-6">
-        <div>
-          <h1 className="flex items-center gap-2.5 text-2xl font-bold text-ink-950">
-            <Users className="h-6 w-6 text-navy-900" />
-            Users &amp; Session Governance
-          </h1>
-          <p className="mt-1 text-sm text-ink-500">
-            Suspending a user atomically increments session epoch, revokes all refresh families, and
-            invalidates caches.
-          </p>
+      <div className="space-y-5">
+        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+          <div>
+            <h1 className="flex items-center gap-2.5 text-xl font-bold text-ink-950 sm:text-2xl">
+              <Users className="h-6 w-6 text-navy-900" />
+              Users &amp; Session Governance
+            </h1>
+            <p className="mt-0.5 text-xs text-ink-500">
+              Suspending a user atomically increments session epoch and revokes refresh families.
+            </p>
+          </div>
         </div>
 
         {msg && (
-          <div className="rounded-xl border border-tealBrand-500/30 bg-tealBrand-50 p-3 text-xs font-medium text-tealBrand-700">
+          <div className="rounded-xl border border-tealBrand-500/30 bg-tealBrand-50/90 p-3 text-xs font-medium text-tealBrand-700">
             {msg}
           </div>
         )}
 
         {usersQuery.isError && (
-          <div className="rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3 text-xs font-medium text-signalRed-700">
+          <div className="rounded-xl border border-signalRed-500/30 bg-signalRed-50/90 p-3 text-xs font-medium text-signalRed-700">
             Unable to load users: {usersQuery.error.message}
           </div>
         )}
 
-        <div className="glass-panel overflow-x-auto p-4">
-          <table className="w-full min-w-[780px] text-left text-xs">
-            <thead className="border-b border-line bg-canvas-well text-[11px] uppercase tracking-wider text-ink-500">
-              <tr>
-                <th className="p-3">User</th>
-                <th className="p-3">Type / Role</th>
-                <th className="p-3">MFA</th>
-                <th className="p-3">Epoch</th>
-                <th className="p-3">Status</th>
-                <th className="p-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line-soft">
-              {usersQuery.data?.map((row) => (
-                <tr key={row.id} className="hover:bg-navy-50/40">
-                  <td className="p-3">
-                    <div className="font-bold text-ink-950">{row.fullName}</div>
-                    <div className="text-[11px] text-ink-500">{row.email || row.phone}</div>
-                  </td>
-                  <td className="p-3">
-                    <div className="flex flex-wrap gap-1">
-                      {row.roles.map((r) => (
-                        <span
-                          key={r}
-                          className="rounded-md bg-navy-50 px-2 py-0.5 text-[10px] font-bold text-navy-900"
-                        >
-                          {r}
-                        </span>
-                      ))}
-                    </div>
-                  </td>
-                  <td className="p-3">
-                    <span
-                      className={
-                        row.mfaEnabled
-                          ? 'font-semibold text-tealBrand-700'
-                          : 'text-ink-500'
-                      }
-                    >
-                      {row.mfaEnabled ? 'TOTP On' : 'Off'}
-                    </span>
-                  </td>
-                  <td className="p-3 font-mono text-ink-700">#{row.sessionEpoch}</td>
-                  <td className="p-3">
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 font-bold ${
-                        row.status === 'ACTIVE'
-                          ? 'bg-signalGreen-50 text-signalGreen-700'
-                          : 'bg-signalRed-50 text-signalRed-700'
-                      }`}
-                    >
-                      {row.status}
-                    </span>
-                  </td>
-                  <td className="p-3 text-right">
-                    {row.id !== currentUser?.id && (
-                      row.status === 'ACTIVE' && confirmSuspendId === row.id ? (
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            onClick={() => void toggleStatus(row)}
-                            disabled={suspendMutation.isPending}
-                            className="rounded-lg bg-signalRed-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-signalRed-700 disabled:opacity-50"
-                          >
-                            Confirm Suspend
-                          </button>
-                          <button
-                            onClick={() => setConfirmSuspendId(null)}
-                            className="btn-ghost px-2.5 py-1.5 text-[11px]"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          onClick={() =>
-                            row.status === 'ACTIVE'
-                              ? setConfirmSuspendId(row.id)
-                              : void toggleStatus(row)
-                          }
-                          disabled={suspendMutation.isPending || reactivateMutation.isPending}
-                          className="btn-ghost py-1.5 text-xs"
-                        >
-                          {row.status === 'ACTIVE' ? (
-                            <>
-                              <Ban className="h-3.5 w-3.5 text-coral-600" /> Suspend
-                            </>
-                          ) : (
-                            <>
-                              <CheckCircle className="h-3.5 w-3.5 text-signalGreen-700" /> Reactivate
-                            </>
-                          )}
-                        </button>
-                      )
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {(!currentUser || usersQuery.isPending) && (
-                <TableRowsSkeleton
-                  rows={6}
-                  cols={6}
-                  columnWidths={['w-36', 'w-28', 'w-16', 'w-10', 'w-16', 'w-20 ml-auto']}
-                />
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          rows={filteredRows}
+          columns={columns}
+          getRowId={(r) => r.id}
+          loading={!currentUser || usersQuery.isPending}
+          skeletonRows={6}
+          minWidthClass="min-w-[760px]"
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Filter current page by name, email, role…"
+          pageSizeOptions={[5, 10, 20, 50]}
+          serverPagination={{
+            page,
+            pageSize,
+            total: usersQuery.data?.total ?? 0,
+            onPageChange: setPage,
+            onPageSizeChange: (nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            },
+          }}
+          emptyTitle="No users found"
+          emptyDescription="Adjust your search filter or change page."
+        />
       </div>
     </AdminShell>
   );

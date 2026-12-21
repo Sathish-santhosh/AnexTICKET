@@ -1,28 +1,64 @@
 import type { Metadata } from 'next';
-import { Inter, JetBrains_Mono } from 'next/font/google';
+import { cookies } from 'next/headers';
+import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
-import { AuthProvider } from '@/lib/auth-context';
+import { AuthProvider, OpsRoleHint } from '@/lib/auth-context';
 import { QueryProvider } from '@/lib/query-provider';
+import { PersistentOpsShell } from '@/components/admin-shell';
 import { SmoothScrollProvider } from '@/components/smooth-scroll-provider';
+import { ThemeProvider } from '@/components/theme-provider';
+import { ChartTooltipLayer } from '@/components/chart-tooltip';
 
-const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
-const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], variable: '--font-mono' });
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  variable: '--font-jakarta',
+});
+// No metric-scaled fallback face: if the webfont cannot be fetched, mono text (IDs, phones,
+// audit actions) uses a normal-size system monospace instead of Arial scaled to ~135%.
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  variable: '--font-mono',
+  display: 'swap',
+  adjustFontFallback: false,
+  fallback: ['ui-monospace', 'SFMono-Regular', 'Consolas', 'Menlo', 'monospace'],
+});
 
 export const metadata: Metadata = {
-  title: 'AnexTicket — Operations Portal (Admin & Partner)',
+  title: 'AnexTicket — Operations Command Center',
   description:
     'Unified AnexSECURE Admin command console and Authorized Service Partner operations desk for AnexGATE products (CCTV, Routers, Firewalls, OT Shield).',
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+// Runs before first paint to prevent theme flash on hard refresh (follows browser by default)
+const THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem('at_theme_mode')||'system';var r=p==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;var d=document.documentElement;if(p==='system'){d.removeAttribute('data-theme');}else{d.setAttribute('data-theme',p);}d.setAttribute('data-resolved-theme',r);if(r==='dark'){d.classList.add('dark');}else{d.classList.remove('dark');}}catch(e){}})();`;
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const cookieStore = await cookies();
+  const rawHint = cookieStore.get('at_ops_hint')?.value;
+  const initialRoleHint: OpsRoleHint | null =
+    rawHint === 'ADMIN' || rawHint === 'PARTNER_USER' ? rawHint : null;
+
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
+    <html
+      lang="en"
+      suppressHydrationWarning
+      className={`${jakarta.variable} ${jetbrainsMono.variable}`}
+    >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="font-sans">
-        <SmoothScrollProvider>
-          <QueryProvider>
-            <AuthProvider>{children}</AuthProvider>
-          </QueryProvider>
-        </SmoothScrollProvider>
+        <ThemeProvider>
+          <SmoothScrollProvider>
+            <QueryProvider>
+              <AuthProvider initialRoleHint={initialRoleHint}>
+                <PersistentOpsShell>{children}</PersistentOpsShell>
+              </AuthProvider>
+            </QueryProvider>
+          </SmoothScrollProvider>
+          <ChartTooltipLayer />
+        </ThemeProvider>
       </body>
     </html>
   );

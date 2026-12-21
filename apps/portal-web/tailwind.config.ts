@@ -1,76 +1,27 @@
 import type { Config } from 'tailwindcss';
 
+import anexPreset from '../../packages/config/tailwind/preset';
+
+/**
+ * AnexTicket Support Portal — Tailwind config.
+ * Colours come from the SHARED preset (packages/config/tailwind/preset.ts) and
+ * the shared tokens in packages/config/tailwind/theme.css — same palette as the
+ * Operations Console. Change colours there, not here.
+ */
 const config: Config = {
+  presets: [anexPreset],
   content: ['./src/**/*.{ts,tsx}'],
   theme: {
     extend: {
-      colors: {
-        canvas: {
-          DEFAULT: '#EDF1F7',
-          muted: '#E5EAF2',
-          well: '#F2F5FA',
-          card: '#FAFBFE',
-        },
-        line: {
-          DEFAULT: '#D7DFEA',
-          soft: '#E3E8F0',
-        },
-        navy: {
-          950: '#07074A',
-          900: '#0A0A6C',
-          800: '#16167D',
-          100: '#E2E6F7',
-          50: '#EEF0FA',
-        },
-        royal: {
-          800: '#1A3A9E',
-          700: '#1E42B8',
-          600: '#2A59D1',
-          500: '#3D6BE0',
-          100: '#DCE5FB',
-          50: '#EEF2FC',
-        },
-        coral: {
-          600: '#CF5844',
-          500: '#E96B56',
-          100: '#F8DDD7',
-          50: '#FBECE9',
-        },
-        tealBrand: {
-          700: '#2E6B6C',
-          600: '#397F80',
-          500: '#439495',
-          100: '#D3E8E8',
-          50: '#E8F3F3',
-        },
-        signalRed: {
-          700: '#A52424',
-          600: '#C92A2A',
-          500: '#E03131',
-          50: '#FBECEC',
-        },
-        signalGreen: {
-          700: '#086A4D',
-          600: '#0A7E5C',
-          500: '#129B72',
-          50: '#E5F4EE',
-        },
-        ink: {
-          950: '#151D2C',
-          900: '#1F293B',
-          700: '#3C485E',
-          500: '#627086',
-        },
-      },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
         mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
       },
       boxShadow: {
-        glass: '0 10px 28px -12px rgba(15, 23, 42, 0.10), 0 2px 6px -2px rgba(15, 23, 42, 0.04)',
-        soft: '0 2px 12px -4px rgba(15, 23, 42, 0.07), 0 1px 2px rgba(15, 23, 42, 0.03)',
-        royal: '0 8px 20px -8px rgba(10, 10, 108, 0.34)',
-        panel: '0 16px 40px -18px rgba(10, 10, 108, 0.14), 0 2px 8px -2px rgba(15, 23, 42, 0.05)',
+        glass: 'var(--shadow-card)',
+        royal: '0 10px 26px -10px rgb(var(--accent-fill-rgb) / 0.45), inset 0 1px 0 rgb(255 255 255 / 0.22)',
+        soft: 'var(--shadow-card)',
+        panel: 'var(--shadow-pop)',
       },
       keyframes: {
         floatSlow: {
