@@ -1,3 +1,8 @@
+/* Shared AnexTicket colour tokens (light + dim navy), used by admin-web AND portal-web.
+   Edit colours in packages/config/tailwind/theme.css — not here.
+   The portal is light-only (no .dark class is ever set here). */
+@import '../../../../packages/config/tailwind/theme.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -5,6 +10,16 @@
 @layer base {
   html {
     color-scheme: light;
+  }
+
+  /* Anchor jumps land below the sticky navy header */
+  section[id] {
+    scroll-margin-top: 84px;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--navy-m-rgb));
+    outline-offset: 2px;
   }
 
   html.lenis,
@@ -25,11 +40,11 @@
   }
 
   body {
-    @apply bg-canvas text-ink-900 antialiased selection:bg-navy-900/15 selection:text-navy-900;
+    @apply bg-canvas text-ink-900 antialiased selection:bg-sapphire-500/20 selection:text-sapphire-950;
     background-image:
-      radial-gradient(ellipse 70% 45% at 6% -6%, rgba(10, 10, 108, 0.055), transparent 58%),
-      radial-gradient(ellipse 55% 42% at 94% 2%, rgba(67, 148, 149, 0.075), transparent 58%),
-      radial-gradient(ellipse 45% 38% at 88% 96%, rgba(233, 107, 86, 0.055), transparent 58%);
+      radial-gradient(ellipse 70% 52% at 0% 0%, rgb(var(--navy-100-rgb) / 0.45), transparent 58%),
+      radial-gradient(ellipse 40% 36% at 100% 100%, rgb(var(--teal-rgb) / 0.08), transparent 55%);
+    background-size: 100% 100%, 100% 100%;
     background-attachment: fixed;
     min-height: 100vh;
   }
@@ -37,109 +52,205 @@
 
 @layer components {
   .glass-panel {
-    @apply rounded-2xl border border-line/90 bg-canvas-card/95 shadow-glass backdrop-blur-lg;
+    @apply rounded-3xl backdrop-blur-2xl transition-all duration-200;
+    background: var(--card);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-card);
   }
 
   .glass-card {
-    @apply rounded-2xl border border-line-soft bg-canvas-card shadow-soft transition-all duration-200 hover:-translate-y-0.5 hover:border-royal-600/30 hover:bg-white hover:shadow-glass;
+    @apply rounded-2xl backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5;
+    background: var(--card);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-card);
+  }
+
+  /* White app header with a hairline bottom border (theme mockup) */
+  .glass-header {
+    background: color-mix(in srgb, var(--chrome) 92%, transparent);
+    -webkit-backdrop-filter: saturate(1.4) blur(12px);
+    backdrop-filter: saturate(1.4) blur(12px);
+    color: var(--ink);
+    border-bottom: 1px solid var(--chrome-line);
+    box-shadow: var(--shadow-chrome);
+  }
+
+  /* Secondary bordered button on the header */
+  .chrome-btn {
+    @apply inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold transition-all duration-150 active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 focus-visible:ring-offset-2;
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--line);
+  }
+  .chrome-btn:hover {
+    background: var(--soft);
+    border-color: var(--navy-100);
+  }
+  /* Primary navy CTA on the header */
+  .chrome-cta {
+    @apply inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold text-white transition-all duration-150 active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-navy-500 focus-visible:ring-offset-2;
+    background: var(--navy);
+    box-shadow: 0 8px 20px -12px rgb(var(--navy-rgb) / 0.6);
+  }
+  .chrome-cta:hover {
+    background: var(--navy-d);
+  }
+  .chrome-link {
+    @apply rounded-lg px-1 py-1 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-navy-500;
+    color: var(--mute);
+  }
+  .chrome-link:hover {
+    color: var(--ink);
+  }
+
+  .hero-spotlight {
+    background:
+      radial-gradient(circle at 86% 12%, rgb(var(--navy-100-rgb) / 0.42), transparent 46%),
+      radial-gradient(circle at 14% 92%, rgb(var(--navy-m-rgb) / 0.34), transparent 44%),
+      radial-gradient(circle at 50% 0%, rgb(255 255 255 / 0.16), transparent 38%),
+      linear-gradient(
+        142deg,
+        rgb(var(--navy-d-rgb)) 0%,
+        rgb(var(--navy-rgb)) 52%,
+        rgb(var(--accent-fill-rgb)) 100%
+      );
+    box-shadow:
+      0 26px 56px -20px rgb(var(--navy-rgb) / 0.52),
+      0 0 0 1px rgb(255 255 255 / 0.16),
+      inset 0 1px 0 rgb(var(--navy-100-rgb) / 0.35);
+  }
+
+  .surface-well {
+    @apply rounded-xl border border-line-soft/90 bg-white/70 backdrop-blur-md;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95);
+  }
+
+  .search-pill {
+    @apply w-full rounded-full py-2.5 pl-10 pr-4 text-sm text-ink-900 placeholder:text-ink-500/70 transition-all duration-150 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sapphire-500/25;
+    background: rgb(255 255 255 / 0.80);
+    border: 1px solid rgb(var(--accent-fill-rgb) / 0.11);
+    box-shadow: inset 0 1px 2px rgb(var(--navy-d-rgb) / 0.03), 0 1px 0 rgb(255 255 255 / 0.95);
   }
 
   .btn-royal {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-navy-900 via-royal-700 to-royal-600 px-5 py-2.5 text-sm font-semibold text-white shadow-royal transition-all duration-200 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-royal-600 focus:ring-offset-2 focus:ring-offset-canvas-card;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sapphire-900 via-sapphire-700 to-sapphire-500 px-5 py-2.5 text-sm font-semibold text-white transition-all duration-200 hover:brightness-110 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-sapphire-500 focus:ring-offset-2 focus:ring-offset-canvas-card;
+    box-shadow:
+      0 12px 26px -10px rgb(var(--accent-fill-rgb) / 0.58),
+      inset 0 1px 0 rgb(255 255 255 / 0.34);
   }
 
   .btn-teal {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-tealBrand-700 to-tealBrand-500 px-5 py-2.5 text-sm font-semibold text-white shadow-soft transition-all duration-200 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-tealBrand-500 focus:ring-offset-2 focus:ring-offset-canvas-card;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-tealBrand-700 to-tealBrand-500 px-5 py-2.5 text-sm font-semibold text-white transition-all duration-200 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-tealBrand-500 focus:ring-offset-2 focus:ring-offset-canvas-card;
   }
 
   .btn-outline {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-canvas-card px-5 py-2.5 text-sm font-semibold text-navy-900 transition-all duration-200 hover:border-navy-900/30 hover:bg-white active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-royal-600/40 focus:ring-offset-2;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-white/85 px-5 py-2.5 text-sm font-semibold text-sapphire-900 backdrop-blur-md transition-all duration-200 hover:bg-sapphire-50 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-sapphire-500/35 focus:ring-offset-2;
+    border: 1px solid rgb(var(--accent-fill-rgb) / 0.14);
+    box-shadow: 0 2px 6px -3px rgb(var(--navy-d-rgb) / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.95);
   }
 
+  /* Solid navy button (deep royal, never black) */
   .btn-dark {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-ink-900 px-5 py-2.5 text-sm font-semibold text-white shadow-soft transition-all duration-200 hover:bg-navy-900 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-navy-900 focus:ring-offset-2;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-sapphire-900 px-5 py-2.5 text-sm font-semibold text-white shadow-soft transition-all duration-200 active:scale-[0.98] focus:outline-none focus:ring-2 focus:ring-sapphire-700 focus:ring-offset-2;
+  }
+  .btn-dark:hover {
+    background-color: rgb(var(--navy-d-rgb));
   }
 
   .input-light {
-    @apply w-full rounded-xl border border-line bg-canvas-well px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-slate-400 transition-all duration-150 focus:border-royal-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-royal-600/15 disabled:bg-canvas-muted disabled:text-ink-500;
+    @apply w-full rounded-xl border border-line bg-white/80 px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-ink-500/65 transition-all duration-150 focus:border-sapphire-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-sapphire-500/20 disabled:bg-canvas-muted disabled:text-ink-500;
   }
 
   .auth-panel-bg {
     background:
-      radial-gradient(circle at 16% 18%, rgba(42, 89, 209, 0.24), transparent 48%),
-      radial-gradient(circle at 84% 22%, rgba(67, 148, 149, 0.26), transparent 46%),
-      radial-gradient(circle at 72% 88%, rgba(233, 107, 86, 0.16), transparent 44%),
-      linear-gradient(155deg, #101A4A 0%, #0A0A6C 50%, #15405C 100%);
+      radial-gradient(circle at 18% 18%, rgb(var(--navy-m-rgb) / 0.34), transparent 48%),
+      radial-gradient(circle at 84% 14%, rgb(var(--navy-100-rgb) / 0.28), transparent 44%),
+      radial-gradient(circle at 75% 88%, rgb(var(--teal-rgb) / 0.24), transparent 44%),
+      linear-gradient(
+        155deg,
+        rgb(var(--navy-d-rgb)) 0%,
+        rgb(var(--navy-rgb)) 52%,
+        rgb(var(--accent-fill-rgb)) 100%
+      );
   }
+
+  .bento-enter {
+    animation: bento-rise 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .stagger-1 { animation-delay: 40ms; }
+  .stagger-2 { animation-delay: 90ms; }
+  .stagger-3 { animation-delay: 140ms; }
+  .stagger-4 { animation-delay: 190ms; }
+  .stagger-5 { animation-delay: 240ms; }
+  .stagger-6 { animation-delay: 290ms; }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
   .skeleton {
     position: relative;
     overflow: hidden;
-    background-color: #e2e8f2;
+    background-color: rgb(var(--navy-100-rgb));
     background-image: linear-gradient(
       90deg,
-      rgba(226, 232, 242, 0) 0%,
-      rgba(250, 251, 254, 0.72) 50%,
-      rgba(226, 232, 242, 0) 100%
+      rgb(255 255 255 / 0) 0%,
+      rgb(255 255 255 / 0.8) 50%,
+      rgb(255 255 255 / 0) 100%
     );
     background-size: 200% 100%;
     animation: skeleton-shimmer 1.35s ease-in-out infinite;
   }
 }
 
+.custom-scrollbar::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgb(var(--accent-fill-rgb) / 0.22);
+  border-radius: 9999px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: rgb(var(--accent-fill-rgb) / 0.4);
+}
+
+@keyframes bento-rise {
+  from { opacity: 0; transform: translateY(12px) scale(0.992); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 @keyframes skeleton-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
 
 @keyframes otp-toast-shrink {
-  from {
-    transform: scaleX(1);
-  }
-  to {
-    transform: scaleX(0);
-  }
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
 }
 
 @keyframes cctv-pan {
-  0%, 100% {
-    transform: rotate(-18deg);
-  }
-  50% {
-    transform: rotate(22deg);
-  }
+  0%, 100% { transform: rotate(-18deg); }
+  50% { transform: rotate(22deg); }
 }
 
 @keyframes rec-blink {
-  0%, 48% {
-    opacity: 1;
-  }
-  50%, 100% {
-    opacity: 0.2;
-  }
+  0%, 48% { opacity: 1; }
+  50%, 100% { opacity: 0.2; }
 }
 
 @keyframes float-bob {
-  0%, 100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-7px);
-  }
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-7px); }
 }
 
 @keyframes signal-wave {
-  0% {
-    opacity: 0.65;
-    transform: scale(0.92);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(1.25);
-  }
+  0% { opacity: 0.65; transform: scale(0.92); }
+  100% { opacity: 0; transform: scale(1.25); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -147,4 +258,28 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+.top-fetch-bar {
+  overflow: hidden;
+  background: rgb(var(--navy-100-rgb) / 0.6);
+}
+.top-fetch-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgb(var(--navy-m-rgb)),
+    rgb(var(--accent-fill-rgb)),
+    rgb(var(--navy-100-rgb)),
+    transparent
+  );
+  animation: top-fetch-slide 1.15s ease-in-out infinite;
+}
+@keyframes top-fetch-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(310%); }
 }

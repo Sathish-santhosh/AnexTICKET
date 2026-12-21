@@ -6,7 +6,7 @@ import PortalLoginPage from '@/app/login/page';
 import { useAuth } from '@/lib/auth-context';
 
 export default function PortalIndexPage() {
-  const { user, loading, roleHint } = useAuth();
+  const { user, loading, hintChecked, roleHint } = useAuth();
   const router = useRouter();
 
   const shouldGoDashboard = Boolean(user) || (loading && roleHint !== null);
@@ -17,8 +17,8 @@ export default function PortalIndexPage() {
     }
   }, [loading, user, router]);
 
-  // Authenticated users go straight to /dashboard; unauthenticated users see Login right at /
-  if (shouldGoDashboard) {
+  // Never flash Login page before checking local session hint / refresh cookie
+  if (!hintChecked || shouldGoDashboard) {
     return null;
   }
 

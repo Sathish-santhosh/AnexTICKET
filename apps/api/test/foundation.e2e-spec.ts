@@ -46,6 +46,9 @@ describe('AnexTicket Phase 1 Foundation E2E (Postgres + PostGIS + Valkey + RLS)'
 
     prisma = app.get(PrismaService);
     redis = app.get(RedisService);
+    await redis.ensureConnected();
+    const throttleKeys = await redis.client.keys('throttle:*');
+    if (throttleKeys.length > 0) await redis.client.del(...throttleKeys);
   });
 
   afterAll(async () => {

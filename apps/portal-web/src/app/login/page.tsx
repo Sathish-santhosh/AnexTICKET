@@ -31,6 +31,7 @@ import { ApiClientError, apiRequest } from '@anexticket/api-client';
 import { OtpToast, OtpToastPayload } from '@/components/otp-toast';
 import { PasswordField } from '@/components/password-field';
 import { PhoneInput } from '@/components/phone-input';
+import { PincodeLookupFeedback } from '@/components/pincode-lookup';
 import { SupportNetworkScene } from '@/components/support-network-scene';
 import { useAuth } from '@/lib/auth-context';
 import { useRootBackGuard } from '@/lib/use-root-back-guard';
@@ -139,6 +140,7 @@ function SupportLoginContent() {
 
   const regAccountType = registerForm.watch('accountType');
   const regPassword = registerForm.watch('password') ?? '';
+  const regPincode = registerForm.watch('pincode') ?? '';
   const resetPasswordValue = resetForm.watch('newPassword');
 
   async function onSendOtp(values: z.infer<typeof otpPhoneFormSchema>) {
@@ -361,7 +363,7 @@ function SupportLoginContent() {
   const cardWidth = mode === 'REGISTER_CUSTOMER' ? 'max-w-[650px]' : 'max-w-[460px]';
 
   return (
-    <div className="grid min-h-screen w-full overflow-x-clip lg:grid-cols-12">
+    <div className="grid grid-cols-1 min-h-screen w-full overflow-x-clip lg:grid-cols-12">
       <OtpToast toast={otpToast} onDismiss={dismissOtpToast} />
       <SupportNetworkScene />
 
@@ -385,7 +387,7 @@ function SupportLoginContent() {
           className={`relative w-full ${cardWidth} animate-fade-up rounded-3xl border border-line bg-canvas-card shadow-panel transition-all duration-300`}
         >
           <div
-            className={`rounded-t-3xl border-b border-line-soft bg-gradient-to-br from-[#F4F6FB] via-canvas-card to-[#EAF3F3]/80 ${
+            className={`rounded-t-3xl border-b border-line-soft bg-gradient-to-br from-canvas-muted via-canvas-card to-tealBrand-50/70 ${
               mode === 'REGISTER_CUSTOMER' ? 'px-5 py-4 sm:px-6' : 'px-6 pb-5 pt-6 sm:px-8'
             }`}
           >
@@ -688,7 +690,7 @@ function SupportLoginContent() {
                 </div>
 
                 {/* Row 2: Name + Language (or Name + Company when BUSINESS) */}
-                <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <div>
                     <label htmlFor="c-name" className="mb-1 block text-[11px] font-semibold text-ink-900">
                       Full Name *
@@ -744,7 +746,7 @@ function SupportLoginContent() {
                 </div>
 
                 {regAccountType === 'BUSINESS' && (
-                  <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div>
                       <label htmlFor="c-gstin" className="mb-1 block text-[11px] font-semibold text-ink-900">
                         GSTIN <span className="font-normal text-ink-500">(optional)</span>
@@ -782,7 +784,7 @@ function SupportLoginContent() {
                 )}
 
                 {/* Row 3: Mobile + Send OTP | 6-Digit OTP */}
-                <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <Controller
                     control={registerForm.control}
                     name="phone"
@@ -839,7 +841,7 @@ function SupportLoginContent() {
                 </div>
 
                 {/* Row 4: Email | Optional Password */}
-                <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <div>
                     <label htmlFor="c-email" className="mb-1 block text-[11px] font-semibold text-ink-900">
                       Email <span className="font-normal text-ink-500">(optional)</span>
@@ -874,60 +876,10 @@ function SupportLoginContent() {
                   <div className="text-[10px] font-bold uppercase tracking-wider text-navy-900">
                     Primary Service Address
                   </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div>
                       <label htmlFor="c-addr" className="mb-1 block text-[11px] font-semibold text-ink-900">
-                        Address Line *
-                      </label>
-                      <input
-                        id="c-addr"
-                        className="input-light bg-canvas-card py-2 text-xs"
-                        placeholder="Building / Street / Landmark"
-                        {...registerForm.register('addressLine')}
-                      />
-                      {registerForm.formState.errors.addressLine && (
-                        <p className="mt-0.5 text-[10px] text-signalRed-600">
-                          {registerForm.formState.errors.addressLine.message}
-                        </p>
-                      )}
-                    </div>
-                    <div>
-                      <label htmlFor="c-city" className="mb-1 block text-[11px] font-semibold text-ink-900">
-                        City *
-                      </label>
-                      <input
-                        id="c-city"
-                        className="input-light bg-canvas-card py-2 text-xs"
-                        placeholder="Bengaluru"
-                        {...registerForm.register('city')}
-                      />
-                      {registerForm.formState.errors.city && (
-                        <p className="mt-0.5 text-[10px] text-signalRed-600">
-                          {registerForm.formState.errors.city.message}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="c-state" className="mb-1 block text-[11px] font-semibold text-ink-900">
-                        State *
-                      </label>
-                      <input
-                        id="c-state"
-                        className="input-light bg-canvas-card py-2 text-xs"
-                        placeholder="Karnataka"
-                        {...registerForm.register('state')}
-                      />
-                      {registerForm.formState.errors.state && (
-                        <p className="mt-0.5 text-[10px] text-signalRed-600">
-                          {registerForm.formState.errors.state.message}
-                        </p>
-                      )}
-                    </div>
-                    <div>
-                      <label htmlFor="c-pin" className="mb-1 block text-[11px] font-semibold text-ink-900">
-                        Pincode *
+                        Pincode * (auto-fills location)
                       </label>
                       <input
                         id="c-pin"
@@ -944,6 +896,71 @@ function SupportLoginContent() {
                       {registerForm.formState.errors.pincode && (
                         <p className="mt-0.5 text-[10px] text-signalRed-600">
                           {registerForm.formState.errors.pincode.message}
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="c-addr" className="mb-1 block text-[11px] font-semibold text-ink-900">
+                        Address Line *
+                      </label>
+                      <input
+                        id="c-addr"
+                        className="input-light bg-canvas-card py-2 text-xs"
+                        placeholder="Building / Street / Landmark"
+                        {...registerForm.register('addressLine')}
+                      />
+                      {registerForm.formState.errors.addressLine && (
+                        <p className="mt-0.5 text-[10px] text-signalRed-600">
+                          {registerForm.formState.errors.addressLine.message}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <PincodeLookupFeedback
+                    pincode={regPincode}
+                    compact
+                    onResolved={(rec) => {
+                      registerForm.setValue('city', rec.district, { shouldValidate: true });
+                      registerForm.setValue('state', rec.state, { shouldValidate: true });
+                    }}
+                    onOfficeSelected={(rec) => {
+                      if (!registerForm.getValues('addressLine')?.trim()) {
+                        registerForm.setValue('addressLine', rec.officeName, {
+                          shouldValidate: true,
+                        });
+                      }
+                    }}
+                  />
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="c-city" className="mb-1 block text-[11px] font-semibold text-ink-900">
+                        City *
+                      </label>
+                      <input
+                        id="c-city"
+                        className="input-light bg-canvas-card py-2 text-xs"
+                        placeholder="Bengaluru"
+                        {...registerForm.register('city')}
+                      />
+                      {registerForm.formState.errors.city && (
+                        <p className="mt-0.5 text-[10px] text-signalRed-600">
+                          {registerForm.formState.errors.city.message}
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="c-state" className="mb-1 block text-[11px] font-semibold text-ink-900">
+                        State *
+                      </label>
+                      <input
+                        id="c-state"
+                        className="input-light bg-canvas-card py-2 text-xs"
+                        placeholder="Karnataka"
+                        {...registerForm.register('state')}
+                      />
+                      {registerForm.formState.errors.state && (
+                        <p className="mt-0.5 text-[10px] text-signalRed-600">
+                          {registerForm.formState.errors.state.message}
                         </p>
                       )}
                     </div>

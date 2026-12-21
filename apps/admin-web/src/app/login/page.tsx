@@ -1,6 +1,7 @@
 'use client';
 
 import React, { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -36,6 +37,7 @@ import { ApiClientError, apiRequest } from '@anexticket/api-client';
 import { AuthNetworkScene } from '@/components/auth-network-scene';
 import { PasswordField } from '@/components/password-field';
 import { PhoneInput } from '@/components/phone-input';
+import { PincodeLookupFeedback } from '@/components/pincode-lookup';
 import { useAuth } from '@/lib/auth-context';
 import { useRootBackGuard } from '@/lib/use-root-back-guard';
 
@@ -86,6 +88,7 @@ function OpsLoginContent() {
   const [resetIdentifier, setResetIdentifier] = useState('');
   const [submittedPartner, setSubmittedPartner] = useState<PartnerRegistrationResponseData | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
+  const [serverErrorCode, setServerErrorCode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const loginForm = useForm<z.infer<typeof loginFormSchema>>({
@@ -144,6 +147,7 @@ function OpsLoginContent() {
   });
 
   const registerPassword = registerForm.watch('password');
+  const registerPincode = registerForm.watch('pincode') ?? '';
   const selectedPartnerCategories = registerForm.watch('serviceCategories') ?? [];
   const resetPasswordValue = resetForm.watch('newPassword');
 
@@ -200,7 +204,7 @@ function OpsLoginContent() {
           const qrUrl = await QRCode.toDataURL(setupRes.data.otpauthUri, {
             width: 210,
             margin: 2,
-            color: { dark: '#0A0A6C', light: '#FAFBFE' },
+            color: { dark: '#000066', light: '#FFFFFF' },
           });
           setSetupQrDataUrl(qrUrl);
         }
@@ -213,6 +217,7 @@ function OpsLoginContent() {
       setServerError(
         err instanceof ApiClientError ? err.message : 'Unable to reach authentication server',
       );
+      setServerErrorCode(err instanceof ApiClientError ? err.code : null);
     }
   }
 
@@ -322,7 +327,7 @@ function OpsLoginContent() {
   }
 
   return (
-    <div className="grid min-h-screen w-full overflow-x-clip lg:grid-cols-12">
+    <div className="grid grid-cols-1 min-h-screen w-full overflow-x-clip lg:grid-cols-12">
       <AuthNetworkScene activeRole={tab} />
 
       <div className="relative flex flex-col items-center justify-center p-4 sm:p-5 lg:col-span-6">
@@ -358,7 +363,7 @@ function OpsLoginContent() {
         >
           {/* Header + sliding role tabs */}
           <div
-            className={`rounded-t-3xl border-b border-line-soft bg-gradient-to-br from-[#F4F6FB] via-canvas-card to-[#EAF3F3]/80 ${
+            className={`rounded-t-3xl border-b border-line-soft bg-gradient-to-br from-canvas-muted via-canvas-card to-tealBrand-50/70 ${
               mode === 'REGISTER_PARTNER' ? 'px-5 py-4 sm:px-6' : 'px-6 pb-5 pt-6 sm:px-8'
             }`}
           >
@@ -457,10 +462,20 @@ function OpsLoginContent() {
             {serverError && (
               <div
                 role="alert"
-                className="mb-5 flex animate-fade-up items-start gap-2.5 rounded-xl border border-signalRed-500/25 bg-signalRed-50 p-3 text-xs font-medium text-signalRed-700"
+                className="mb-5 flex animate-fade-up flex-col gap-2 rounded-xl border border-signalRed-500/25 bg-signalRed-50 p-3 text-xs font-medium text-signalRed-700"
               >
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{serverError}</span>
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{serverError}</span>
+                </div>
+                {serverErrorCode === 'PARTNER_PENDING_APPROVAL' && (
+                  <Link
+                    href="/apply"
+                    className="ml-6 inline-flex w-fit items-center gap-1 rounded-lg bg-navy-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-navy-800"
+                  >
+                    Continue KYB Onboarding &amp; Reply to Admin <ArrowRight className="h-3 w-3" />
+                  </Link>
+                )}
               </div>
             )}
 
@@ -543,19 +558,28 @@ function OpsLoginContent() {
                 </button>
 
                 {tab === 'PARTNER' ? (
-                  <div className="pt-2 text-center text-xs text-ink-500">
-                    New service partner?{' '}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setServerError(null);
-                        setNotice(null);
-                        setMode('REGISTER_PARTNER');
-                      }}
-                      className="font-bold text-navy-900 hover:underline"
-                    >
-                      Register your company
-                    </button>
+                  <div className="space-y-1.5 pt-2 text-center text-xs text-ink-500">
+                    <div>
+                      New service partner?{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setServerError(null);
+                          setServerErrorCode(null);
+                          setNotice(null);
+                          setMode('REGISTER_PARTNER');
+                        }}
+                        className="font-bold text-navy-900 hover:underline"
+                      >
+                        Register your company
+                      </button>
+                    </div>
+                    <div>
+                      Already registered &amp; awaiting review?{' '}
+                      <Link href="/apply" className="font-semibold text-tealBrand-700 hover:underline">
+                        Complete KYB Onboarding
+                      </Link>
+                    </div>
                   </div>
                 ) : (
                   <div className="surface-well px-3 py-2.5 text-center text-[11px] text-ink-500">
@@ -658,7 +682,7 @@ function OpsLoginContent() {
                 </div>
 
                 {/* Row 1: Legal Name | Trade Name */}
-                <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <div>
                     <label htmlFor="p-company" className="mb-1 block text-[11px] font-semibold text-ink-900">
                       Company Legal Name *
@@ -689,7 +713,7 @@ function OpsLoginContent() {
                 </div>
 
                 {/* Row 2: Entity Type | Primary Contact */}
-                <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <div>
                     <label htmlFor="p-entity" className="mb-1 block text-[11px] font-semibold text-ink-900">
                       Entity Type *
@@ -725,7 +749,7 @@ function OpsLoginContent() {
                 </div>
 
                 {/* Row 3: Mobile | Business Email */}
-                <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <Controller
                     control={registerForm.control}
                     name="phone"
@@ -760,7 +784,7 @@ function OpsLoginContent() {
                 </div>
 
                 {/* Row 4: Password | GSTIN */}
-                <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <PasswordField
                     id="p-password"
                     label="Create Password *"
@@ -797,7 +821,7 @@ function OpsLoginContent() {
                   <div className="text-[10px] font-bold uppercase tracking-wider text-navy-900">
                     Registered Office &amp; Tax Info
                   </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div>
                       <label htmlFor="p-pan" className="mb-1 block text-[11px] font-semibold text-ink-900">
                         PAN <span className="font-normal text-ink-500">(optional)</span>
@@ -832,7 +856,59 @@ function OpsLoginContent() {
                       )}
                     </div>
                   </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="p-pin" className="mb-1 block text-[11px] font-semibold text-ink-900">
+                        Pincode * (auto-fills location)
+                      </label>
+                      <input
+                        id="p-pin"
+                        maxLength={6}
+                        inputMode="numeric"
+                        className="input-light bg-canvas-card py-2 font-mono text-xs"
+                        placeholder="560038"
+                        {...registerForm.register('pincode', {
+                          onChange: (e) => {
+                            e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
+                          },
+                        })}
+                      />
+                      {registerForm.formState.errors.pincode && (
+                        <p className="mt-0.5 text-[10px] text-signalRed-600">
+                          {registerForm.formState.errors.pincode.message}
+                        </p>
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="p-team" className="mb-1 block text-[11px] font-semibold text-ink-900">
+                        Field Technician Count *
+                      </label>
+                      <input
+                        id="p-team"
+                        type="number"
+                        min={1}
+                        max={5000}
+                        className="input-light bg-canvas-card py-2 font-mono text-xs"
+                        {...registerForm.register('teamSize', { valueAsNumber: true })}
+                      />
+                    </div>
+                  </div>
+                  <PincodeLookupFeedback
+                    pincode={registerPincode}
+                    compact
+                    onResolved={(rec) => {
+                      registerForm.setValue('city', rec.district, { shouldValidate: true });
+                      registerForm.setValue('state', rec.state, { shouldValidate: true });
+                    }}
+                    onOfficeSelected={(rec) => {
+                      if (!registerForm.getValues('addressLine')?.trim()) {
+                        registerForm.setValue('addressLine', rec.officeName, {
+                          shouldValidate: true,
+                        });
+                      }
+                    }}
+                  />
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <div>
                       <label htmlFor="p-city" className="mb-1 block text-[11px] font-semibold text-ink-900">
                         City *
@@ -856,42 +932,10 @@ function OpsLoginContent() {
                       />
                     </div>
                   </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="p-pin" className="mb-1 block text-[11px] font-semibold text-ink-900">
-                        Pincode *
-                      </label>
-                      <input
-                        id="p-pin"
-                        maxLength={6}
-                        inputMode="numeric"
-                        className="input-light bg-canvas-card py-2 font-mono text-xs"
-                        placeholder="560038"
-                        {...registerForm.register('pincode', {
-                          onChange: (e) => {
-                            e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
-                          },
-                        })}
-                      />
-                    </div>
-                    <div>
-                      <label htmlFor="p-team" className="mb-1 block text-[11px] font-semibold text-ink-900">
-                        Field Technician Count *
-                      </label>
-                      <input
-                        id="p-team"
-                        type="number"
-                        min={1}
-                        max={5000}
-                        className="input-light bg-canvas-card py-2 font-mono text-xs"
-                        {...registerForm.register('teamSize', { valueAsNumber: true })}
-                      />
-                    </div>
-                  </div>
                 </div>
 
                 {/* Row 7: Categories | Service Radius */}
-                <div className="grid gap-2.5 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <div>
                     <span className="mb-1 block text-[11px] font-semibold text-ink-900">
                       Product Categories *
@@ -1002,17 +1046,22 @@ function OpsLoginContent() {
                     </div>
                   </div>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab('PARTNER');
-                    setMode('LOGIN');
-                    setNotice(null);
-                  }}
-                  className="btn-royal w-full"
-                >
-                  <ArrowLeft className="h-4 w-4" /> Back to Partner Sign In
-                </button>
+                <div className="flex flex-col gap-2">
+                  <Link href="/apply" className="btn-teal w-full">
+                    Complete KYB Documents &amp; Coverage <ArrowRight className="h-4 w-4" />
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTab('PARTNER');
+                      setMode('LOGIN');
+                      setNotice(null);
+                    }}
+                    className="btn-ghost w-full"
+                  >
+                    <ArrowLeft className="h-4 w-4" /> Back to Partner Sign In
+                  </button>
+                </div>
               </div>
             )}
 
@@ -1029,8 +1078,8 @@ function OpsLoginContent() {
                       }}
                       className={`flex-1 rounded-lg py-1.5 font-semibold transition ${
                         forgotChannel === 'EMAIL'
-                          ? 'bg-white text-navy-900 shadow-sm'
-                          : 'text-ink-500 hover:text-ink-900'
+                          ? 'bg-canvas-card text-ink-950 shadow-sm'
+                          : 'text-ink-500 hover:text-ink-950'
                       }`}
                     >
                       <span className="inline-flex items-center gap-1.5">
@@ -1045,8 +1094,8 @@ function OpsLoginContent() {
                       }}
                       className={`flex-1 rounded-lg py-1.5 font-semibold transition ${
                         forgotChannel === 'MOBILE'
-                          ? 'bg-white text-navy-900 shadow-sm'
-                          : 'text-ink-500 hover:text-ink-900'
+                          ? 'bg-canvas-card text-ink-950 shadow-sm'
+                          : 'text-ink-500 hover:text-ink-950'
                       }`}
                     >
                       <span className="inline-flex items-center gap-1.5">

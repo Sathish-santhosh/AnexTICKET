@@ -1,17 +1,19 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AuthUserProfile, PermissionCode } from '@anexticket/shared';
 import { apiRequest, setAccessToken, tryRefreshSession } from '@anexticket/api-client';
 import { preserveRootGuardOnNavigate } from '@/lib/use-root-back-guard';
 
 const OPS_HINT_KEY = 'at_ops_session_hint';
+export const OPS_HINT_COOKIE = 'at_ops_hint';
 export type OpsRoleHint = 'ADMIN' | 'PARTNER_USER';
 
 interface AuthContextValue {
   user: AuthUserProfile | null;
   loading: boolean;
+  hintChecked: boolean;
   roleHint: OpsRoleHint | null;
   setSession: (accessToken: string, user: AuthUserProfile) => void;
   logout: () => Promise<void>;
@@ -32,26 +34,40 @@ function readHint(): OpsRoleHint | null {
 
 function writeHint(val: OpsRoleHint | null): void {
   if (typeof window === 'undefined') return;
+  const secure = window.location.protocol === 'https:' ? '; Secure' : '';
   if (val) {
     window.localStorage.setItem(OPS_HINT_KEY, val);
+    document.cookie = `${OPS_HINT_COOKIE}=${val}; Path=/; Max-Age=604800; SameSite=Lax${secure}`;
   } else {
     window.localStorage.removeItem(OPS_HINT_KEY);
+    document.cookie = `${OPS_HINT_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
   }
 }
 
 const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({
+  children,
+  initialRoleHint = null,
+}: {
+  children: React.ReactNode;
+  initialRoleHint?: OpsRoleHint | null;
+}) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<AuthUserProfile | null>(null);
-  const [roleHint, setRoleHint] = useState<OpsRoleHint | null>(null);
+  const [roleHint, setRoleHint] = useState<OpsRoleHint | null>(initialRoleHint);
+  const [hintChecked, setHintChecked] = useState(true);
   const [loading, setLoading] = useState(true);
+  const hydrationStartedRef = useRef(false);
+  const mountedRef = useRef(true);
 
-  const hydrateSession = useCallback(async (isActive: () => boolean) => {
+  const hydrateSession = useCallback(async () => {
     const ok = await tryRefreshSession();
-    if (ok && isActive()) {
+    if (!mountedRef.current) return;
+    if (ok) {
       try {
         const res = await apiRequest<AuthUserProfile>('/auth/me', {}, false);
+        if (!mountedRef.current) return;
         if (isOperationsUser(res.data)) {
           const hint = res.data.userType === 'PARTNER_USER' ? 'PARTNER_USER' : 'ADMIN';
           writeHint(hint);
@@ -64,38 +80,51 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(null);
         }
       } catch {
+        if (!mountedRef.current) return;
         setAccessToken(null);
         writeHint(null);
         setRoleHint(null);
         setUser(null);
       }
-    } else if (isActive()) {
+    } else {
       writeHint(null);
       setRoleHint(null);
       setUser(null);
     }
-    if (isActive()) setLoading(false);
+    if (mountedRef.current) setLoading(false);
   }, []);
 
   useIsomorphicLayoutEffect(() => {
-    setRoleHint(readHint());
-  }, []);
+    // Sync legacy localStorage hint into cookie for existing signed-in sessions
+    const stored = readHint();
+    if (stored && !initialRoleHint) {
+      writeHint(stored);
+      setRoleHint(stored);
+    } else if (initialRoleHint && !stored) {
+      window.localStorage.setItem(OPS_HINT_KEY, initialRoleHint);
+    }
+    setHintChecked(true);
+  }, [initialRoleHint]);
 
   useEffect(() => {
-    let active = true;
-    void hydrateSession(() => active);
+    mountedRef.current = true;
+    // Prevent React 19 StrictMode double-mount from firing a second refresh rotation
+    if (!hydrationStartedRef.current) {
+      hydrationStartedRef.current = true;
+      void hydrateSession();
+    }
 
     // Prevent browser Back/Forward Cache from displaying stale login/dashboard snapshots
     const handlePageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
         setLoading(true);
-        void hydrateSession(() => active);
+        void hydrateSession();
       }
     };
     window.addEventListener('pageshow', handlePageShow);
 
     return () => {
-      active = false;
+      mountedRef.current = false;
       window.removeEventListener('pageshow', handlePageShow);
     };
   }, [hydrateSession]);
@@ -134,7 +163,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <AuthContext.Provider value={{ user, loading, roleHint, setSession, logout, hasPermission }}>
+    <AuthContext.Provider value={{ user, loading, hintChecked, roleHint, setSession, logout, hasPermission }}>
       {children}
     </AuthContext.Provider>
   );

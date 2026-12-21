@@ -44,12 +44,28 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().default('no-reply@anexticket.local'),
+  S3_ENDPOINT: z.string().optional(),
+  S3_REGION: z.string().default('ap-south-1'),
+  S3_FORCE_PATH_STYLE: z
+    .string()
+    .optional()
+    .transform((v) => v === 'true'),
+  S3_BUCKET_PARTNER_DOCS: z.string().default('anexticket-local-partner-docs'),
+  S3_BUCKET_TICKET_MEDIA: z.string().default('anexticket-local-ticket-media'),
+  S3_BUCKET_EXPORTS: z.string().default('anexticket-local-exports'),
+  AWS_ACCESS_KEY_ID: z.string().optional(),
+  AWS_SECRET_ACCESS_KEY: z.string().optional(),
+  KYB_PROVIDER: z.enum(['sandbox', 'live']).default('sandbox'),
+  KYB_WEBHOOK_SECRET: z.string().min(16).default('dev-only-kyb-webhook-secret-0123456789'),
   MSG91_BASE_URL: z.string().url().default('https://control.msg91.com/api/v5'),
   MSG91_AUTH_KEY: z.string().optional(),
   MSG91_SENDER_ID: z.string().default('ANXTKT'),
   MSG91_TEMPLATE_ID_OTP: z.string().optional(),
   MSG91_TEMPLATE_ID_RESET: z.string().optional(),
   MSG91_OTP_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(60).default(5),
+  INDIA_POST_API_URL: z.string().url().default('https://api.postalpincode.in'),
+  GEOCODER_API_URL: z.string().url().default('https://nominatim.openstreetmap.org'),
+  GEOCODER_USER_AGENT: z.string().default('AnexTicket/1.0 (https://anexticket.local)'),
   DATA_SERVICE_URL: z.string().optional(),
   NEXT_PUBLIC_SUPPORT_PHONE: z.string().default('+91 1800-000-0000'),
   NEXT_PUBLIC_SUPPORT_EMAIL: z.string().default('support@anexticket.local'),
@@ -96,6 +112,11 @@ export function loadEnv(): AppEnv {
     if (env.OTP_PROVIDER === 'msg91' && (!env.MSG91_AUTH_KEY || !env.MSG91_TEMPLATE_ID_OTP)) {
       throw new Error(
         'Production startup refused: MSG91_AUTH_KEY and MSG91_TEMPLATE_ID_OTP are required when OTP_PROVIDER=msg91',
+      );
+    }
+    if (env.KYB_PROVIDER === 'live' && env.KYB_WEBHOOK_SECRET.startsWith('dev-only')) {
+      throw new Error(
+        'Production startup refused: KYB_WEBHOOK_SECRET uses a placeholder value',
       );
     }
   }

@@ -6,7 +6,6 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { VerifyOtpDtoAudience } from './verifyOtpDtoAudience';
-import type { VerifyOtpDtoPreferredLanguage } from './verifyOtpDtoPreferredLanguage';
 
 export interface VerifyOtpDto {
   /** Mobile number in E.164 format with country code */
@@ -14,5 +13,6 @@ export interface VerifyOtpDto {
   code: string;
   audience?: VerifyOtpDtoAudience;
   deviceId?: string;
-  preferredLanguage?: VerifyOtpDtoPreferredLanguage;
+  /** Preferred language code (English + 22 scheduled Indian languages) */
+  preferredLanguage?: string;
 }

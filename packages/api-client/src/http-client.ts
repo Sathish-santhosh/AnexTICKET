@@ -84,7 +84,7 @@ export async function apiRequest<T>(
   if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
-  if (inMemoryAccessToken) {
+  if (inMemoryAccessToken && !headers.has('Authorization')) {
     headers.set('Authorization', `Bearer ${inMemoryAccessToken}`);
   }
 
@@ -98,7 +98,12 @@ export async function apiRequest<T>(
     credentials: 'include',
   });
 
-  if (res.status === 401 && retryOn401 && !path.startsWith('/auth/')) {
+  if (
+    res.status === 401 &&
+    retryOn401 &&
+    !path.startsWith('/auth/') &&
+    !path.startsWith('/partner-onboarding/')
+  ) {
     const refreshed = await tryRefreshSession(baseUrl);
     if (refreshed) {
       return apiRequest<T>(path, options, false);

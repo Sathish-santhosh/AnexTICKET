@@ -86,6 +86,82 @@ enum CustomerAccountType {
   @@map("customer_account_type")
 }
 
+enum DocumentScanStatus {
+  PENDING
+  CLEAN
+  QUARANTINED
+
+  @@map("document_scan_status")
+}
+
+enum DocumentReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+
+  @@map("document_review_status")
+}
+
+enum PartnerDocumentType {
+  GST_CERTIFICATE
+  PAN_CARD
+  INCORPORATION_CERTIFICATE
+  BANK_PROOF
+  ADDRESS_PROOF
+  FINANCIAL_STATEMENT
+  INSURANCE_POLICY
+  OTHER
+
+  @@map("partner_document_type")
+}
+
+enum KybCheckType {
+  GST
+  PAN
+  MCA
+  UDYAM
+  BANK
+
+  @@map("kyb_check_type")
+}
+
+enum KybCheckStatus {
+  PENDING
+  PASSED
+  MANUAL_REVIEW
+  FAILED
+
+  @@map("kyb_check_status")
+}
+
+enum EngineerDocumentType {
+  PROFILE_PHOTO
+  AADHAAR_MASKED
+  ID_CARD
+  POLICE_VERIFICATION
+  CERTIFICATE
+
+  @@map("engineer_document_type")
+}
+
+enum EngineerVerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+  SUSPENDED
+
+  @@map("engineer_verification_status")
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSED
+  IGNORED
+  FAILED
+
+  @@map("webhook_event_status")
+}
+
 // =============================================================================
 // Identity, RBAC & Sessions
 // =============================================================================
@@ -113,6 +189,7 @@ model User {
   sessions        Session[]
   partnerLink     PartnerUser?
   customerProfile CustomerProfile?
+  engineerProfile Engineer?
   loginAttempts   LoginAttempt[]
   auditLogs       AuditLog[]       @relation("AuditActor")
 
@@ -282,11 +359,254 @@ model Partner {
   createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  partnerUsers PartnerUser[]
+  partnerUsers   PartnerUser[]
+  documents      PartnerDocument[]
+  services       PartnerService[]
+  statusHistory  PartnerStatusHistory[]
+  financials     PartnerFinancial?
+  kybChecks      VerificationCheck[]
+  coverages      PartnerCoverage[]
+  engineers      Engineer[]
+  infoMessages   PartnerInfoMessage[]
 
   @@index([approvalStatus, status])
   @@index([pincode])
   @@map("partners")
+}
+
+model PartnerTier {
+  code                 PartnerTierCode @id
+  name                 String          @db.VarChar(80)
+  defaultMaxOpenTickets Int            @map("default_max_open_tickets")
+  defaultMaxRadiusKm   Int             @map("default_max_radius_km")
+  priorityWeight       Int             @map("priority_weight")
+  minVerifiedEngineers Int             @default(1) @map("min_verified_engineers")
+  description          String?         @db.VarChar(300)
+  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("partner_tiers")
+}
+
+model PartnerDocument {
+  id              String               @id @db.Uuid
+  partnerId       String               @map("partner_id") @db.Uuid
+  docType         PartnerDocumentType  @map("doc_type")
+  bucket          String               @db.VarChar(120)
+  s3Key           String               @unique @map("s3_key") @db.VarChar(400)
+  originalName    String               @map("original_name") @db.VarChar(255)
+  mimeType        String               @map("mime_type") @db.VarChar(100)
+  sizeBytes       Int                  @map("size_bytes")
+  sha256          String?              @db.VarChar(64)
+  docNumberMasked String?              @map("doc_number_masked") @db.VarChar(60)
+  scanStatus      DocumentScanStatus   @default(PENDING) @map("scan_status")
+  reviewStatus    DocumentReviewStatus @default(PENDING) @map("review_status")
+  rejectionReason String?              @map("rejection_reason") @db.VarChar(500)
+  expiresAt       DateTime?            @map("expires_at") @db.Date
+  uploadedById    String?              @map("uploaded_by_id") @db.Uuid
+  reviewedById    String?              @map("reviewed_by_id") @db.Uuid
+  reviewedAt      DateTime?            @map("reviewed_at") @db.Timestamptz(6)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, docType])
+  @@index([expiresAt, reviewStatus])
+  @@map("partner_documents")
+}
+
+model PartnerService {
+  id                  String   @id @db.Uuid
+  partnerId           String   @map("partner_id") @db.Uuid
+  serviceCategoryCode String   @map("service_category_code") @db.VarChar(60)
+  experienceYears     Int      @default(1) @map("experience_years")
+  isActive            Boolean  @default(true) @map("is_active")
+  notes               String?  @db.VarChar(300)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@unique([partnerId, serviceCategoryCode])
+  @@index([serviceCategoryCode, isActive])
+  @@map("partner_services")
+}
+
+model PartnerStatusHistory {
+  id          String                 @id @db.Uuid
+  partnerId   String                 @map("partner_id") @db.Uuid
+  fromStatus  PartnerApprovalStatus? @map("from_status")
+  toStatus    PartnerApprovalStatus  @map("to_status")
+  actorUserId String?                @map("actor_user_id") @db.Uuid
+  note        String?                @db.VarChar(500)
+  createdAt   DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, createdAt])
+  @@map("partner_status_history")
+}
+
+model PartnerFinancial {
+  id                     String    @id @db.Uuid
+  partnerId              String    @unique @map("partner_id") @db.Uuid
+  bankName               String    @map("bank_name") @db.VarChar(120)
+  accountHolderName      String    @map("account_holder_name") @db.VarChar(150)
+  bankAccountEnc         String    @map("bank_account_enc") @db.Text
+  bankAccountLast4       String    @map("bank_account_last4") @db.VarChar(8)
+  ifscEnc                String    @map("ifsc_enc") @db.Text
+  ifscPrefix             String    @map("ifsc_prefix") @db.VarChar(6)
+  annualTurnoverPaiseEnc String    @map("annual_turnover_paise_enc") @db.Text
+  netWorthPaiseEnc       String?   @map("net_worth_paise_enc") @db.Text
+  turnoverBand           String    @map("turnover_band") @db.VarChar(60)
+  financialYear          String    @map("financial_year") @db.VarChar(12)
+  extractedFiguresJson   Json?     @map("extracted_figures_json") @db.JsonB
+  consentGivenAt         DateTime  @map("consent_given_at") @db.Timestamptz(6)
+  consentVersion         String    @default("v1.0") @map("consent_version") @db.VarChar(20)
+  reviewStatus           DocumentReviewStatus @default(PENDING) @map("review_status")
+  reviewNotes            String?   @map("review_notes") @db.VarChar(500)
+  reviewedById           String?   @map("reviewed_by_id") @db.Uuid
+  reviewedAt             DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@map("partner_financials")
+}
+
+model VerificationCheck {
+  id             String         @id @db.Uuid
+  partnerId      String         @map("partner_id") @db.Uuid
+  checkType      KybCheckType   @map("check_type")
+  status         KybCheckStatus @default(PENDING)
+  provider       String         @db.VarChar(60)
+  providerRef    String?        @map("provider_ref") @db.VarChar(120)
+  summary        Json?          @db.JsonB
+  rawResponseEnc String?        @map("raw_response_enc") @db.Text
+  checkedAt      DateTime?      @map("checked_at") @db.Timestamptz(6)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, checkType])
+  @@map("verification_checks")
+}
+
+model PartnerCoverage {
+  id           String   @id @db.Uuid
+  partnerId    String   @map("partner_id") @db.Uuid
+  pincode      String   @db.Char(6)
+  label        String?  @db.VarChar(120)
+  radiusKm     Int      @default(10) @map("radius_km")
+  latitude     Float
+  longitude    Float
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@unique([partnerId, pincode])
+  @@index([pincode, isActive])
+  @@map("partner_coverage")
+}
+
+model PartnerInfoMessage {
+  id           String   @id @db.Uuid
+  partnerId    String   @map("partner_id") @db.Uuid
+  senderUserId String?  @map("sender_user_id") @db.Uuid
+  senderSide   String   @map("sender_side") @db.VarChar(20)
+  message      String   @db.VarChar(1000)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, createdAt])
+  @@map("partner_info_messages")
+}
+
+model Engineer {
+  id                 String                     @id @db.Uuid
+  partnerId          String                     @map("partner_id") @db.Uuid
+  userId             String                     @unique @map("user_id") @db.Uuid
+  anexEngineerId     String                     @unique @map("anex_engineer_id") @db.VarChar(20)
+  employeeCode       String?                    @map("employee_code") @db.VarChar(40)
+  fullName           String                     @map("full_name") @db.VarChar(150)
+  phone              String                     @db.VarChar(20)
+  email              String?                    @db.VarChar(255)
+  photoS3Key         String?                    @map("photo_s3_key") @db.VarChar(400)
+  aadhaarLast4       String?                    @map("aadhaar_last4") @db.Char(4)
+  verificationStatus EngineerVerificationStatus @default(PENDING) @map("verification_status")
+  rejectionReason    String?                    @map("rejection_reason") @db.VarChar(500)
+  verifiedById       String?                    @map("verified_by_id") @db.Uuid
+  verifiedAt         DateTime?                  @map("verified_at") @db.Timestamptz(6)
+  isActive           Boolean                    @default(true) @map("is_active")
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partner   Partner            @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  documents EngineerDocument[]
+  skills    EngineerSkill[]
+
+  @@index([partnerId, verificationStatus])
+  @@map("engineers")
+}
+
+model EngineerDocument {
+  id              String               @id @db.Uuid
+  partnerId       String               @map("partner_id") @db.Uuid
+  engineerId      String               @map("engineer_id") @db.Uuid
+  docType         EngineerDocumentType @map("doc_type")
+  bucket          String               @db.VarChar(120)
+  s3Key           String               @unique @map("s3_key") @db.VarChar(400)
+  originalName    String               @map("original_name") @db.VarChar(255)
+  mimeType        String               @map("mime_type") @db.VarChar(100)
+  sizeBytes       Int                  @map("size_bytes")
+  numberLast4     String?              @map("number_last4") @db.VarChar(8)
+  scanStatus      DocumentScanStatus   @default(PENDING) @map("scan_status")
+  reviewStatus    DocumentReviewStatus @default(PENDING) @map("review_status")
+  expiresAt       DateTime?            @map("expires_at") @db.Date
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  engineer Engineer @relation(fields: [engineerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, engineerId])
+  @@map("engineer_documents")
+}
+
+model EngineerSkill {
+  id                  String   @id @db.Uuid
+  partnerId           String   @map("partner_id") @db.Uuid
+  engineerId          String   @map("engineer_id") @db.Uuid
+  serviceCategoryCode String   @map("service_category_code") @db.VarChar(60)
+  level               String   @default("CERTIFIED") @db.VarChar(30)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  engineer Engineer @relation(fields: [engineerId], references: [id], onDelete: Cascade)
+
+  @@unique([engineerId, serviceCategoryCode])
+  @@index([partnerId, serviceCategoryCode])
+  @@map("engineer_skills")
+}
+
+model WebhookEvent {
+  id              String             @id @db.Uuid
+  provider        String             @db.VarChar(60)
+  providerEventId String             @map("provider_event_id") @db.VarChar(160)
+  eventType       String             @map("event_type") @db.VarChar(120)
+  payload         Json               @db.JsonB
+  signatureValid  Boolean            @default(false) @map("signature_valid")
+  status          WebhookEventStatus @default(RECEIVED)
+  errorMessage    String?            @map("error_message") @db.VarChar(500)
+  processedAt     DateTime?          @map("processed_at") @db.Timestamptz(6)
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([provider, providerEventId])
+  @@index([status, createdAt])
+  @@map("webhook_events")
 }
 
 model PartnerUser {

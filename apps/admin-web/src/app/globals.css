@@ -1,10 +1,15 @@
+/* Shared AnexTicket colour tokens (light + dim navy), used by admin-web AND portal-web.
+   Edit colours in packages/config/tailwind/theme.css — not here. */
+@import '../../../../packages/config/tailwind/theme.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
   html {
-    color-scheme: light;
+    background: var(--bg);
+    color: var(--ink);
   }
 
   html.lenis,
@@ -25,108 +30,641 @@
   }
 
   body {
-    @apply bg-canvas text-ink-900 antialiased selection:bg-navy-900/15 selection:text-navy-900;
-    background-image:
-      radial-gradient(ellipse 70% 45% at 6% -6%, rgba(10, 10, 108, 0.055), transparent 58%),
-      radial-gradient(ellipse 55% 42% at 94% 2%, rgba(67, 148, 149, 0.075), transparent 58%),
-      radial-gradient(ellipse 45% 38% at 88% 96%, rgba(233, 107, 86, 0.055), transparent 58%);
-    background-attachment: fixed;
+    background: var(--bg);
+    color: var(--ink);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    overflow-x: clip;
     min-height: 100vh;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  /* Visible keyboard focus everywhere (mouse clicks stay clean) */
+  :focus-visible {
+    outline: 2px solid var(--navy-m);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--navy-m) 28%, transparent);
   }
 }
 
 @layer components {
+  .at-card,
   .glass-panel {
-    @apply rounded-2xl border border-line/90 bg-canvas-card/95 shadow-glass backdrop-blur-lg;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, background-color 0.25s ease;
   }
 
   .glass-card {
-    @apply rounded-xl border border-line-soft bg-canvas-card shadow-soft transition-all duration-200 hover:-translate-y-0.5 hover:border-royal-600/30 hover:bg-white hover:shadow-glass;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-card);
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, background-color 0.25s ease;
+  }
+  .glass-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--navy-100);
+  }
+
+  /* ---- App chrome: header + sidebar on the card surface (theme mockup) ---- */
+  .glass-sidebar {
+    background: var(--chrome);
+    color: var(--ink);
+    border-right: 1px solid var(--chrome-line);
+    transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease;
+  }
+
+  .glass-header {
+    background: color-mix(in srgb, var(--chrome) 90%, transparent);
+    -webkit-backdrop-filter: saturate(1.4) blur(12px);
+    backdrop-filter: saturate(1.4) blur(12px);
+    color: var(--ink);
+    border-bottom: 1px solid var(--chrome-line);
+    box-shadow: var(--shadow-chrome);
+    transition: background-color 0.25s ease, border-color 0.25s ease;
+  }
+
+  /* Bordered icon / text buttons in the header and sidebar */
+  .chrome-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    border-radius: 12px;
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--line);
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+  }
+  .chrome-btn:hover {
+    background: var(--soft);
+    border-color: var(--navy-100);
+  }
+  .chrome-btn:active { transform: scale(0.97); }
+  .chrome-btn[aria-pressed='true'],
+  .chrome-btn[aria-expanded='true'] {
+    background: var(--navy-50);
+    border-color: var(--navy-100);
+    color: var(--navy-m);
+  }
+
+  /* Borderless icon button (notifications bell) */
+  .chrome-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    color: var(--mute);
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .chrome-icon-btn:hover,
+  .chrome-icon-btn[aria-expanded='true'] {
+    background: var(--soft);
+    color: var(--ink);
+  }
+
+  .chrome-btn:focus-visible,
+  .chrome-icon-btn:focus-visible,
+  .chrome-nav-item:focus-visible,
+  .chrome-search:focus-visible,
+  .theme-switch button:focus-visible {
+    outline: 2px solid var(--navy-m);
+    outline-offset: 2px;
+  }
+
+  /* Sidebar navigation items: active = navy tint + red edge marker */
+  .chrome-nav-item {
+    position: relative;
+    color: var(--mute);
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .chrome-nav-item:hover {
+    background: var(--soft);
+    color: var(--ink);
+  }
+  .chrome-nav-item[aria-current='page'] {
+    background: var(--navy-50);
+    color: var(--navy-m);
+  }
+  .chrome-nav-item[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    left: -12px;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--red);
+  }
+
+  /* Header search field */
+  .chrome-search {
+    @apply w-full rounded-xl py-2.5 pl-9 pr-4 text-sm transition-all duration-150 focus:outline-none;
+    color: var(--ink);
+    background: var(--soft);
+    border: 1px solid var(--line);
+  }
+  .chrome-search::placeholder { color: var(--faint); }
+  .chrome-search:focus {
+    background: var(--card);
+    border-color: var(--navy-m);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--navy-m) 18%, transparent);
+  }
+
+  /* Light / Dark segmented switch (header) */
+  .theme-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 12px;
+    background: var(--soft);
+    border: 1px solid var(--line);
+  }
+  .theme-switch button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--mute);
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .theme-switch button:hover { color: var(--ink); }
+  .theme-switch button[aria-pressed='true'] {
+    background: var(--card);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(11, 13, 58, 0.08), 0 0 0 1px var(--line);
+  }
+  :root.dark .theme-switch button[aria-pressed='true'] {
+    background: var(--accent-fill);
+    color: #fff;
+    box-shadow: none;
+  }
+
+  /* Signature AnexGATE Navy + Red glow Hero Card (from HTML spec) */
+  .hero-spotlight {
+    background:
+      radial-gradient(120% 80% at 100% 0%, var(--hero-glow) 0%, transparent 55%),
+      radial-gradient(80% 60% at 0% 100%, rgb(var(--red-rgb) / 0.32), transparent 60%),
+      var(--hero);
+    box-shadow: 0 24px 48px -24px rgb(var(--hero-rgb) / 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    position: relative;
+    overflow: hidden;
+  }
+  .hero-spotlight::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.13) 1px, transparent 1px);
+    background-size: 18px 18px;
+    mask-image: linear-gradient(160deg, #000 10%, transparent 62%);
+    -webkit-mask-image: linear-gradient(160deg, #000 10%, transparent 62%);
+    pointer-events: none;
+  }
+
+  .floating-dock {
+    @apply rounded-full px-1.5 py-1.5 backdrop-blur-2xl;
+    background: color-mix(in srgb, var(--chrome) 94%, transparent);
+    border: 1px solid var(--chrome-line);
+    box-shadow: var(--shadow-pop);
   }
 
   .surface-well {
-    @apply rounded-xl border border-line-soft bg-canvas-well;
+    background: var(--soft);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    transition: background-color 0.25s ease, border-color 0.2s ease;
+  }
+
+  .search-pill {
+    @apply w-full rounded-xl py-2 pl-9 pr-4 text-xs transition-all duration-150 focus:outline-none;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line);
+  }
+  .search-pill::placeholder {
+    color: var(--faint);
+  }
+  .search-pill:focus {
+    border-color: var(--navy-m);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--navy-m) 18%, transparent);
   }
 
   .btn-royal {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-navy-900 via-royal-700 to-royal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-royal transition-all duration-200 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-royal-600 focus:ring-offset-2 focus:ring-offset-canvas-card;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white transition-all duration-200 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+    background: var(--navy);
+    box-shadow: 0 10px 22px -12px rgb(var(--navy-rgb) / 0.7);
+  }
+  .btn-royal:hover {
+    filter: brightness(1.16);
+  }
+
+  .btn-red {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white transition-all duration-200 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+    background: var(--red-fill);
+    box-shadow: 0 10px 20px -10px rgb(var(--red-rgb) / 0.6);
+  }
+  .btn-red:hover {
+    filter: brightness(0.9);
   }
 
   .btn-teal {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-tealBrand-700 to-tealBrand-500 px-4 py-2.5 text-sm font-semibold text-white shadow-soft transition-all duration-200 hover:brightness-105 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-tealBrand-500 focus:ring-offset-2 focus:ring-offset-canvas-card;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold text-white transition-all duration-200 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50;
+    background: var(--teal-fill);
+  }
+  .btn-teal:hover {
+    background: var(--teal-fill-d);
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-canvas-card px-3.5 py-2 text-sm font-medium text-ink-900 transition-all duration-150 hover:border-navy-900/25 hover:bg-navy-50 focus:outline-none focus:ring-2 focus:ring-royal-500/50;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition-all duration-150;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line);
+  }
+  .btn-ghost:hover {
+    background: var(--navy-50);
+    border-color: var(--navy-100);
   }
 
   .input-light {
-    @apply w-full rounded-xl border border-line bg-canvas-well px-3.5 py-2.5 text-sm text-ink-900 placeholder:text-slate-400 transition-all duration-150 focus:border-royal-700 focus:bg-white focus:outline-none focus:ring-2 focus:ring-royal-600/15 disabled:bg-canvas-muted disabled:text-ink-500;
+    @apply w-full rounded-xl px-3.5 py-2.5 text-sm transition-all duration-150 focus:outline-none disabled:opacity-60;
+    background: var(--soft);
+    color: var(--ink);
+    border: 1px solid var(--line);
+  }
+  .input-light::placeholder {
+    color: var(--faint);
+  }
+  .input-light:focus {
+    background: var(--card);
+    border-color: var(--navy-m);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--navy-m) 18%, transparent);
   }
 
   .auth-panel-bg {
     background:
-      radial-gradient(circle at 18% 20%, rgba(42, 89, 209, 0.22), transparent 48%),
-      radial-gradient(circle at 82% 14%, rgba(67, 148, 149, 0.24), transparent 45%),
-      radial-gradient(circle at 75% 86%, rgba(233, 107, 86, 0.18), transparent 44%),
-      linear-gradient(155deg, #101846 0%, #0A0A6C 52%, #133A5E 100%);
+      radial-gradient(120% 80% at 100% 0%, var(--hero-glow) 0%, transparent 55%),
+      radial-gradient(80% 60% at 0% 100%, rgb(var(--red-rgb) / 0.32), transparent 60%),
+      var(--hero);
   }
+
+  .chip-navy { background: var(--navy-50); color: var(--navy-m); }
+  .chip-red { background: var(--red-50); color: var(--red-ink); }
+  .chip-teal { background: var(--teal-50); color: var(--teal-ink); }
+  .chip-org { background: var(--orange-50); color: var(--orange-ink); }
+
+  /* ---- Chart hover tooltip (shared by every dashboard visual) ---- */
+  .chart-tooltip {
+    position: fixed;
+    z-index: 70;
+    pointer-events: none;
+    min-width: 150px;
+    max-width: 240px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-pop);
+    font-size: 12px;
+    line-height: 1.35;
+    animation: tooltip-in 0.12s ease-out both;
+  }
+  .chart-tooltip-title {
+    font-weight: 800;
+    font-size: 12px;
+    color: var(--ink);
+  }
+  .chart-tooltip-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-top: 4px;
+    color: var(--mute);
+    font-weight: 600;
+  }
+  .chart-tooltip-row strong {
+    color: var(--ink);
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Series key = short line (not a filled box) */
+  .chart-tooltip-key {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 12px;
+    height: 3px;
+    margin-right: 7px;
+    border-radius: 2px;
+  }
+  .chart-tooltip-hint {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+    color: var(--mute);
+    font-size: 11px;
+  }
+  /* Hover target emphasis for chart marks: hovered mark lifts, siblings recede */
+  .chart-mark {
+    cursor: default;
+    transition: opacity 0.15s ease, filter 0.15s ease;
+  }
+  .chart-mark.is-active {
+    filter: brightness(1.12) saturate(1.05);
+  }
+  .chart-mark:focus-visible {
+    outline: 2px solid var(--navy-m);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  .chart-dim .chart-mark:not(.is-active) {
+    opacity: 0.42;
+  }
+  /* Keyboard-focusable chart group (focus shows the full breakdown) */
+  .chart-group:focus-visible {
+    outline: 2px solid var(--navy-m);
+    outline-offset: 4px;
+    border-radius: 8px;
+  }
+
+
+  .tabular-nums { font-variant-numeric: tabular-nums; }
+
+  .bento-enter {
+    animation: rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    will-change: transform, opacity;
+  }
+  .stagger-1 { animation-delay: 40ms; }
+  .stagger-2 { animation-delay: 90ms; }
+  .stagger-3 { animation-delay: 140ms; }
+  .stagger-4 { animation-delay: 190ms; }
+  .stagger-5 { animation-delay: 240ms; }
+  .stagger-6 { animation-delay: 290ms; }
+
   .skeleton {
     position: relative;
     overflow: hidden;
-    background-color: #e2e8f2;
+    background-color: var(--navy-50);
     background-image: linear-gradient(
       90deg,
-      rgba(226, 232, 242, 0) 0%,
-      rgba(250, 251, 254, 0.72) 50%,
-      rgba(226, 232, 242, 0) 100%
+      transparent 0%,
+      color-mix(in srgb, var(--card) 75%, transparent) 50%,
+      transparent 100%
     );
     background-size: 200% 100%;
     animation: skeleton-shimmer 1.35s ease-in-out infinite;
   }
 }
 
+/* Smooth inner page swap (Sidebar & Header stay frozen) */
+.page-enter {
+  animation: page-fade-slide 0.26s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  will-change: transform, opacity;
+}
+@keyframes page-fade-slide {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(14px); filter: blur(4px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes grow { from { transform: scaleX(0); } }
+@keyframes growY { from { transform: scaleY(0); } }
 @keyframes skeleton-shimmer {
-  0% {
-    background-position: 200% 0;
-  }
-  100% {
-    background-position: -200% 0;
-  }
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+@keyframes live-pulse {
+  50% { box-shadow: 0 0 0 7px transparent; }
+}
+@keyframes tooltip-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
 }
 
-@keyframes radar-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
+.live-dot {
+  animation: live-pulse 2s infinite;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--teal) 28%, transparent);
+}
+.bar-rise {
+  transform-origin: bottom;
+  animation: growY 0.85s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.bar-grow-x {
+  transform-origin: left;
+  animation: grow 0.95s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
-@keyframes blip-pop {
-  0%, 100% {
-    opacity: 0.25;
-    transform: scale(0.85);
-  }
-  45% {
-    opacity: 1;
-    transform: scale(1.2);
-  }
+.top-fetch-bar {
+  overflow: hidden;
+  background: color-mix(in srgb, var(--navy-m) 18%, transparent);
+}
+.top-fetch-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, var(--red), var(--navy-m), var(--teal), transparent);
+  animation: top-fetch-slide 1.15s ease-in-out infinite;
+}
+@keyframes top-fetch-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(320%); }
 }
 
-@keyframes float-bob {
-  0%, 100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-7px);
-  }
+.custom-scrollbar::-webkit-scrollbar { width: 7px; height: 7px; }
+.custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--mute) 30%, transparent);
+  border-radius: 9999px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--mute) 55%, transparent);
+}
+/* Scrollbar for the navy chrome (sidebar / drawer) */
+.chrome-scrollbar { scrollbar-width: thin; scrollbar-color: rgb(var(--ink-rgb) / 0.18) transparent; }
+.chrome-scrollbar::-webkit-scrollbar { width: 6px; }
+.chrome-scrollbar::-webkit-scrollbar-track { background: transparent; }
+.chrome-scrollbar::-webkit-scrollbar-thumb {
+  background-color: rgb(var(--ink-rgb) / 0.18);
+  border-radius: 9999px;
+}
+.chrome-scrollbar::-webkit-scrollbar-thumb:hover { background-color: rgb(var(--ink-rgb) / 0.32); }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Dark/Light Adaptive Leaflet India Maps */
+.anex-leaflet-map {
+  background: var(--soft);
+  font-family: inherit;
+  z-index: 1;
+}
+.anex-leaflet-map .leaflet-tile-pane {
+  filter: contrast(1.05) saturate(0.92);
+  transition: filter 0.3s ease;
+}
+html.dark .anex-leaflet-map .leaflet-tile-pane {
+  /* Inverted tiles let the navy map canvas (var(--soft)) show through: navy, never black */
+  filter: invert(0.9) hue-rotate(200deg) brightness(1.05) contrast(0.92) saturate(0.9);
+  opacity: 0.62;
+}
+.anex-leaflet-map .leaflet-control-zoom {
+  border: 1px solid var(--line) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: var(--shadow-card) !important;
+}
+.anex-leaflet-map .leaflet-control-zoom a {
+  background: var(--card) !important;
+  color: var(--ink) !important;
+  border-bottom-color: var(--line) !important;
+  font-weight: 700;
+}
+.anex-leaflet-map .leaflet-popup-content-wrapper {
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+}
+.anex-leaflet-map .leaflet-popup-tip { background: var(--card); }
+
+/* Leaflet hover tooltip themed like the chart tooltip */
+.leaflet-tooltip.anex-map-tooltip {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-pop);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.leaflet-tooltip-top.anex-map-tooltip::before { border-top-color: var(--card); }
+.leaflet-tooltip-bottom.anex-map-tooltip::before { border-bottom-color: var(--card); }
+.leaflet-tooltip-left.anex-map-tooltip::before { border-left-color: var(--card); }
+.leaflet-tooltip-right.anex-map-tooltip::before { border-right-color: var(--card); }
+.anex-leaflet-map .leaflet-control-attribution {
+  background: color-mix(in srgb, var(--card) 82%, transparent) !important;
+  color: var(--mute) !important;
+  border-radius: 8px 0 0 0;
+  font-size: 9px !important;
+}
+.anex-leaflet-map .leaflet-control-attribution a {
+  color: var(--navy-ink) !important;
+}
+
+.map-dot-wrapper { background: transparent; border: 0; }
+.map-dot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: #fff;
+  font-weight: 800;
+  font-size: 9px;
+  line-height: 1;
+}
+.map-dot-partner {
+  background: var(--accent-fill);
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--navy-m) 25%, transparent);
+}
+.map-dot-partner-pending {
+  background: var(--red);
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--red) 28%, transparent);
+}
+.map-dot-customer {
+  background: var(--teal);
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--teal) 28%, transparent);
+}
+.map-dot::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 2px solid currentColor;
+  opacity: 0;
+  animation: map-pulse 2.2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+.map-dot-partner::after { color: var(--navy-m); }
+.map-dot-partner-pending::after { color: var(--red); }
+.map-dot-customer::after { color: var(--teal); }
+@keyframes map-pulse {
+  0% { transform: scale(0.7); opacity: 0.7; }
+  80%, 100% { transform: scale(2.1); opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Responsive tables (`.rtable`): below md every row reflows into a labelled card.
+   Same DOM as the desktop table (no duplicated markup); labels come from td[data-label]. */
+@media (max-width: 767.98px) {
+  .rtable {
+    min-width: 0 !important;
+  }
+  .rtable thead {
+    display: none;
+  }
+  .rtable,
+  .rtable > tbody,
+  .rtable > tbody > tr {
+    display: block;
+    width: 100%;
+  }
+  .rtable > tbody > tr {
+    padding: 14px 16px;
+  }
+  .rtable > tbody > tr > td {
+    display: block;
+    padding: 5px 0 !important;
+    text-align: left !important;
+  }
+  .rtable > tbody > tr > td[colspan] {
+    padding: 28px 8px !important;
+    text-align: center !important;
+  }
+  .rtable > tbody > tr > td[data-label]:not(:first-child):not([data-label='']) {
+    display: grid;
+    grid-template-columns: minmax(92px, 34%) minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+  }
+  .rtable > tbody > tr > td[data-label]:not(:first-child):not([data-label=''])::before {
+    content: attr(data-label);
+    padding-top: 1px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.5;
+    color: var(--faint);
+  }
+  .rtable > tbody > tr > td:first-child {
+    padding-bottom: 9px !important;
+    font-size: 13px;
   }
 }

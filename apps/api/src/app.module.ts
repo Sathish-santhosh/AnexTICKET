@@ -1,5 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
@@ -11,8 +12,11 @@ import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { GeoModule } from './modules/geo/geo.module';
 import { HealthModule } from './modules/health/health.module';
+import { KybModule } from './modules/kyb/kyb.module';
+import { PartnerOnboardingModule } from './modules/partner-onboarding/partner-onboarding.module';
 import { PartnersModule } from './modules/partners/partners.module';
 import { SettingsModule } from './modules/settings/settings.module';
+import { StorageModule } from './modules/storage/storage.module';
 import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
@@ -20,8 +24,11 @@ import { RedisService } from './redis/redis.service';
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     PrismaModule,
     RedisModule,
+    StorageModule,
+    KybModule,
     AuditModule,
     AuthModule,
     ThrottlerModule.forRootAsync({
@@ -34,6 +41,7 @@ import { RedisService } from './redis/redis.service';
     }),
     HealthModule,
     UsersModule,
+    PartnerOnboardingModule,
     PartnersModule,
     SettingsModule,
     GeoModule,

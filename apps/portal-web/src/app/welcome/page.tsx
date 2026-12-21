@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { MobileSectionMenu } from '@/components/landing-mobile-menu';
 import {
   AlertOctagon,
   ArrowRight,
@@ -94,52 +95,54 @@ const JOURNEY = [
   },
 ];
 
+const LANDING_SECTIONS = [
+  { href: '#products', label: 'Products' },
+  { href: '#workflow', label: 'How It Works' },
+  { href: '#access', label: 'Access Portal' },
+  { href: '#sla', label: 'SLA & Security' },
+];
+
 export default function LandingPage() {
   return (
     <div className="min-h-screen">
       {/* Frosted soft-pearl navbar */}
-      <header className="sticky top-0 z-40 border-b border-line bg-[#F0F3F8]/88 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-navy-900 to-royal-600 shadow-royal">
+      <header className="glass-header sticky top-0 z-40">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-3 sm:px-6 lg:px-8">
+          <Link href="/" className="flex min-w-0 items-center gap-2.5 rounded-xl">
+            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-navy-900 shadow-royal">
               <ShieldCheck className="h-5 w-5 text-white" />
+              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-tealBrand ring-2 ring-white" />
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-base font-bold tracking-tight text-ink-950">AnexTicket</span>
-              <span className="hidden rounded-md bg-navy-100/80 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-navy-900 sm:inline">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-base font-bold tracking-tight text-ink-950">AnexTicket</span>
+              <span className="hidden rounded-md bg-navy-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-navy-900 sm:inline">
                 by AnexGATE
               </span>
             </div>
           </Link>
 
-          <nav className="hidden items-center gap-7 text-sm font-semibold text-ink-700 md:flex">
-            <a href="#products" className="transition hover:text-navy-900">
-              Products
-            </a>
-            <a href="#workflow" className="transition hover:text-navy-900">
-              How It Works
-            </a>
-            <a href="#access" className="transition hover:text-navy-900">
-              Access Portal
-            </a>
-            <a href="#sla" className="transition hover:text-navy-900">
-              SLA &amp; Security
-            </a>
+          <nav aria-label="Page sections" className="hidden items-center gap-5 text-sm font-semibold md:flex lg:gap-7">
+            {LANDING_SECTIONS.map((s) => (
+              <a key={s.href} href={s.href} className="chrome-link">
+                {s.label}
+              </a>
+            ))}
           </nav>
 
-          <div className="flex items-center gap-2.5">
-            <Link href="/login?tab=CUSTOMER&mode=register" className="btn-outline hidden px-4 py-2 text-xs sm:inline-flex">
+          <div className="flex shrink-0 items-center gap-2">
+            <Link href="/login?tab=CUSTOMER&mode=register" className="chrome-btn hidden sm:inline-flex">
               Create Account
             </Link>
-            <Link href="/login?tab=CUSTOMER" className="btn-royal px-4 py-2 text-xs">
+            <Link href="/login?tab=CUSTOMER" className="chrome-cta">
               Sign In <ArrowRight className="h-3.5 w-3.5" />
             </Link>
+            <MobileSectionMenu sections={LANDING_SECTIONS} />
           </div>
         </div>
       </header>
 
       {/* Elevated Enterprise Hero — Soft pearl backdrop + animated command preview */}
-      <section className="relative overflow-hidden border-b border-line bg-gradient-to-br from-[#F4F6FA] via-[#EBF0F7] to-[#E5F0F2]">
+      <section className="relative overflow-hidden border-b border-line bg-gradient-to-br from-canvas via-navy-50 to-tealBrand-50">
         <div className="pointer-events-none absolute -left-24 top-0 h-96 w-96 animate-orb-drift rounded-full bg-navy-900/[0.06] blur-3xl" />
         <div className="pointer-events-none absolute bottom-0 right-10 h-80 w-80 animate-float-slow rounded-full bg-coral-500/12 blur-3xl" />
         <div className="pointer-events-none absolute right-1/3 top-0 h-64 w-64 animate-float-delayed rounded-full bg-tealBrand-500/12 blur-3xl" />
@@ -148,12 +151,12 @@ export default function LandingPage() {
         <div
           className="pointer-events-none absolute inset-0 opacity-[0.35]"
           style={{
-            backgroundImage: 'radial-gradient(#BFCBE0 0.85px, transparent 0.85px)',
+            backgroundImage: 'radial-gradient(rgb(var(--navy-100-rgb)) 0.85px, transparent 0.85px)',
             backgroundSize: '28px 28px',
           }}
         />
 
-        <div className="relative mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-24">
+        <div className="relative mx-auto grid grid-cols-1 max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-24">
           <div className="space-y-6 lg:col-span-7">
             <div className="inline-flex items-center gap-2 rounded-full border border-tealBrand-500/35 bg-canvas-card/90 px-3.5 py-1.5 text-xs font-bold text-tealBrand-700 shadow-soft backdrop-blur">
               <span className="h-2 w-2 animate-pulse rounded-full bg-tealBrand-500" />
@@ -288,7 +291,7 @@ export default function LandingPage() {
           </p>
         </div>
 
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-12 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
           {PRODUCTS.map((p) => {
             const Icon = p.icon;
             return (
@@ -322,7 +325,7 @@ export default function LandingPage() {
       </section>
 
       {/* 5-Stage Connected Journey */}
-      <section id="workflow" className="border-y border-line bg-[#E7ECF4]/75 py-20">
+      <section id="workflow" className="border-y border-line bg-canvas-muted py-20">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="text-center">
             <div className="text-xs font-bold uppercase tracking-widest text-tealBrand-700">
@@ -333,7 +336,7 @@ export default function LandingPage() {
             </h2>
           </div>
 
-          <div className="relative mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="relative mt-12 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-5">
             {JOURNEY.map((j) => {
               const Icon = j.icon;
               return (
@@ -370,7 +373,7 @@ export default function LandingPage() {
           </p>
         </div>
 
-        <div className="mt-12 grid gap-6 md:grid-cols-2">
+        <div className="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2">
           <div className="glass-card flex flex-col justify-between p-7">
             <div>
               <div className="flex items-center justify-between">
@@ -437,9 +440,9 @@ export default function LandingPage() {
       </section>
 
       {/* SLA & Enterprise Trust */}
-      <section id="sla" className="border-t border-line bg-[#E7ECF4]/55">
+      <section id="sla" className="border-t border-line bg-canvas-muted/60">
         <div className="mx-auto max-w-7xl px-4 py-20 sm:px-6 lg:px-8">
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="rounded-3xl border border-coral-500/20 bg-gradient-to-br from-canvas-card to-coral-50/75 p-8 shadow-soft">
               <div className="flex items-center gap-2 text-coral-600">
                 <AlertOctagon className="h-5 w-5" />
@@ -496,7 +499,7 @@ export default function LandingPage() {
       </section>
 
       {/* Clean White-Labeled Footer — zero partner/vendor links */}
-      <footer className="border-t border-line bg-[#E5EAF2] py-9 text-ink-700">
+      <footer className="border-t border-line bg-canvas-card py-9 text-ink-700">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-4 text-xs sm:flex-row sm:px-6 lg:px-8">
           <div className="font-bold text-navy-900">
             AnexTicket by AnexGATE · Supported by AnexSECURE

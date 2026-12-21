@@ -1,13 +1,17 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import Link from 'next/link';
 import {
   Building2,
   CheckCircle2,
   Clock,
+  Eye,
+  MessageSquareWarning,
+  PauseCircle,
   Plus,
   ShieldCheck,
   X,
@@ -17,26 +21,36 @@ import {
   adminCreatePartnerSchema,
   AdminPartnerRow,
   PARTNER_ENTITY_TYPES,
+  PARTNER_TIER_DEFAULTS,
   SUPPORT_SERVICE_CATEGORIES,
 } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
+import { DataTable, DataTableColumn } from '@/components/data-table';
 import { PasswordField } from '@/components/password-field';
 import { PhoneInput } from '@/components/phone-input';
-import { TableRowsSkeleton } from '@/components/skeleton';
+import { PincodeLookupFeedback } from '@/components/pincode-lookup';
 import {
   useAdminPartnersQuery,
   useApprovePartnerMutation,
   useCreatePartnerMutation,
+  usePartnerTiersQuery,
   useRejectPartnerMutation,
 } from '@/lib/api-hooks';
 import { useAuth } from '@/lib/auth-context';
 
-type StatusTab = 'ALL' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
+type StatusTab =
+  | 'ALL'
+  | 'PENDING_REVIEW'
+  | 'INFO_REQUESTED'
+  | 'APPROVED'
+  | 'SUSPENDED'
+  | 'REJECTED';
 
 const STATUS_BADGE: Record<string, string> = {
   APPROVED: 'bg-signalGreen-50 text-signalGreen-700 border-signalGreen-600/25',
   PENDING_REVIEW: 'bg-coral-50 text-coral-600 border-coral-500/30',
   REJECTED: 'bg-signalRed-50 text-signalRed-700 border-signalRed-500/25',
+  SUSPENDED: 'bg-signalRed-50 text-signalRed-700 border-signalRed-500/25',
   DRAFT: 'bg-canvas-well text-ink-600 border-line',
   INFO_REQUESTED: 'bg-navy-50 text-navy-900 border-navy-900/20',
 };
@@ -47,17 +61,32 @@ export default function AdminPartnersPage() {
 
   const [statusTab, setStatusTab] = useState<StatusTab>('ALL');
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [approveTarget, setApproveTarget] = useState<AdminPartnerRow | null>(null);
   const [approveTier, setApproveTier] = useState<'A' | 'B' | 'C'>('B');
-  const [approveCapacity, setApproveCapacity] = useState(10);
+  const [approveCapacity, setApproveCapacity] = useState<number>(
+    PARTNER_TIER_DEFAULTS.B.maxOpenTickets,
+  );
   const [rejectTarget, setRejectTarget] = useState<AdminPartnerRow | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
   const partnersQuery = useAdminPartnersQuery(statusTab, Boolean(user));
+  const tiersQuery = usePartnerTiersQuery(Boolean(user));
   const createMutation = useCreatePartnerMutation();
   const approveMutation = useApprovePartnerMutation();
   const rejectMutation = useRejectPartnerMutation();
+
+  function getTierDefaults(tier: 'A' | 'B' | 'C') {
+    const fromApi = tiersQuery.data?.find((t) => t.code === tier);
+    if (fromApi) {
+      return {
+        maxOpenTickets: fromApi.defaultMaxOpenTickets,
+        maxRadiusKm: fromApi.defaultMaxRadiusKm,
+      };
+    }
+    return PARTNER_TIER_DEFAULTS[tier];
+  }
 
   const createForm = useForm<
     z.input<typeof adminCreatePartnerSchema>,
@@ -83,12 +112,169 @@ export default function AdminPartnersPage() {
       maxRadiusKm: 25,
       teamSize: 2,
       tier: 'B',
-      maxOpenTickets: 10,
+      maxOpenTickets: PARTNER_TIER_DEFAULTS.B.maxOpenTickets,
     },
   });
 
   const selectedCategories = createForm.watch('serviceCategories') ?? [];
   const createPassword = createForm.watch('password') ?? '';
+  const createPincode = createForm.watch('pincode') ?? '';
+
+  const partnerColumns = useMemo<DataTableColumn<AdminPartnerRow>[]>(
+    () => [
+      {
+        key: 'org',
+        header: 'Organization',
+        sortValue: (p) => p.legalName,
+        render: (p) => (
+          <div>
+            <div className="font-bold text-ink-950">{p.legalName}</div>
+            <div className="text-[11px] text-ink-500">
+              {p.entityType.replace(/_/g, ' ')}
+              {p.gstin ? ` · GST: ${p.gstin}` : ''}
+            </div>
+            {p.pan && <div className="font-mono text-[10px] text-ink-500">PAN: {p.pan}</div>}
+          </div>
+        ),
+      },
+      {
+        key: 'contact',
+        header: 'Primary Contact',
+        sortValue: (p) => p.owner?.fullName ?? p.contactEmail ?? '',
+        render: (p) => (
+          <div>
+            <div className="font-semibold text-ink-900">{p.owner?.fullName ?? '—'}</div>
+            <div className="text-[11px] text-ink-500">
+              {p.owner?.email ?? p.contactEmail ?? '—'}
+            </div>
+            <div className="font-mono text-[11px] text-ink-500">
+              {p.owner?.phone ?? p.contactPhone ?? '—'}
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'location',
+        header: 'Location / Radius',
+        sortValue: (p) => p.city ?? p.pincode ?? '',
+        render: (p) => (
+          <div>
+            <div className="text-ink-900">
+              {[p.city, p.state].filter(Boolean).join(', ') || '—'}
+            </div>
+            <div className="font-mono text-[11px] text-ink-500">
+              {p.pincode ?? '—'} · {p.maxRadiusKm} km
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'caps',
+        header: 'Categories & Team',
+        sortValue: (p) => p.tier,
+        render: (p) => (
+          <div>
+            <div className="flex flex-wrap gap-1">
+              {(p.serviceCategories.length > 0 ? p.serviceCategories : ['MULTI']).map((cat) => (
+                <span
+                  key={cat}
+                  className="rounded bg-navy-50 px-1.5 py-0.5 text-[10px] font-bold text-navy-900"
+                >
+                  {cat}
+                </span>
+              ))}
+            </div>
+            <div className="mt-1 text-[11px] text-ink-500">
+              Team: {p.teamSize} · Tier {p.tier} ({p.openTicketCount}/{p.maxOpenTickets})
+            </div>
+          </div>
+        ),
+      },
+      {
+        key: 'status',
+        header: 'Status',
+        sortValue: (p) => (p.status === 'SUSPENDED' ? 'SUSPENDED' : p.approvalStatus),
+        render: (p) => (
+          <div>
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${STATUS_BADGE[p.approvalStatus] ?? STATUS_BADGE.DRAFT}`}
+            >
+              {p.approvalStatus === 'APPROVED' && p.status !== 'SUSPENDED' && (
+                <CheckCircle2 className="h-3 w-3" />
+              )}
+              {p.approvalStatus === 'PENDING_REVIEW' && <Clock className="h-3 w-3" />}
+              {p.approvalStatus === 'INFO_REQUESTED' && (
+                <MessageSquareWarning className="h-3 w-3" />
+              )}
+              {p.approvalStatus === 'REJECTED' && <XCircle className="h-3 w-3" />}
+              {p.status === 'SUSPENDED' && <PauseCircle className="h-3 w-3" />}
+              {p.status === 'SUSPENDED' ? 'SUSPENDED' : p.approvalStatus.replace(/_/g, ' ')}
+            </span>
+            {!p.documentsValid && (
+              <div className="mt-1 text-[10px] font-semibold text-signalRed-700">
+                Docs expired / invalid
+              </div>
+            )}
+            {p.rejectionReason && (
+              <div className="mt-1 max-w-[180px] text-[10px] text-signalRed-700">
+                {p.rejectionReason}
+              </div>
+            )}
+          </div>
+        ),
+      },
+      {
+        key: 'action',
+        header: 'Action',
+        align: 'right',
+        render: (p) => (
+          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+            <Link
+              href={`/partners/${p.id}`}
+              className="btn-ghost px-2.5 py-1.5 text-[11px] font-semibold text-navy-900"
+            >
+              <Eye className="h-3.5 w-3.5" /> Dossier
+            </Link>
+            {canApprove && p.approvalStatus !== 'APPROVED' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const initialTier =
+                      p.tier === 'A' || p.tier === 'B' || p.tier === 'C' ? p.tier : 'B';
+                    setApproveTarget(p);
+                    setApproveTier(initialTier);
+                    setApproveCapacity(getTierDefaults(initialTier).maxOpenTickets);
+                  }}
+                  className="rounded-lg bg-signalGreen-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-signalGreen-700"
+                >
+                  Approve
+                </button>
+                {p.approvalStatus !== 'REJECTED' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRejectTarget(p);
+                      setRejectReason('');
+                    }}
+                    className="btn-ghost px-2.5 py-1.5 text-[11px] text-signalRed-700"
+                  >
+                    Reject
+                  </button>
+                )}
+              </>
+            )}
+            {p.approvalStatus === 'APPROVED' && p.status !== 'SUSPENDED' && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-signalGreen-700">
+                <ShieldCheck className="h-3.5 w-3.5" /> Active
+              </span>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [canApprove, tiersQuery.data],
+  );
 
   function toggleCategory(cat: (typeof SUPPORT_SERVICE_CATEGORIES)[number]) {
     const next = selectedCategories.includes(cat)
@@ -99,6 +285,7 @@ export default function AdminPartnersPage() {
 
   async function onCreatePartner(values: z.output<typeof adminCreatePartnerSchema>) {
     setBanner(null);
+    setCreateError(null);
     try {
       const created = await createMutation.mutateAsync(values);
       setBanner({
@@ -108,10 +295,7 @@ export default function AdminPartnersPage() {
       createForm.reset();
       setShowCreateModal(false);
     } catch (err) {
-      setBanner({
-        kind: 'err',
-        text: err instanceof Error ? err.message : 'Unable to create partner',
-      });
+      setCreateError(err instanceof Error ? err.message : 'Unable to create partner');
     }
   }
 
@@ -160,6 +344,7 @@ export default function AdminPartnersPage() {
   }
 
   const pendingCount = partnersQuery.data?.pendingCount ?? 0;
+  const infoRequestedCount = partnersQuery.data?.infoRequestedCount ?? 0;
 
   return (
     <AdminShell>
@@ -180,6 +365,7 @@ export default function AdminPartnersPage() {
               type="button"
               onClick={() => {
                 setBanner(null);
+                setCreateError(null);
                 setShowCreateModal(true);
               }}
               className="btn-royal shrink-0"
@@ -195,7 +381,9 @@ export default function AdminPartnersPage() {
             [
               { id: 'ALL', label: 'All Partners' },
               { id: 'PENDING_REVIEW', label: 'Pending Review', badge: pendingCount },
+              { id: 'INFO_REQUESTED', label: 'Info Requested', badge: infoRequestedCount },
               { id: 'APPROVED', label: 'Approved' },
+              { id: 'SUSPENDED', label: 'Suspended' },
               { id: 'REJECTED', label: 'Rejected' },
             ] as const
           ).map((t) => {
@@ -244,142 +432,32 @@ export default function AdminPartnersPage() {
           </div>
         )}
 
-        <div className="glass-panel overflow-x-auto p-4">
-          <table className="w-full min-w-[920px] text-left text-xs">
-            <thead className="border-b border-line bg-canvas-well text-[11px] uppercase tracking-wider text-ink-500">
-              <tr>
-                <th className="p-3">Organization</th>
-                <th className="p-3">Primary Contact</th>
-                <th className="p-3">Location / Radius</th>
-                <th className="p-3">Categories &amp; Team</th>
-                <th className="p-3">Status</th>
-                <th className="p-3 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line-soft">
-              {(!user || partnersQuery.isPending) && (
-                <TableRowsSkeleton
-                  rows={5}
-                  cols={6}
-                  columnWidths={['w-40', 'w-36', 'w-28', 'w-32', 'w-24', 'w-28 ml-auto']}
-                />
-              )}
-              {user &&
-                !partnersQuery.isPending &&
-                (partnersQuery.data?.items.length ?? 0) === 0 && (
-                  <tr>
-                    <td colSpan={6} className="p-8 text-center text-ink-500">
-                      No partners found in this status queue.
-                    </td>
-                  </tr>
-                )}
-              {partnersQuery.data?.items.map((p) => (
-                <tr key={p.id} className="align-top hover:bg-navy-50/40">
-                  <td className="p-3">
-                    <div className="font-bold text-ink-950">{p.legalName}</div>
-                    <div className="text-[11px] text-ink-500">
-                      {p.entityType.replace(/_/g, ' ')}
-                      {p.gstin ? ` · GST: ${p.gstin}` : ''}
-                    </div>
-                    {p.pan && (
-                      <div className="font-mono text-[10px] text-ink-500">PAN: {p.pan}</div>
-                    )}
-                  </td>
-                  <td className="p-3">
-                    <div className="font-semibold text-ink-900">
-                      {p.owner?.fullName ?? '—'}
-                    </div>
-                    <div className="text-[11px] text-ink-500">
-                      {p.owner?.email ?? p.contactEmail ?? '—'}
-                    </div>
-                    <div className="font-mono text-[11px] text-ink-500">
-                      {p.owner?.phone ?? p.contactPhone ?? '—'}
-                    </div>
-                  </td>
-                  <td className="p-3">
-                    <div className="text-ink-800">
-                      {[p.city, p.state].filter(Boolean).join(', ') || '—'}
-                    </div>
-                    <div className="font-mono text-[11px] text-ink-500">
-                      {p.pincode ?? '—'} · {p.maxRadiusKm} km
-                    </div>
-                  </td>
-                  <td className="p-3">
-                    <div className="flex flex-wrap gap-1">
-                      {(p.serviceCategories.length > 0 ? p.serviceCategories : ['MULTI']).map(
-                        (cat) => (
-                          <span
-                            key={cat}
-                            className="rounded bg-navy-50 px-1.5 py-0.5 text-[10px] font-bold text-navy-900"
-                          >
-                            {cat}
-                          </span>
-                        ),
-                      )}
-                    </div>
-                    <div className="mt-1 text-[11px] text-ink-500">
-                      Team: {p.teamSize} · Tier {p.tier} ({p.openTicketCount}/{p.maxOpenTickets})
-                    </div>
-                  </td>
-                  <td className="p-3">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${STATUS_BADGE[p.approvalStatus] ?? STATUS_BADGE.DRAFT}`}
-                    >
-                      {p.approvalStatus === 'APPROVED' && <CheckCircle2 className="h-3 w-3" />}
-                      {p.approvalStatus === 'PENDING_REVIEW' && <Clock className="h-3 w-3" />}
-                      {p.approvalStatus === 'REJECTED' && <XCircle className="h-3 w-3" />}
-                      {p.approvalStatus.replace(/_/g, ' ')}
-                    </span>
-                    {p.rejectionReason && (
-                      <div className="mt-1 max-w-[180px] text-[10px] text-signalRed-700">
-                        {p.rejectionReason}
-                      </div>
-                    )}
-                  </td>
-                  <td className="p-3 text-right">
-                    {canApprove && p.approvalStatus !== 'APPROVED' && (
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setApproveTarget(p);
-                            setApproveTier('B');
-                            setApproveCapacity(10);
-                          }}
-                          className="rounded-lg bg-signalGreen-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-signalGreen-700"
-                        >
-                          Approve
-                        </button>
-                        {p.approvalStatus !== 'REJECTED' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRejectTarget(p);
-                              setRejectReason('');
-                            }}
-                            className="btn-ghost px-2.5 py-1.5 text-[11px] text-signalRed-700"
-                          >
-                            Reject
-                          </button>
-                        )}
-                      </div>
-                    )}
-                    {p.approvalStatus === 'APPROVED' && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-signalGreen-700">
-                        <ShieldCheck className="h-3.5 w-3.5" /> Active
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <DataTable
+          rows={partnersQuery.data?.items ?? []}
+          columns={partnerColumns}
+          getRowId={(p) => p.id}
+          loading={!user || partnersQuery.isPending}
+          skeletonRows={6}
+          minWidthClass="min-w-[940px]"
+          defaultPageSize={10}
+          pageSizeOptions={[5, 10, 20, 50]}
+          searchPlaceholder="Search company, GST, city, pincode…"
+          searchFilter={(p, q) =>
+            p.legalName.toLowerCase().includes(q) ||
+            (p.gstin ?? '').toLowerCase().includes(q) ||
+            (p.city ?? '').toLowerCase().includes(q) ||
+            (p.pincode ?? '').toLowerCase().includes(q) ||
+            (p.owner?.fullName ?? '').toLowerCase().includes(q) ||
+            (p.owner?.email ?? p.contactEmail ?? '').toLowerCase().includes(q)
+          }
+          emptyTitle="No partners found in this status queue"
+          emptyDescription="Switch tabs or adjust your search query."
+        />
       </div>
 
       {/* Approve Partner Modal */}
       {approveTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/35 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/50 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl border border-line bg-canvas-card p-6 shadow-panel">
             <h2 className="text-lg font-bold text-ink-950">Approve Partner Account</h2>
             <p className="mt-1 text-xs text-ink-600">
@@ -391,12 +469,16 @@ export default function AdminPartnersPage() {
                 <label className="mb-1 block text-xs font-semibold text-ink-900">Assign Tier</label>
                 <select
                   value={approveTier}
-                  onChange={(e) => setApproveTier(e.target.value as 'A' | 'B' | 'C')}
+                  onChange={(e) => {
+                    const nextTier = e.target.value as 'A' | 'B' | 'C';
+                    setApproveTier(nextTier);
+                    setApproveCapacity(getTierDefaults(nextTier).maxOpenTickets);
+                  }}
                   className="input-light"
                 >
-                  <option value="A">Tier A (Priority)</option>
-                  <option value="B">Tier B (Standard)</option>
-                  <option value="C">Tier C (Starter)</option>
+                  <option value="A">Tier A (Priority · {getTierDefaults('A').maxOpenTickets})</option>
+                  <option value="B">Tier B (Standard · {getTierDefaults('B').maxOpenTickets})</option>
+                  <option value="C">Tier C (Starter · {getTierDefaults('C').maxOpenTickets})</option>
                 </select>
               </div>
               <div>
@@ -436,7 +518,7 @@ export default function AdminPartnersPage() {
 
       {/* Reject Partner Modal */}
       {rejectTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/35 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/50 p-4 backdrop-blur-sm">
           <div className="w-full max-w-md rounded-2xl border border-line bg-canvas-card p-6 shadow-panel">
             <h2 className="text-lg font-bold text-ink-950">Reject Partner Application</h2>
             <p className="mt-1 text-xs text-ink-600">
@@ -472,7 +554,7 @@ export default function AdminPartnersPage() {
 
       {/* Admin Create Partner Modal (AUTO-APPROVED) */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/40 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/55 p-4 backdrop-blur-sm">
           <div
             data-lenis-prevent
             className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-canvas-card p-6 shadow-panel"
@@ -498,7 +580,15 @@ export default function AdminPartnersPage() {
               onSubmit={createForm.handleSubmit(onCreatePartner)}
               className="mt-5 space-y-4 text-xs"
             >
-              <div className="grid gap-3.5 sm:grid-cols-2">
+              {createError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3 text-xs font-medium text-signalRed-700"
+                >
+                  {createError}
+                </div>
+              )}
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-semibold text-ink-900">Company Legal Name *</label>
                   <input className="input-light" {...createForm.register('companyName')} />
@@ -533,7 +623,7 @@ export default function AdminPartnersPage() {
                 </div>
               </div>
 
-              <div className="grid gap-3.5 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-semibold text-ink-900">Business Email *</label>
                   <input type="email" className="input-light" {...createForm.register('email')} />
@@ -569,7 +659,7 @@ export default function AdminPartnersPage() {
                 {...createForm.register('password')}
               />
 
-              <div className="grid gap-3.5 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block font-semibold text-ink-900">GSTIN (optional)</label>
                   <input
@@ -612,28 +702,44 @@ export default function AdminPartnersPage() {
                 )}
               </div>
 
-              <div className="grid gap-3.5 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">City *</label>
-                  <input className="input-light" {...createForm.register('city')} />
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block font-semibold text-ink-900">Pincode *</label>
+                    <input
+                      maxLength={6}
+                      inputMode="numeric"
+                      placeholder="560001"
+                      className="input-light font-mono"
+                      {...createForm.register('pincode', {
+                        onChange: (e) => {
+                          e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
+                        },
+                      })}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-ink-900">City *</label>
+                    <input className="input-light" {...createForm.register('city')} />
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-semibold text-ink-900">State *</label>
+                    <input className="input-light" {...createForm.register('state')} />
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">State *</label>
-                  <input className="input-light" {...createForm.register('state')} />
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">Pincode *</label>
-                  <input
-                    maxLength={6}
-                    inputMode="numeric"
-                    className="input-light font-mono"
-                    {...createForm.register('pincode', {
-                      onChange: (e) => {
-                        e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
-                      },
-                    })}
-                  />
-                </div>
+                <PincodeLookupFeedback
+                  pincode={createPincode}
+                  compact
+                  onResolved={(rec) => {
+                    createForm.setValue('city', rec.district, { shouldValidate: true });
+                    createForm.setValue('state', rec.state, { shouldValidate: true });
+                  }}
+                  onOfficeSelected={(rec) => {
+                    if (!createForm.getValues('addressLine')?.trim()) {
+                      createForm.setValue('addressLine', rec.officeName, { shouldValidate: true });
+                    }
+                  }}
+                />
               </div>
 
               <div>
@@ -666,10 +772,24 @@ export default function AdminPartnersPage() {
                 )}
               </div>
 
-              <div className="grid gap-3.5 sm:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-4">
                 <div>
                   <label className="mb-1 block font-semibold text-ink-900">Tier</label>
-                  <select className="input-light" {...createForm.register('tier')}>
+                  <select
+                    className="input-light"
+                    {...createForm.register('tier', {
+                      onChange: (e) => {
+                        const nextTier = e.target.value as 'A' | 'B' | 'C';
+                        const defs = getTierDefaults(nextTier);
+                        createForm.setValue('maxOpenTickets', defs.maxOpenTickets, {
+                          shouldValidate: true,
+                        });
+                        createForm.setValue('maxRadiusKm', defs.maxRadiusKm, {
+                          shouldValidate: true,
+                        });
+                      },
+                    })}
+                  >
                     <option value="A">Tier A</option>
                     <option value="B">Tier B</option>
                     <option value="C">Tier C</option>

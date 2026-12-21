@@ -12,7 +12,7 @@ const HUBS = [
   { name: 'Mumbai', x: 112, y: 158, delay: '0.4s' },
   { name: 'Kolkata', x: 298, y: 136, delay: '0.8s' },
   { name: 'Hyderabad', x: 196, y: 186, delay: '1.1s' },
-  { name: 'Bengaluru', x: 168, y: 236, delay: '0.6s' },
+  { name: 'Bengaluru', x: 168, y: 236, delay: '0.6s', labelLeft: true },
   { name: 'Pune', x: 138, y: 190, delay: '1.4s' },
 ];
 
@@ -45,7 +45,7 @@ export function AuthNetworkScene({ activeRole }: AuthNetworkSceneProps) {
           </div>
           <div>
             <div className="text-lg font-bold tracking-tight">AnexTicket</div>
-            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-tealBrand-100">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8BE3DC]">
               {isPartner ? 'Partner Operations Desk' : 'AnexSECURE Command Console'}
             </div>
           </div>
@@ -69,7 +69,7 @@ export function AuthNetworkScene({ activeRole }: AuthNetworkSceneProps) {
           </div>
 
           {/* Floating badge bottom-right */}
-          <div className="animate-float-delayed absolute -right-1 bottom-5 z-10 flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-[11px] shadow-lg backdrop-blur-md">
+          <div className="animate-float-delayed absolute -right-1 top-3 z-10 flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-[11px] shadow-lg backdrop-blur-md">
             <Radar className="h-3.5 w-3.5 text-[#F4A597]" />
             <div>
               <div className="font-bold leading-none text-white">
@@ -94,7 +94,7 @@ export function AuthNetworkScene({ activeRole }: AuthNetworkSceneProps) {
               </linearGradient>
               <radialGradient id="ops-glow" cx="50%" cy="50%" r="50%">
                 <stop offset="0%" stopColor="#439495" stopOpacity="0.45" />
-                <stop offset="100%" stopColor="#0A0A6C" stopOpacity="0" />
+                <stop offset="100%" stopColor="rgb(var(--navy-rgb))" stopOpacity="0" />
               </radialGradient>
             </defs>
 
@@ -130,7 +130,7 @@ export function AuthNetworkScene({ activeRole }: AuthNetworkSceneProps) {
                 />
                 <circle cx={hub.x} cy={hub.y} r="4.5" fill="#7DD3D4" />
                 <circle cx={hub.x} cy={hub.y} r="10" fill="none" stroke="#7DD3D4" strokeOpacity="0.45" className="animate-pulse-ring" style={{ transformOrigin: `${hub.x}px ${hub.y}px`, animationDelay: hub.delay }} />
-                <text x={hub.x + 9} y={hub.y + 4} fill="rgba(255,255,255,0.78)" fontSize="10" fontWeight="600">
+                <text x={hub.labelLeft ? hub.x - 9 : hub.x + 9} y={hub.y + 4} textAnchor={hub.labelLeft ? 'end' : 'start'} fill="rgba(255,255,255,0.78)" fontSize="10" fontWeight="600">
                   {hub.name}
                 </text>
               </g>

@@ -6,7 +6,6 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { RegisterCustomerDtoAccountType } from './registerCustomerDtoAccountType';
-import type { RegisterCustomerDtoPreferredLanguage } from './registerCustomerDtoPreferredLanguage';
 
 export interface RegisterCustomerDto {
   accountType?: RegisterCustomerDtoAccountType;
@@ -22,7 +21,8 @@ export interface RegisterCustomerDto {
   city: string;
   state: string;
   pincode: string;
-  preferredLanguage?: RegisterCustomerDtoPreferredLanguage;
+  /** Preferred language code (English + 22 scheduled Indian languages) */
+  preferredLanguage?: string;
   acceptTerms: boolean;
   deviceId?: string;
 }

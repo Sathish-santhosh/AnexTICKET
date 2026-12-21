@@ -1,17 +1,26 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { AppConfigData, LANGUAGES, PRODUCT_LINES } from '@anexticket/shared';
+import {
+  AdminGeoOverviewData,
+  AdminMapCustomerCluster,
+  AdminMapPartnerPin,
+  AppConfigData,
+  LANGUAGES,
+  PRODUCT_LINES,
+} from '@anexticket/shared';
 import { AppException } from '../../common/exceptions/app-exception';
 import { RequestMeta } from '../../common/types/auth-principal';
 import { loadEnv } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { GeoService } from '../geo/geo.service';
 
 @Injectable()
 export class SettingsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly geo: GeoService,
   ) {}
 
   getAppConfig(): AppConfigData {
@@ -110,6 +119,230 @@ export class SettingsService {
         auditRecords: auditCount,
       },
       recentAudits: recentAudits.map((a) => ({ ...a, id: a.id.toString() })),
+    };
+  }
+
+  async getAdminGeoOverview(): Promise<AdminGeoOverviewData> {
+    const [partners, coverages, customers] = await Promise.all([
+      this.prisma.partner.findMany({
+        select: {
+          id: true,
+          legalName: true,
+          city: true,
+          state: true,
+          pincode: true,
+          tier: true,
+          approvalStatus: true,
+          status: true,
+          serviceCategories: true,
+          teamSize: true,
+          maxRadiusKm: true,
+        },
+      }),
+      this.prisma.partnerCoverage.findMany({
+        where: { isActive: true },
+        select: {
+          partnerId: true,
+          pincode: true,
+          label: true,
+          radiusKm: true,
+          latitude: true,
+          longitude: true,
+        },
+      }),
+      this.prisma.customerProfile.findMany({
+        where: { user: { deletedAt: null } },
+        select: {
+          accountType: true,
+          city: true,
+          state: true,
+          pincode: true,
+        },
+      }),
+    ]);
+
+    // Batch-resolve all valid 6-digit pincodes from PostGIS cache
+    const allPincodes = new Set<string>();
+    for (const p of partners) {
+      if (p.pincode && /^\d{6}$/.test(p.pincode.trim())) allPincodes.add(p.pincode.trim());
+    }
+    for (const c of customers) {
+      if (c.pincode && /^\d{6}$/.test(c.pincode.trim())) allPincodes.add(c.pincode.trim());
+    }
+
+    const coordMap = new Map<string, { lat: number; lng: number; district: string; state: string }>();
+    const pinList = Array.from(allPincodes);
+    if (pinList.length > 0) {
+      const dbCoords = await this.prisma.$queryRaw<
+        Array<{ pincode: string; lat: number; lng: number; district: string; state: string }>
+      >`
+        SELECT DISTINCT ON ("pincode")
+          "pincode",
+          ST_Y("location"::geometry) AS "lat",
+          ST_X("location"::geometry) AS "lng",
+          "district",
+          "state"
+        FROM "geo"."pincodes"
+        WHERE "pincode" = ANY(${pinList}::char(6)[])
+        ORDER BY "pincode", "office_name" ASC
+      `;
+      for (const row of dbCoords) {
+        coordMap.set(row.pincode.trim(), {
+          lat: Number(row.lat),
+          lng: Number(row.lng),
+          district: row.district,
+          state: row.state,
+        });
+      }
+    }
+
+    // Lazily resolve up to 5 missing pincodes via live India Post + Nominatim (auto-cached in PostGIS)
+    const missingPins = pinList.filter((pin) => !coordMap.has(pin)).slice(0, 5);
+    for (const pin of missingPins) {
+      try {
+        const records = await this.geo.findByPincode(pin);
+        const match = records.find((r) => r.latitude != null && r.longitude != null);
+        if (match && match.latitude != null && match.longitude != null) {
+          coordMap.set(pin, {
+            lat: match.latitude,
+            lng: match.longitude,
+            district: match.district,
+            state: match.state,
+          });
+        }
+      } catch {
+        // Non-fatal: map degrades cleanly if external geocoder is unreachable
+      }
+    }
+
+    const partnerById = new Map(partners.map((p) => [p.id, p]));
+    const partnerPins: AdminMapPartnerPin[] = [];
+    const seenPartnerKeys = new Set<string>();
+    const mappedPartnerIds = new Set<string>();
+
+    // Prefer active PostGIS coverage zones first
+    for (const cov of coverages) {
+      const p = partnerById.get(cov.partnerId);
+      if (!p) continue;
+      const key = `${cov.partnerId}::${cov.pincode}`;
+      if (seenPartnerKeys.has(key)) continue;
+      seenPartnerKeys.add(key);
+      mappedPartnerIds.add(p.id);
+      partnerPins.push({
+        partnerId: p.id,
+        legalName: p.legalName,
+        city: p.city ?? cov.label ?? null,
+        state: p.state,
+        pincode: cov.pincode,
+        tier: p.tier,
+        approvalStatus: p.approvalStatus,
+        status: p.status,
+        radiusKm: cov.radiusKm,
+        serviceCategories: p.serviceCategories,
+        teamSize: p.teamSize,
+        latitude: cov.latitude,
+        longitude: cov.longitude,
+        source: 'COVERAGE_ZONE',
+      });
+    }
+
+    // Add partner HQ markers from pincode cache when not already represented
+    for (const p of partners) {
+      const pin = p.pincode?.trim() ?? '';
+      if (!pin || !/^\d{6}$/.test(pin)) continue;
+      const key = `${p.id}::${pin}`;
+      if (seenPartnerKeys.has(key)) continue;
+      const coords = coordMap.get(pin);
+      if (!coords) continue;
+      seenPartnerKeys.add(key);
+      mappedPartnerIds.add(p.id);
+      partnerPins.push({
+        partnerId: p.id,
+        legalName: p.legalName,
+        city: p.city ?? coords.district,
+        state: p.state ?? coords.state,
+        pincode: pin,
+        tier: p.tier,
+        approvalStatus: p.approvalStatus,
+        status: p.status,
+        radiusKm: p.maxRadiusKm,
+        serviceCategories: p.serviceCategories,
+        teamSize: p.teamSize,
+        latitude: coords.lat,
+        longitude: coords.lng,
+        source: 'HEAD_OFFICE',
+      });
+    }
+
+    // Aggregate customers by pincode (privacy-safe: NO phone/email/street PII exposed on map!)
+    const clusterMap = new Map<string, AdminMapCustomerCluster>();
+    let individual = 0;
+    let business = 0;
+    let mappedCustomerCount = 0;
+
+    for (const c of customers) {
+      if (c.accountType === 'BUSINESS') business += 1;
+      else individual += 1;
+
+      const pin = c.pincode.trim();
+      const coords = coordMap.get(pin);
+      if (!coords) continue;
+      mappedCustomerCount += 1;
+
+      const existing = clusterMap.get(pin);
+      if (existing) {
+        existing.count += 1;
+        if (c.accountType === 'BUSINESS') existing.businessCount += 1;
+        else existing.individualCount += 1;
+      } else {
+        clusterMap.set(pin, {
+          pincode: pin,
+          city: c.city || coords.district,
+          state: c.state || coords.state,
+          latitude: coords.lat,
+          longitude: coords.lng,
+          count: 1,
+          individualCount: c.accountType === 'BUSINESS' ? 0 : 1,
+          businessCount: c.accountType === 'BUSINESS' ? 1 : 0,
+        });
+      }
+    }
+
+    // Tier & Category real DB analytics
+    const tierCounts: Record<'A' | 'B' | 'C', number> = { A: 0, B: 0, C: 0 };
+    const categoryCounts = new Map<string, number>();
+    for (const line of ['CCTV', 'ROUTER', 'FIREWALL', 'OT_SHIELD']) {
+      categoryCounts.set(line, 0);
+    }
+
+    for (const p of partners) {
+      if (p.tier === 'A' || p.tier === 'B' || p.tier === 'C') tierCounts[p.tier] += 1;
+      for (const cat of p.serviceCategories) {
+        categoryCounts.set(cat, (categoryCounts.get(cat) ?? 0) + 1);
+      }
+    }
+
+    return {
+      partners: partnerPins,
+      customers: Array.from(clusterMap.values()),
+      stats: {
+        totalPartners: partners.length,
+        mappedPartners: mappedPartnerIds.size,
+        unmappedPartners: Math.max(0, partners.length - mappedPartnerIds.size),
+        totalCustomers: customers.length,
+        mappedCustomerCount,
+        customerPincodes: clusterMap.size,
+        tierBreakdown: [
+          { tier: 'A', count: tierCounts.A },
+          { tier: 'B', count: tierCounts.B },
+          { tier: 'C', count: tierCounts.C },
+        ],
+        categoryBreakdown: Array.from(categoryCounts.entries()).map(([category, count]) => ({
+          category,
+          count,
+        })),
+        customerTypeBreakdown: { individual, business },
+      },
     };
   }
 

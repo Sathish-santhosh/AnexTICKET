@@ -31,9 +31,17 @@ export class SettingsController {
   @Get('admin/overview')
   @ApiBearerAuth()
   @RequirePermissions('dashboard:admin_read')
-  @ApiOperation({ summary: 'Phase 1 admin overview counts and latest audit events' })
+  @ApiOperation({ summary: 'Admin overview counts and latest audit events' })
   getAdminOverview() {
     return this.settingsService.getAdminSummary();
+  }
+
+  @Get('admin/overview/maps')
+  @ApiBearerAuth()
+  @RequirePermissions('dashboard:admin_read')
+  @ApiOperation({ summary: 'Geo coordinates for Partner & Customer India maps and analytics breakdown' })
+  getAdminGeoOverview() {
+    return this.settingsService.getAdminGeoOverview();
   }
 
   @Put('admin/settings/:key')

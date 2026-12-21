@@ -109,6 +109,129 @@ export interface AdminPartnerRow {
   } | null;
 }
 
+export interface PartnerDocumentRow {
+  id: string;
+  partnerId: string;
+  docType: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  docNumberMasked: string | null;
+  scanStatus: 'PENDING' | 'CLEAN' | 'QUARANTINED';
+  reviewStatus: 'PENDING' | 'APPROVED' | 'REJECTED';
+  rejectionReason: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface PartnerServiceRow {
+  id: string;
+  serviceCategoryCode: string;
+  experienceYears: number;
+  isActive: boolean;
+  notes: string | null;
+}
+
+export interface PartnerCoverageRow {
+  id: string;
+  pincode: string;
+  label: string | null;
+  radiusKm: number;
+  latitude: number;
+  longitude: number;
+  isActive: boolean;
+  areaSqKm?: number | null;
+}
+
+export interface VerificationCheckRow {
+  id: string;
+  checkType: string;
+  status: 'PENDING' | 'PASSED' | 'MANUAL_REVIEW' | 'FAILED';
+  provider: string;
+  providerRef: string | null;
+  summary: Record<string, unknown> | null;
+  checkedAt: string | null;
+}
+
+export interface PartnerStatusHistoryRow {
+  id: string;
+  fromStatus: string | null;
+  toStatus: string;
+  actorUserId: string | null;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface PartnerInfoMessageRow {
+  id: string;
+  senderSide: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface PartnerFinancialMaskedView {
+  bankName: string;
+  accountHolderName: string;
+  bankAccountLast4: string;
+  ifscPrefix: string;
+  turnoverBand: string;
+  financialYear: string;
+  annualTurnoverPaise: number | null;
+  netWorthPaise: number | null;
+  extractedFiguresJson: Record<string, unknown> | null;
+  consentGivenAt: string;
+  reviewStatus: string;
+  reviewNotes: string | null;
+  reviewedAt: string | null;
+}
+
+export interface EngineerRow {
+  id: string;
+  partnerId: string;
+  partnerName?: string;
+  userId: string;
+  anexEngineerId: string;
+  employeeCode: string | null;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  aadhaarLast4: string | null;
+  verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED';
+  rejectionReason: string | null;
+  isActive: boolean;
+  skills: string[];
+  documentsCount: number;
+  createdAt: string;
+}
+
+export interface PartnerDossierData {
+  partner: AdminPartnerRow;
+  documents: PartnerDocumentRow[];
+  services: PartnerServiceRow[];
+  coverages: PartnerCoverageRow[];
+  kybChecks: VerificationCheckRow[];
+  statusHistory: PartnerStatusHistoryRow[];
+  infoMessages: PartnerInfoMessageRow[];
+  engineers: EngineerRow[];
+  hasFinancials: boolean;
+  expiringDocsCount: number;
+}
+
+export interface PresignedPostPayload {
+  documentId: string;
+  uploadUrl: string;
+  fields: Record<string, string>;
+  bucket: string;
+  s3Key: string;
+  expiresInSeconds: number;
+}
+
+export interface OnboardingSessionData {
+  onboardingToken: string;
+  expiresInSeconds: number;
+  partner: AdminPartnerRow;
+}
+
 export interface AppConfigData {
   appName: string;
   brandOwner: string;
@@ -132,5 +255,70 @@ export interface AppConfigData {
     otpEnabled: boolean;
     adminMfaRequired: boolean;
     dataServiceConfigured: boolean;
+  };
+}
+
+export interface PincodeLookupRecord {
+  pincode: string;
+  officeName: string;
+  district: string;
+  state: string;
+  stateCode: string;
+  latitude: number | null;
+  longitude: number | null;
+  block?: string | null;
+  division?: string | null;
+  branchType?: string | null;
+  deliveryStatus?: string | null;
+  source?: 'DB_CACHE' | 'INDIA_POST_LIVE';
+}
+
+export const PARTNER_TIER_DEFAULTS = {
+  A: { maxOpenTickets: 30, maxRadiusKm: 50 },
+  B: { maxOpenTickets: 15, maxRadiusKm: 25 },
+  C: { maxOpenTickets: 5, maxRadiusKm: 10 },
+} as const;
+
+export interface AdminMapPartnerPin {
+  partnerId: string;
+  legalName: string;
+  city: string | null;
+  state: string | null;
+  pincode: string;
+  tier: string;
+  approvalStatus: string;
+  status: string;
+  radiusKm: number;
+  serviceCategories: string[];
+  teamSize: number;
+  latitude: number;
+  longitude: number;
+  source: 'COVERAGE_ZONE' | 'HEAD_OFFICE';
+}
+
+export interface AdminMapCustomerCluster {
+  pincode: string;
+  city: string;
+  state: string;
+  latitude: number;
+  longitude: number;
+  count: number;
+  individualCount: number;
+  businessCount: number;
+}
+
+export interface AdminGeoOverviewData {
+  partners: AdminMapPartnerPin[];
+  customers: AdminMapCustomerCluster[];
+  stats: {
+    totalPartners: number;
+    mappedPartners: number;
+    unmappedPartners: number;
+    totalCustomers: number;
+    mappedCustomerCount: number;
+    customerPincodes: number;
+    tierBreakdown: Array<{ tier: 'A' | 'B' | 'C'; count: number }>;
+    categoryBreakdown: Array<{ category: string; count: number }>;
+    customerTypeBreakdown: { individual: number; business: number };
   };
 }

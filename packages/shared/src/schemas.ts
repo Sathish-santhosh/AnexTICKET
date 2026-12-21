@@ -181,6 +181,177 @@ export const adminRejectPartnerSchema = z.object({
   reason: z.string().trim().min(5, 'Provide a rejection reason (min 5 chars)').max(500),
 });
 
+export const adminSuspendPartnerSchema = z.object({
+  reason: z.string().trim().min(5, 'Provide a suspension reason (min 5 chars)').max(500),
+});
+
+export const adminRequestInfoSchema = z.object({
+  message: z.string().trim().min(5, 'Provide a clear question or missing document note').max(1000),
+});
+
+export const adminAssignTierSchema = z.object({
+  tier: z.enum(['A', 'B', 'C']),
+  maxOpenTickets: z.coerce.number().int().min(1).max(500).optional(),
+  maxRadiusKm: z.coerce.number().int().refine((v) => v === 10 || v === 25 || v === 50).optional(),
+});
+
+export const partnerDocumentTypes = [
+  'GST_CERTIFICATE',
+  'PAN_CARD',
+  'INCORPORATION_CERTIFICATE',
+  'BANK_PROOF',
+  'ADDRESS_PROOF',
+  'FINANCIAL_STATEMENT',
+  'INSURANCE_POLICY',
+  'OTHER',
+] as const;
+
+export const engineerDocumentTypes = [
+  'PROFILE_PHOTO',
+  'AADHAAR_MASKED',
+  'ID_CARD',
+  'POLICE_VERIFICATION',
+  'CERTIFICATE',
+] as const;
+
+export const allowedUploadMimeTypes = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+] as const;
+
+export const presignPartnerDocumentSchema = z.object({
+  docType: z.enum(partnerDocumentTypes),
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.enum(allowedUploadMimeTypes),
+  sizeBytes: z.coerce.number().int().min(1).max(10 * 1024 * 1024, 'File must be under 10 MB'),
+  docNumberMasked: z.string().trim().max(60).optional(),
+  expiresAt: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD format')
+    .optional(),
+});
+
+export const confirmDocumentUploadSchema = z.object({
+  documentId: z.string().uuid(),
+});
+
+export const reviewDocumentSchema = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  rejectionReason: z.string().trim().max(500).optional(),
+});
+
+export const partnerFinancialsSchema = z.object({
+  bankName: z.string().trim().min(2).max(120),
+  accountHolderName: z.string().trim().min(2).max(150),
+  bankAccountNumber: z
+    .string()
+    .trim()
+    .regex(/^\d{8,20}$/, 'Enter a valid bank account number (8-20 digits)'),
+  ifscCode: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, 'Enter a valid 11-character IFSC code'),
+  annualTurnoverPaise: z.coerce.number().int().min(0).max(9_000_000_000_000_00),
+  netWorthPaise: z.coerce.number().int().min(0).max(9_000_000_000_000_00).optional(),
+  turnoverBand: z.enum(['UNDER_50L', '50L_TO_2CR', '2CR_TO_10CR', '10CR_TO_50CR', 'ABOVE_50CR']),
+  financialYear: z.string().trim().regex(/^\d{4}-\d{2}$/, 'Use FY format e.g. 2025-26'),
+  consentGiven: z.literal(true, {
+    errorMap: () => ({ message: 'Financial verification consent is required' }),
+  }),
+});
+
+export const reviewFinancialsSchema = z.object({
+  decision: z.enum(['APPROVED', 'REJECTED']),
+  reviewNotes: z.string().trim().max(500).optional(),
+  extractedFiguresJson: z.record(z.unknown()).optional(),
+});
+
+export const partnerOnboardingProfileSchema = z.object({
+  companyName: z.string().trim().min(2).max(200).optional(),
+  tradeName: z.string().trim().max(200).optional(),
+  entityType: z.enum(PARTNER_ENTITY_TYPES).optional(),
+  gstin: optionalGstinSchema,
+  pan: optionalPanSchema,
+  addressLine: z.string().trim().min(5).max(300).optional(),
+  city: z.string().trim().min(2).max(100).optional(),
+  state: z.string().trim().min(2).max(100).optional(),
+  pincode: pincodeSchema.optional(),
+  teamSize: z.coerce.number().int().min(1).max(5000).optional(),
+});
+
+export const partnerServicesUpdateSchema = z.object({
+  services: z
+    .array(
+      z.object({
+        serviceCategoryCode: z.enum(SUPPORT_SERVICE_CATEGORIES),
+        experienceYears: z.coerce.number().int().min(1).max(50).default(1),
+        notes: z.string().trim().max(300).optional(),
+      }),
+    )
+    .min(1, 'Select at least one service category'),
+});
+
+export const partnerCoverageCreateSchema = z.object({
+  pincode: pincodeSchema,
+  radiusKm: z.coerce
+    .number()
+    .int()
+    .refine((v) => v === 10 || v === 25 || v === 50, {
+      message: 'Radius must be 10, 25, or 50 km',
+    }),
+  label: z.string().trim().max(120).optional(),
+});
+
+export const partnerMessageSchema = z.object({
+  message: z.string().trim().min(2, 'Message cannot be empty').max(1000),
+});
+
+export const onboardingSessionSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(8).max(128),
+});
+
+export const createEngineerSchema = z.object({
+  fullName: z.string().trim().min(2, 'Engineer name is required').max(150),
+  phone: phoneSchema,
+  email: emailSchema.optional().or(z.literal('').transform(() => undefined)),
+  password: strongPasswordSchema.optional().or(z.literal('').transform(() => undefined)),
+  employeeCode: z.string().trim().max(40).optional(),
+  aadhaarLast4: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, 'Enter ONLY the last 4 digits of Aadhaar (never full number)')
+    .optional()
+    .or(z.literal('').transform(() => undefined)),
+  skills: z
+    .array(z.enum(SUPPORT_SERVICE_CATEGORIES))
+    .min(1, 'Assign at least one product skill'),
+});
+
+export const verifyEngineerSchema = z.object({
+  decision: z.enum(['VERIFIED', 'REJECTED', 'SUSPENDED']),
+  rejectionReason: z.string().trim().max(500).optional(),
+});
+
+export const presignEngineerDocumentSchema = z.object({
+  docType: z.enum(engineerDocumentTypes),
+  fileName: z.string().trim().min(1).max(255),
+  mimeType: z.enum(allowedUploadMimeTypes),
+  sizeBytes: z.coerce.number().int().min(1).max(10 * 1024 * 1024),
+  numberLast4: z.string().trim().max(8).optional(),
+  expiresAt: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+});
+
+export const runKybChecksSchema = z.object({
+  checkTypes: z.array(z.enum(['GST', 'PAN', 'MCA', 'UDYAM', 'BANK'])).min(1).optional(),
+});
+
 export const forgotPasswordSchema = z.object({
   identifier: z.string().trim().min(3, 'Enter your registered email or mobile number').max(255),
   portal: authPortalSchema.default('CUSTOMER'),

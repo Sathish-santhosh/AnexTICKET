@@ -28,6 +28,7 @@ import type {
   AdminApprovePartnerDto,
   AdminCreatePartnerDto,
   AdminRejectPartnerDto,
+  PartnersControllerListEngineersV1Params,
   PartnersControllerListV1Params
 } from '.././model';
 
@@ -196,6 +197,467 @@ export const usePartnersControllerCreateV1 = <TError = unknown,
       return useMutation(mutationOptions, queryClient);
     }
     /**
+ * @summary List configured partner tier definitions (A/B/C)
+ */
+export const partnersControllerListTiersV1 = (
+    
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/partner-tiers`, method: 'GET', signal
+    },
+      options);
+    }
+  
+
+
+
+export const getPartnersControllerListTiersV1QueryKey = () => {
+    return [
+    `/api/v1/admin/partner-tiers`
+    ] as const;
+    }
+
+    
+export const getPartnersControllerListTiersV1QueryOptions = <TData = Awaited<ReturnType<typeof partnersControllerListTiersV1>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerListTiersV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPartnersControllerListTiersV1QueryKey();
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof partnersControllerListTiersV1>>> = ({ signal }) => partnersControllerListTiersV1(requestOptions, signal);
+
+      
+
+      
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof partnersControllerListTiersV1>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PartnersControllerListTiersV1QueryResult = NonNullable<Awaited<ReturnType<typeof partnersControllerListTiersV1>>>
+export type PartnersControllerListTiersV1QueryError = unknown
+
+
+export function usePartnersControllerListTiersV1<TData = Awaited<ReturnType<typeof partnersControllerListTiersV1>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerListTiersV1>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof partnersControllerListTiersV1>>,
+          TError,
+          Awaited<ReturnType<typeof partnersControllerListTiersV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePartnersControllerListTiersV1<TData = Awaited<ReturnType<typeof partnersControllerListTiersV1>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerListTiersV1>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof partnersControllerListTiersV1>>,
+          TError,
+          Awaited<ReturnType<typeof partnersControllerListTiersV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePartnersControllerListTiersV1<TData = Awaited<ReturnType<typeof partnersControllerListTiersV1>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerListTiersV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List configured partner tier definitions (A/B/C)
+ */
+
+export function usePartnersControllerListTiersV1<TData = Awaited<ReturnType<typeof partnersControllerListTiersV1>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerListTiersV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPartnersControllerListTiersV1QueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+/**
+ * @summary Get full partner verification dossier (excludes financial figures)
+ */
+export const partnersControllerGetDossierV1 = (
+    id: string,
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/partners/${id}`, method: 'GET', signal
+    },
+      options);
+    }
+  
+
+
+
+export const getPartnersControllerGetDossierV1QueryKey = (id?: string,) => {
+    return [
+    `/api/v1/admin/partners/${id}`
+    ] as const;
+    }
+
+    
+export const getPartnersControllerGetDossierV1QueryOptions = <TData = Awaited<ReturnType<typeof partnersControllerGetDossierV1>>, TError = unknown>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerGetDossierV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPartnersControllerGetDossierV1QueryKey(id);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof partnersControllerGetDossierV1>>> = ({ signal }) => partnersControllerGetDossierV1(id, requestOptions, signal);
+
+      
+
+      
+
+   return  { queryKey, queryFn, enabled: !!(id), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof partnersControllerGetDossierV1>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PartnersControllerGetDossierV1QueryResult = NonNullable<Awaited<ReturnType<typeof partnersControllerGetDossierV1>>>
+export type PartnersControllerGetDossierV1QueryError = unknown
+
+
+export function usePartnersControllerGetDossierV1<TData = Awaited<ReturnType<typeof partnersControllerGetDossierV1>>, TError = unknown>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerGetDossierV1>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof partnersControllerGetDossierV1>>,
+          TError,
+          Awaited<ReturnType<typeof partnersControllerGetDossierV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePartnersControllerGetDossierV1<TData = Awaited<ReturnType<typeof partnersControllerGetDossierV1>>, TError = unknown>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerGetDossierV1>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof partnersControllerGetDossierV1>>,
+          TError,
+          Awaited<ReturnType<typeof partnersControllerGetDossierV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePartnersControllerGetDossierV1<TData = Awaited<ReturnType<typeof partnersControllerGetDossierV1>>, TError = unknown>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerGetDossierV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get full partner verification dossier (excludes financial figures)
+ */
+
+export function usePartnersControllerGetDossierV1<TData = Awaited<ReturnType<typeof partnersControllerGetDossierV1>>, TError = unknown>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerGetDossierV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPartnersControllerGetDossierV1QueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+/**
+ * @summary View partner financial details (Verification Officer / Super Admin; audited)
+ */
+export const partnersControllerGetFinancialsV1 = (
+    id: string,
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/partners/${id}/financials`, method: 'GET', signal
+    },
+      options);
+    }
+  
+
+
+
+export const getPartnersControllerGetFinancialsV1QueryKey = (id?: string,) => {
+    return [
+    `/api/v1/admin/partners/${id}/financials`
+    ] as const;
+    }
+
+    
+export const getPartnersControllerGetFinancialsV1QueryOptions = <TData = Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>, TError = unknown>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPartnersControllerGetFinancialsV1QueryKey(id);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>> = ({ signal }) => partnersControllerGetFinancialsV1(id, requestOptions, signal);
+
+      
+
+      
+
+   return  { queryKey, queryFn, enabled: !!(id), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PartnersControllerGetFinancialsV1QueryResult = NonNullable<Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>>
+export type PartnersControllerGetFinancialsV1QueryError = unknown
+
+
+export function usePartnersControllerGetFinancialsV1<TData = Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>, TError = unknown>(
+ id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>,
+          TError,
+          Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePartnersControllerGetFinancialsV1<TData = Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>, TError = unknown>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>,
+          TError,
+          Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePartnersControllerGetFinancialsV1<TData = Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>, TError = unknown>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary View partner financial details (Verification Officer / Super Admin; audited)
+ */
+
+export function usePartnersControllerGetFinancialsV1<TData = Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>, TError = unknown>(
+ id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerGetFinancialsV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPartnersControllerGetFinancialsV1QueryOptions(id,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+/**
+ * @summary Record manual financial review figures & decision
+ */
+export const partnersControllerReviewFinancialsV1 = (
+    id: string,
+ options?: SecondParameter<typeof orvalMutator>,) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/partners/${id}/financials/review`, method: 'PUT'
+    },
+      options);
+    }
+  
+
+
+export const getPartnersControllerReviewFinancialsV1MutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerReviewFinancialsV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+): UseMutationOptions<Awaited<ReturnType<typeof partnersControllerReviewFinancialsV1>>, TError,{id: string}, TContext> => {
+
+const mutationKey = ['partnersControllerReviewFinancialsV1'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof partnersControllerReviewFinancialsV1>>, {id: string}> = (props) => {
+          const {id} = props ?? {};
+
+          return  partnersControllerReviewFinancialsV1(id,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PartnersControllerReviewFinancialsV1MutationResult = NonNullable<Awaited<ReturnType<typeof partnersControllerReviewFinancialsV1>>>
+    
+    export type PartnersControllerReviewFinancialsV1MutationError = unknown
+
+    /**
+ * @summary Record manual financial review figures & decision
+ */
+export const usePartnersControllerReviewFinancialsV1 = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerReviewFinancialsV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof partnersControllerReviewFinancialsV1>>,
+        TError,
+        {id: string},
+        TContext
+      > => {
+
+      const mutationOptions = getPartnersControllerReviewFinancialsV1MutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    /**
+ * @summary Run KYB checks (failed/unavailable routes to MANUAL_REVIEW, never auto-reject)
+ */
+export const partnersControllerRunKybV1 = (
+    id: string,
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/partners/${id}/kyb/run`, method: 'POST', signal
+    },
+      options);
+    }
+  
+
+
+export const getPartnersControllerRunKybV1MutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerRunKybV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+): UseMutationOptions<Awaited<ReturnType<typeof partnersControllerRunKybV1>>, TError,{id: string}, TContext> => {
+
+const mutationKey = ['partnersControllerRunKybV1'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof partnersControllerRunKybV1>>, {id: string}> = (props) => {
+          const {id} = props ?? {};
+
+          return  partnersControllerRunKybV1(id,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PartnersControllerRunKybV1MutationResult = NonNullable<Awaited<ReturnType<typeof partnersControllerRunKybV1>>>
+    
+    export type PartnersControllerRunKybV1MutationError = unknown
+
+    /**
+ * @summary Run KYB checks (failed/unavailable routes to MANUAL_REVIEW, never auto-reject)
+ */
+export const usePartnersControllerRunKybV1 = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerRunKybV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof partnersControllerRunKybV1>>,
+        TError,
+        {id: string},
+        TContext
+      > => {
+
+      const mutationOptions = getPartnersControllerRunKybV1MutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    /**
+ * @summary Request additional info/documents from applicant
+ */
+export const partnersControllerRequestInfoV1 = (
+    id: string,
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/partners/${id}/request-info`, method: 'POST', signal
+    },
+      options);
+    }
+  
+
+
+export const getPartnersControllerRequestInfoV1MutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerRequestInfoV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+): UseMutationOptions<Awaited<ReturnType<typeof partnersControllerRequestInfoV1>>, TError,{id: string}, TContext> => {
+
+const mutationKey = ['partnersControllerRequestInfoV1'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof partnersControllerRequestInfoV1>>, {id: string}> = (props) => {
+          const {id} = props ?? {};
+
+          return  partnersControllerRequestInfoV1(id,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PartnersControllerRequestInfoV1MutationResult = NonNullable<Awaited<ReturnType<typeof partnersControllerRequestInfoV1>>>
+    
+    export type PartnersControllerRequestInfoV1MutationError = unknown
+
+    /**
+ * @summary Request additional info/documents from applicant
+ */
+export const usePartnersControllerRequestInfoV1 = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerRequestInfoV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof partnersControllerRequestInfoV1>>,
+        TError,
+        {id: string},
+        TContext
+      > => {
+
+      const mutationOptions = getPartnersControllerRequestInfoV1MutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    /**
  * @summary Approve a pending partner registration and unlock login
  */
 export const partnersControllerApproveV1 = (
@@ -322,6 +784,508 @@ export const usePartnersControllerRejectV1 = <TError = unknown,
       > => {
 
       const mutationOptions = getPartnersControllerRejectV1MutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    /**
+ * @summary Suspend an active partner and revoke all partner sessions immediately
+ */
+export const partnersControllerSuspendV1 = (
+    id: string,
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/partners/${id}/suspend`, method: 'POST', signal
+    },
+      options);
+    }
+  
+
+
+export const getPartnersControllerSuspendV1MutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerSuspendV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+): UseMutationOptions<Awaited<ReturnType<typeof partnersControllerSuspendV1>>, TError,{id: string}, TContext> => {
+
+const mutationKey = ['partnersControllerSuspendV1'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof partnersControllerSuspendV1>>, {id: string}> = (props) => {
+          const {id} = props ?? {};
+
+          return  partnersControllerSuspendV1(id,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PartnersControllerSuspendV1MutationResult = NonNullable<Awaited<ReturnType<typeof partnersControllerSuspendV1>>>
+    
+    export type PartnersControllerSuspendV1MutationError = unknown
+
+    /**
+ * @summary Suspend an active partner and revoke all partner sessions immediately
+ */
+export const usePartnersControllerSuspendV1 = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerSuspendV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof partnersControllerSuspendV1>>,
+        TError,
+        {id: string},
+        TContext
+      > => {
+
+      const mutationOptions = getPartnersControllerSuspendV1MutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    /**
+ * @summary Reactivate a suspended partner
+ */
+export const partnersControllerReactivateV1 = (
+    id: string,
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/partners/${id}/reactivate`, method: 'POST', signal
+    },
+      options);
+    }
+  
+
+
+export const getPartnersControllerReactivateV1MutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerReactivateV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+): UseMutationOptions<Awaited<ReturnType<typeof partnersControllerReactivateV1>>, TError,{id: string}, TContext> => {
+
+const mutationKey = ['partnersControllerReactivateV1'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof partnersControllerReactivateV1>>, {id: string}> = (props) => {
+          const {id} = props ?? {};
+
+          return  partnersControllerReactivateV1(id,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PartnersControllerReactivateV1MutationResult = NonNullable<Awaited<ReturnType<typeof partnersControllerReactivateV1>>>
+    
+    export type PartnersControllerReactivateV1MutationError = unknown
+
+    /**
+ * @summary Reactivate a suspended partner
+ */
+export const usePartnersControllerReactivateV1 = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerReactivateV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof partnersControllerReactivateV1>>,
+        TError,
+        {id: string},
+        TContext
+      > => {
+
+      const mutationOptions = getPartnersControllerReactivateV1MutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    /**
+ * @summary Assign partner tier (A/B/C) and ticket/radius limits
+ */
+export const partnersControllerAssignTierV1 = (
+    id: string,
+ options?: SecondParameter<typeof orvalMutator>,) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/partners/${id}/tier`, method: 'PUT'
+    },
+      options);
+    }
+  
+
+
+export const getPartnersControllerAssignTierV1MutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerAssignTierV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+): UseMutationOptions<Awaited<ReturnType<typeof partnersControllerAssignTierV1>>, TError,{id: string}, TContext> => {
+
+const mutationKey = ['partnersControllerAssignTierV1'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof partnersControllerAssignTierV1>>, {id: string}> = (props) => {
+          const {id} = props ?? {};
+
+          return  partnersControllerAssignTierV1(id,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PartnersControllerAssignTierV1MutationResult = NonNullable<Awaited<ReturnType<typeof partnersControllerAssignTierV1>>>
+    
+    export type PartnersControllerAssignTierV1MutationError = unknown
+
+    /**
+ * @summary Assign partner tier (A/B/C) and ticket/radius limits
+ */
+export const usePartnersControllerAssignTierV1 = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerAssignTierV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof partnersControllerAssignTierV1>>,
+        TError,
+        {id: string},
+        TContext
+      > => {
+
+      const mutationOptions = getPartnersControllerAssignTierV1MutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    /**
+ * @summary Approve or reject a partner document (requires scan_status=CLEAN to approve)
+ */
+export const partnersControllerReviewDocV1 = (
+    id: string,
+    docId: string,
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/partners/${id}/documents/${docId}/review`, method: 'POST', signal
+    },
+      options);
+    }
+  
+
+
+export const getPartnersControllerReviewDocV1MutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerReviewDocV1>>, TError,{id: string;docId: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+): UseMutationOptions<Awaited<ReturnType<typeof partnersControllerReviewDocV1>>, TError,{id: string;docId: string}, TContext> => {
+
+const mutationKey = ['partnersControllerReviewDocV1'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof partnersControllerReviewDocV1>>, {id: string;docId: string}> = (props) => {
+          const {id,docId} = props ?? {};
+
+          return  partnersControllerReviewDocV1(id,docId,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PartnersControllerReviewDocV1MutationResult = NonNullable<Awaited<ReturnType<typeof partnersControllerReviewDocV1>>>
+    
+    export type PartnersControllerReviewDocV1MutationError = unknown
+
+    /**
+ * @summary Approve or reject a partner document (requires scan_status=CLEAN to approve)
+ */
+export const usePartnersControllerReviewDocV1 = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerReviewDocV1>>, TError,{id: string;docId: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof partnersControllerReviewDocV1>>,
+        TError,
+        {id: string;docId: string},
+        TContext
+      > => {
+
+      const mutationOptions = getPartnersControllerReviewDocV1MutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    /**
+ * @summary Get 5-minute presigned S3 download URL for a CLEAN document
+ */
+export const partnersControllerDownloadDocV1 = (
+    id: string,
+    docId: string,
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/partners/${id}/documents/${docId}/download`, method: 'GET', signal
+    },
+      options);
+    }
+  
+
+
+
+export const getPartnersControllerDownloadDocV1QueryKey = (id?: string,
+    docId?: string,) => {
+    return [
+    `/api/v1/admin/partners/${id}/documents/${docId}/download`
+    ] as const;
+    }
+
+    
+export const getPartnersControllerDownloadDocV1QueryOptions = <TData = Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>, TError = unknown>(id: string,
+    docId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPartnersControllerDownloadDocV1QueryKey(id,docId);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>> = ({ signal }) => partnersControllerDownloadDocV1(id,docId, requestOptions, signal);
+
+      
+
+      
+
+   return  { queryKey, queryFn, enabled: !!(id && docId), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PartnersControllerDownloadDocV1QueryResult = NonNullable<Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>>
+export type PartnersControllerDownloadDocV1QueryError = unknown
+
+
+export function usePartnersControllerDownloadDocV1<TData = Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>, TError = unknown>(
+ id: string,
+    docId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>,
+          TError,
+          Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePartnersControllerDownloadDocV1<TData = Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>, TError = unknown>(
+ id: string,
+    docId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>,
+          TError,
+          Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePartnersControllerDownloadDocV1<TData = Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>, TError = unknown>(
+ id: string,
+    docId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get 5-minute presigned S3 download URL for a CLEAN document
+ */
+
+export function usePartnersControllerDownloadDocV1<TData = Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>, TError = unknown>(
+ id: string,
+    docId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerDownloadDocV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPartnersControllerDownloadDocV1QueryOptions(id,docId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+/**
+ * @summary List field engineers across all partners for verification queue
+ */
+export const partnersControllerListEngineersV1 = (
+    params: PartnersControllerListEngineersV1Params,
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/engineers`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+  
+
+
+
+export const getPartnersControllerListEngineersV1QueryKey = (params?: PartnersControllerListEngineersV1Params,) => {
+    return [
+    `/api/v1/admin/engineers`, ...(params ? [params]: [])
+    ] as const;
+    }
+
+    
+export const getPartnersControllerListEngineersV1QueryOptions = <TData = Awaited<ReturnType<typeof partnersControllerListEngineersV1>>, TError = unknown>(params: PartnersControllerListEngineersV1Params, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerListEngineersV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getPartnersControllerListEngineersV1QueryKey(params);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof partnersControllerListEngineersV1>>> = ({ signal }) => partnersControllerListEngineersV1(params, requestOptions, signal);
+
+      
+
+      
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof partnersControllerListEngineersV1>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PartnersControllerListEngineersV1QueryResult = NonNullable<Awaited<ReturnType<typeof partnersControllerListEngineersV1>>>
+export type PartnersControllerListEngineersV1QueryError = unknown
+
+
+export function usePartnersControllerListEngineersV1<TData = Awaited<ReturnType<typeof partnersControllerListEngineersV1>>, TError = unknown>(
+ params: PartnersControllerListEngineersV1Params, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerListEngineersV1>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof partnersControllerListEngineersV1>>,
+          TError,
+          Awaited<ReturnType<typeof partnersControllerListEngineersV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePartnersControllerListEngineersV1<TData = Awaited<ReturnType<typeof partnersControllerListEngineersV1>>, TError = unknown>(
+ params: PartnersControllerListEngineersV1Params, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerListEngineersV1>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof partnersControllerListEngineersV1>>,
+          TError,
+          Awaited<ReturnType<typeof partnersControllerListEngineersV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePartnersControllerListEngineersV1<TData = Awaited<ReturnType<typeof partnersControllerListEngineersV1>>, TError = unknown>(
+ params: PartnersControllerListEngineersV1Params, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerListEngineersV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List field engineers across all partners for verification queue
+ */
+
+export function usePartnersControllerListEngineersV1<TData = Awaited<ReturnType<typeof partnersControllerListEngineersV1>>, TError = unknown>(
+ params: PartnersControllerListEngineersV1Params, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof partnersControllerListEngineersV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getPartnersControllerListEngineersV1QueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+/**
+ * @summary Verify, reject, or suspend a field engineer profile
+ */
+export const partnersControllerVerifyEngineerV1 = (
+    id: string,
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/engineers/${id}/verify`, method: 'POST', signal
+    },
+      options);
+    }
+  
+
+
+export const getPartnersControllerVerifyEngineerV1MutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerVerifyEngineerV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+): UseMutationOptions<Awaited<ReturnType<typeof partnersControllerVerifyEngineerV1>>, TError,{id: string}, TContext> => {
+
+const mutationKey = ['partnersControllerVerifyEngineerV1'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof partnersControllerVerifyEngineerV1>>, {id: string}> = (props) => {
+          const {id} = props ?? {};
+
+          return  partnersControllerVerifyEngineerV1(id,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PartnersControllerVerifyEngineerV1MutationResult = NonNullable<Awaited<ReturnType<typeof partnersControllerVerifyEngineerV1>>>
+    
+    export type PartnersControllerVerifyEngineerV1MutationError = unknown
+
+    /**
+ * @summary Verify, reject, or suspend a field engineer profile
+ */
+export const usePartnersControllerVerifyEngineerV1 = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof partnersControllerVerifyEngineerV1>>, TError,{id: string}, TContext>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof partnersControllerVerifyEngineerV1>>,
+        TError,
+        {id: string},
+        TContext
+      > => {
+
+      const mutationOptions = getPartnersControllerVerifyEngineerV1MutationOptions(options);
 
       return useMutation(mutationOptions, queryClient);
     }

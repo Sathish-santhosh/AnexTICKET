@@ -1,6 +1,21 @@
 {
   "openapi": "3.0.0",
   "paths": {
+    "/api/v1/webhooks/kyb": {
+      "post": {
+        "operationId": "KybWebhookController_handleKybWebhook_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Inbound KYB provider webhook (HMAC-SHA256 + idempotent outbox)",
+        "tags": [
+          "Webhooks"
+        ]
+      }
+    },
     "/api/v1/admin/audit-logs": {
       "get": {
         "operationId": "AuditController_list_v1",
@@ -474,6 +489,249 @@
         ]
       }
     },
+    "/api/v1/partner-onboarding/session": {
+      "post": {
+        "operationId": "PartnerOnboardingController_startSession_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Start a scoped KYB onboarding session for unapproved partner applicants",
+        "tags": [
+          "Partner Onboarding"
+        ]
+      }
+    },
+    "/api/v1/partner-onboarding/status": {
+      "get": {
+        "operationId": "PartnerOnboardingController_getStatus_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Get applicant onboarding dossier, KYB status, docs & Admin Q&A thread",
+        "tags": [
+          "Partner Onboarding"
+        ]
+      }
+    },
+    "/api/v1/partner-onboarding/profile": {
+      "patch": {
+        "operationId": "PartnerOnboardingController_updateProfile_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Step 1: Update company profile details",
+        "tags": [
+          "Partner Onboarding"
+        ]
+      }
+    },
+    "/api/v1/partner-onboarding/documents/presign": {
+      "post": {
+        "operationId": "PartnerOnboardingController_presignDoc_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Step 2: Create S3 presigned POST URL (10 min expiry, max 10 MB)",
+        "tags": [
+          "Partner Onboarding"
+        ]
+      }
+    },
+    "/api/v1/partner-onboarding/documents/confirm": {
+      "post": {
+        "operationId": "PartnerOnboardingController_confirmDoc_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Step 2: Confirm S3 upload (runs magic-byte check & malware scan)",
+        "tags": [
+          "Partner Onboarding"
+        ]
+      }
+    },
+    "/api/v1/partner-onboarding/financials": {
+      "put": {
+        "operationId": "PartnerOnboardingController_upsertFinancials_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Step 3: Submit bank & turnover details with consent (AES-256-GCM encrypted)",
+        "tags": [
+          "Partner Onboarding"
+        ]
+      },
+      "get": {
+        "operationId": "PartnerOnboardingController_getFinancials_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Step 3: View own masked financial summary (audit logged)",
+        "tags": [
+          "Partner Onboarding"
+        ]
+      }
+    },
+    "/api/v1/partner-onboarding/services": {
+      "put": {
+        "operationId": "PartnerOnboardingController_updateServices_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Step 4a: Update supported AnexGATE product lines",
+        "tags": [
+          "Partner Onboarding"
+        ]
+      }
+    },
+    "/api/v1/partner-onboarding/coverage": {
+      "post": {
+        "operationId": "PartnerOnboardingController_addCoverage_v1",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Step 4b: Add pincode + radius coverage (precomputes PostGIS ST_Buffer)",
+        "tags": [
+          "Partner Onboarding"
+        ]
+      }
+    },
+    "/api/v1/partner-onboarding/coverage/{coverageId}": {
+      "delete": {
+        "operationId": "PartnerOnboardingController_removeCoverage_v1",
+        "parameters": [
+          {
+            "name": "coverageId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Step 4b: Remove a coverage pincode",
+        "tags": [
+          "Partner Onboarding"
+        ]
+      }
+    },
+    "/api/v1/partner-onboarding/submit": {
+      "post": {
+        "operationId": "PartnerOnboardingController_submit_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Submit or resubmit onboarding dossier and trigger sandbox KYB checks",
+        "tags": [
+          "Partner Onboarding"
+        ]
+      }
+    },
+    "/api/v1/partner-onboarding/messages": {
+      "post": {
+        "operationId": "PartnerOnboardingController_reply_v1",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "summary": "Reply to Admin verification questions (INFO_REQUESTED)",
+        "tags": [
+          "Partner Onboarding"
+        ]
+      }
+    },
+    "/api/v1/geo/pincodes": {
+      "get": {
+        "operationId": "GeoController_search_v1",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Search Indian pincodes from PostGIS reference table",
+        "tags": [
+          "Geo"
+        ]
+      }
+    },
+    "/api/v1/geo/pincodes/{pincode}": {
+      "get": {
+        "operationId": "GeoController_find_v1",
+        "parameters": [
+          {
+            "name": "pincode",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lookup exact 6-digit Indian pincode with coordinates",
+        "tags": [
+          "Geo"
+        ]
+      }
+    },
     "/api/v1/admin/partners": {
       "get": {
         "operationId": "PartnersController_list_v1",
@@ -526,6 +784,171 @@
           }
         ],
         "summary": "Create a service partner directly (auto-approved immediately)",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partner-tiers": {
+      "get": {
+        "operationId": "PartnersController_listTiers_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List configured partner tier definitions (A/B/C)",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partners/{id}": {
+      "get": {
+        "operationId": "PartnersController_getDossier_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get full partner verification dossier (excludes financial figures)",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partners/{id}/financials": {
+      "get": {
+        "operationId": "PartnersController_getFinancials_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "View partner financial details (Verification Officer / Super Admin; audited)",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partners/{id}/financials/review": {
+      "put": {
+        "operationId": "PartnersController_reviewFinancials_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Record manual financial review figures & decision",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partners/{id}/kyb/run": {
+      "post": {
+        "operationId": "PartnersController_runKyb_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Run KYB checks (failed/unavailable routes to MANUAL_REVIEW, never auto-reject)",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partners/{id}/request-info": {
+      "post": {
+        "operationId": "PartnersController_requestInfo_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Request additional info/documents from applicant",
         "tags": [
           "Admin - Partners"
         ]
@@ -606,6 +1029,479 @@
         "summary": "Reject a pending partner registration with reason",
         "tags": [
           "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partners/{id}/suspend": {
+      "post": {
+        "operationId": "PartnersController_suspend_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Suspend an active partner and revoke all partner sessions immediately",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partners/{id}/reactivate": {
+      "post": {
+        "operationId": "PartnersController_reactivate_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reactivate a suspended partner",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partners/{id}/tier": {
+      "put": {
+        "operationId": "PartnersController_assignTier_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Assign partner tier (A/B/C) and ticket/radius limits",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partners/{id}/documents/{docId}/review": {
+      "post": {
+        "operationId": "PartnersController_reviewDoc_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "docId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Approve or reject a partner document (requires scan_status=CLEAN to approve)",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/partners/{id}/documents/{docId}/download": {
+      "get": {
+        "operationId": "PartnersController_downloadDoc_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "docId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get 5-minute presigned S3 download URL for a CLEAN document",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/engineers": {
+      "get": {
+        "operationId": "PartnersController_listEngineers_v1",
+        "parameters": [
+          {
+            "name": "status",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List field engineers across all partners for verification queue",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/admin/engineers/{id}/verify": {
+      "post": {
+        "operationId": "PartnersController_verifyEngineer_v1",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Verify, reject, or suspend a field engineer profile",
+        "tags": [
+          "Admin - Partners"
+        ]
+      }
+    },
+    "/api/v1/partner/me/dossier": {
+      "get": {
+        "operationId": "PartnerSelfController_getMyDossier_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get own partner org profile, docs, coverage, services & engineers",
+        "tags": [
+          "Partner Desk"
+        ]
+      }
+    },
+    "/api/v1/partner/me/documents/presign": {
+      "post": {
+        "operationId": "PartnerSelfController_presignDoc_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Presign S3 POST for partner renewal/compliance document upload",
+        "tags": [
+          "Partner Desk"
+        ]
+      }
+    },
+    "/api/v1/partner/me/documents/confirm": {
+      "post": {
+        "operationId": "PartnerSelfController_confirmDoc_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confirm partner document upload (magic-byte + malware scan)",
+        "tags": [
+          "Partner Desk"
+        ]
+      }
+    },
+    "/api/v1/partner/me/documents/{docId}/download": {
+      "get": {
+        "operationId": "PartnerSelfController_downloadDoc_v1",
+        "parameters": [
+          {
+            "name": "docId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get 5-minute presigned download URL for own CLEAN document",
+        "tags": [
+          "Partner Desk"
+        ]
+      }
+    },
+    "/api/v1/partner/me/services": {
+      "put": {
+        "operationId": "PartnerSelfController_updateServices_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update supported AnexGATE product capabilities",
+        "tags": [
+          "Partner Desk"
+        ]
+      }
+    },
+    "/api/v1/partner/me/coverage": {
+      "post": {
+        "operationId": "PartnerSelfController_addCoverage_v1",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add coverage pincode + radius (precomputes PostGIS polygon)",
+        "tags": [
+          "Partner Desk"
+        ]
+      }
+    },
+    "/api/v1/partner/me/coverage/{covId}": {
+      "delete": {
+        "operationId": "PartnerSelfController_removeCoverage_v1",
+        "parameters": [
+          {
+            "name": "covId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove coverage pincode area",
+        "tags": [
+          "Partner Desk"
+        ]
+      }
+    },
+    "/api/v1/partner/me/engineers": {
+      "get": {
+        "operationId": "PartnerSelfController_listEngineers_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List own organization field engineers",
+        "tags": [
+          "Partner Desk"
+        ]
+      },
+      "post": {
+        "operationId": "PartnerSelfController_createEngineer_v1",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a field engineer (masked Aadhaar last 4, generates AXE ID & login user)",
+        "tags": [
+          "Partner Desk"
+        ]
+      }
+    },
+    "/api/v1/partner/me/engineers/{engId}/documents/presign": {
+      "post": {
+        "operationId": "PartnerSelfController_presignEngineerDoc_v1",
+        "parameters": [
+          {
+            "name": "engId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Presign S3 POST for engineer photo/ID/police verification upload",
+        "tags": [
+          "Partner Desk"
+        ]
+      }
+    },
+    "/api/v1/partner/me/engineers/{engId}/documents/confirm": {
+      "post": {
+        "operationId": "PartnerSelfController_confirmEngineerDoc_v1",
+        "parameters": [
+          {
+            "name": "engId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confirm engineer document upload (magic-byte + malware scan)",
+        "tags": [
+          "Partner Desk"
         ]
       }
     },
@@ -692,62 +1588,6 @@
           "App & Settings"
         ]
       }
-    },
-    "/api/v1/geo/pincodes": {
-      "get": {
-        "operationId": "GeoController_search_v1",
-        "parameters": [
-          {
-            "name": "q",
-            "required": false,
-            "in": "query",
-            "schema": {}
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Search Indian pincodes from PostGIS reference table",
-        "tags": [
-          "Geo"
-        ]
-      }
-    },
-    "/api/v1/geo/pincodes/{pincode}": {
-      "get": {
-        "operationId": "GeoController_find_v1",
-        "parameters": [
-          {
-            "name": "pincode",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": ""
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "Lookup exact 6-digit Indian pincode with coordinates",
-        "tags": [
-          "Geo"
-        ]
-      }
     }
   },
   "info": {
@@ -816,12 +1656,8 @@
           },
           "preferredLanguage": {
             "type": "string",
-            "enum": [
-              "en",
-              "ta",
-              "hi"
-            ],
-            "default": "en"
+            "example": "en",
+            "description": "Preferred language code (English + 22 scheduled Indian languages)"
           }
         },
         "required": [
@@ -919,12 +1755,8 @@
           },
           "preferredLanguage": {
             "type": "string",
-            "enum": [
-              "en",
-              "ta",
-              "hi"
-            ],
-            "default": "en"
+            "example": "en",
+            "description": "Preferred language code (English + 22 scheduled Indian languages)"
           },
           "acceptTerms": {
             "type": "boolean",
