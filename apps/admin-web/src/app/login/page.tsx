@@ -211,7 +211,7 @@ function OpsLoginContent() {
         setMode('MFA');
       } else if (res.data.accessToken && res.data.user) {
         setSession(res.data.accessToken, res.data.user);
-        router.replace(res.data.user.userType === 'PARTNER_USER' ? '/partner' : '/');
+        router.replace('/dashboard');
       }
     } catch (err) {
       setServerError(
@@ -234,7 +234,7 @@ function OpsLoginContent() {
       );
       if (res.data.accessToken && res.data.user) {
         setSession(res.data.accessToken, res.data.user);
-        router.replace(res.data.user.userType === 'PARTNER_USER' ? '/partner' : '/');
+        router.replace('/dashboard');
       }
     } catch (err) {
       setServerError(err instanceof ApiClientError ? err.message : 'Invalid verification code');
@@ -317,7 +317,7 @@ function OpsLoginContent() {
 
   useEffect(() => {
     if (!loading && user) {
-      router.replace(user.userType === 'PARTNER_USER' ? '/partner' : '/');
+      router.replace('/dashboard');
     }
   }, [loading, user, router]);
 

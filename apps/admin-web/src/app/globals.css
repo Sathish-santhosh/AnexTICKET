@@ -143,9 +143,12 @@
     color: var(--mute);
     transition: background-color 0.15s ease, color 0.15s ease;
   }
-  .chrome-nav-item:hover {
+  .chrome-nav-item:not(:disabled):hover {
     background: var(--soft);
     color: var(--ink);
+  }
+  .chrome-nav-item:disabled {
+    cursor: not-allowed;
   }
   .chrome-nav-item[aria-current='page'] {
     background: var(--navy-50);
