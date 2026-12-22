@@ -1,0 +1,227 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import {
+  CoverageGapDto,
+  OPEN_TICKET_STATUSES,
+  OpsDashboardDto,
+  OpsMapDto,
+  OpsMapPoint,
+  PRIORITIES,
+  PartnerTier,
+  Priority,
+} from '@anexticket/shared';
+import { PrismaService } from '../../prisma/prisma.service';
+import { toSlaDto } from '../tickets/sla.service';
+import { opsTicketSelect, startOfIndiaDay } from './control-centre.service';
+
+const OPEN = [...OPEN_TICKET_STATUSES] as string[];
+/** A stage clock was missed (stamped by the sweeper) or is running past due at `now` (same rule as the queue filter). */
+function breachedSql(now: Date): Prisma.Sql {
+  const assign = ['CREATED', 'ADMIN_TRIAGE', 'ALLOCATED', 'REOPENED'];
+  const travel = ['ENGINEER_ASSIGNED', 'ON_THE_WAY'];
+  const onSite = ['REACHED', 'IN_PROGRESS'];
+  return Prisma.sql`(t.sla_assign_breached_at IS NOT NULL OR t.sla_reach_breached_at IS NOT NULL OR t.sla_complete_breached_at IS NOT NULL
+    OR (t.status::text = ANY(${assign}) AND t.sla_assign_due_at < ${now})
+    OR (t.status::text = ANY(${travel}) AND t.reached_at IS NULL AND t.sla_reach_due_at < ${now})
+    OR (t.status::text = ANY(${travel}) AND t.reached_at IS NOT NULL AND t.sla_complete_due_at < ${now})
+    OR (t.status::text = ANY(${onSite}) AND t.sla_complete_due_at < ${now}))`;
+}
+const GAP_NEAREST_KM = 100;
+const GAP_LIMIT = 200;
+
+const num = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
+const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+const round1 = (v: number | null): number | null => (v === null ? null : Math.round(v * 10) / 10);
+
+/** Phase 5 overview dashboard: period totals, trends, India map and coverage gaps. */
+@Injectable()
+export class OpsDashboardService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private range(days: number, now: Date) {
+    return { from: startOfIndiaDay(now, -(days - 1)), to: now };
+  }
+
+  async summary(days: number, now = new Date()): Promise<OpsDashboardDto> {
+    const { from, to } = this.range(days, now);
+    const breached = breachedSql(now);
+    // The four aggregates are independent: run them concurrently.
+    const [[totalsRow], daily, prio, states] = await Promise.all([
+      this.prisma.$queryRaw<Array<Record<string, unknown>>>`
+      SELECT
+        (SELECT COUNT(*) FROM tickets t WHERE t.created_at >= ${from})::int AS created,
+        (SELECT COUNT(*) FROM tickets t WHERE t.completed_at >= ${from})::int AS completed,
+        (SELECT COUNT(*) FROM tickets t WHERE t.cancelled_at >= ${from})::int AS cancelled,
+        (SELECT COUNT(*) FROM tickets t WHERE t.completed_at >= ${from} AND t.sla_complete_due_at IS NOT NULL)::int AS sla_tracked,
+        (SELECT COUNT(*) FROM tickets t WHERE t.completed_at >= ${from} AND t.sla_complete_due_at IS NOT NULL
+            AND t.sla_complete_breached_at IS NULL AND t.completed_at <= t.sla_complete_due_at)::int AS sla_met,
+        (SELECT AVG(EXTRACT(EPOCH FROM (t.completed_at - t.created_at)) / 60) FROM tickets t WHERE t.completed_at >= ${from})::float8 AS avg_complete_minutes,
+        (SELECT AVG(t.rating_stars) FROM tickets t WHERE t.rated_at >= ${from})::float8 AS avg_rating,
+        (SELECT COUNT(*) FROM tickets t WHERE t.rated_at >= ${from})::int AS rated,
+        (SELECT COUNT(*) FROM complaints c WHERE c.created_at >= ${from})::int AS complaints`,
+
+      // One indexed range scan per series grouped by IST day (the old per-day correlated
+      // subqueries could not use an index and scanned tickets twice per day of the window).
+      this.prisma.$queryRaw<Array<{ date: string; created: number; completed: number }>>`
+      WITH d AS (
+        SELECT generate_series((${from}::timestamptz AT TIME ZONE 'Asia/Kolkata')::date,
+                               (${to}::timestamptz AT TIME ZONE 'Asia/Kolkata')::date, interval '1 day')::date AS day
+      ),
+      c AS (
+        SELECT (t.created_at AT TIME ZONE 'Asia/Kolkata')::date AS day, COUNT(*)::int AS n
+          FROM tickets t WHERE t.created_at >= ${from} GROUP BY 1
+      ),
+      k AS (
+        SELECT (t.completed_at AT TIME ZONE 'Asia/Kolkata')::date AS day, COUNT(*)::int AS n
+          FROM tickets t WHERE t.completed_at >= ${from} GROUP BY 1
+      )
+      SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
+             COALESCE(c.n, 0)::int AS created,
+             COALESCE(k.n, 0)::int AS completed
+        FROM d LEFT JOIN c ON c.day = d.day LEFT JOIN k ON k.day = d.day
+       ORDER BY d.day`,
+
+      this.prisma.$queryRaw<Array<{ priority: string; created: number; breached: number }>>`
+      SELECT t.priority::text AS priority, COUNT(*)::int AS created,
+             COUNT(*) FILTER (WHERE ${breached})::int AS breached
+        FROM tickets t WHERE t.created_at >= ${from}
+       GROUP BY t.priority`,
+
+      this.prisma.$queryRaw<Array<{ state: string; open: number; created: number; breached: number }>>`
+      SELECT s.state,
+             COUNT(*) FILTER (WHERE t.status::text = ANY(${OPEN}))::int AS open,
+             COUNT(*) FILTER (WHERE t.created_at >= ${from})::int AS created,
+             COUNT(*) FILTER (WHERE t.created_at >= ${from} AND ${breached})::int AS breached
+        FROM tickets t JOIN customer_sites s ON s.id = t.site_id
+       WHERE t.created_at >= ${from} OR t.status::text = ANY(${OPEN})
+       GROUP BY s.state
+       ORDER BY open DESC, created DESC, s.state`,
+    ]);
+
+    const slaTracked = num(totalsRow.sla_tracked);
+    const byPrio = new Map(prio.map((p) => [p.priority, p]));
+    return {
+      days,
+      from: from.toISOString(),
+      to: to.toISOString(),
+      totals: {
+        created: num(totalsRow.created),
+        completed: num(totalsRow.completed),
+        cancelled: num(totalsRow.cancelled),
+        slaMetPct: slaTracked ? round1((num(totalsRow.sla_met) / slaTracked) * 100) : null,
+        avgCompleteMinutes: numOrNull(totalsRow.avg_complete_minutes) === null ? null : Math.round(num(totalsRow.avg_complete_minutes)),
+        avgRating: round1(numOrNull(totalsRow.avg_rating)),
+        ratedCount: num(totalsRow.rated),
+        complaints: num(totalsRow.complaints),
+      },
+      daily: daily.map((d) => ({ date: d.date, created: num(d.created), completed: num(d.completed) })),
+      byPriority: PRIORITIES.map((p: Priority) => ({
+        priority: p,
+        created: num(byPrio.get(p)?.created),
+        breached: num(byPrio.get(p)?.breached),
+      })),
+      byState: states.map((s) => ({ state: s.state, open: num(s.open), created: num(s.created), breached: num(s.breached) })),
+    };
+  }
+
+  /** Open requests grouped by pincode, plus active partner coverage centres. */
+  async map(now = new Date()): Promise<OpsMapDto> {
+    const [open, coverage] = await Promise.all([
+      this.prisma.ticket.findMany({
+        where: { status: { in: [...OPEN_TICKET_STATUSES] } },
+        select: opsTicketSelect,
+      }),
+      this.prisma.partnerCoverage.findMany({
+        where: { isActive: true, partner: { approvalStatus: 'APPROVED', status: 'ACTIVE' } },
+        select: {
+          id: true,
+          latitude: true,
+          longitude: true,
+          radiusKm: true,
+          partner: { select: { legalName: true, tradeName: true, tier: true } },
+        },
+      }),
+    ]);
+    const byPin = new Map<string, OpsMapPoint & { n: number }>();
+    for (const t of open) {
+      const sla = toSlaDto(t, now);
+      const p = byPin.get(t.pincode) ?? {
+        pincode: t.pincode,
+        city: t.site.city,
+        state: t.site.state,
+        latitude: 0,
+        longitude: 0,
+        open: 0,
+        breached: 0,
+        n: 0,
+      };
+      p.latitude += t.latitude;
+      p.longitude += t.longitude;
+      p.n += 1;
+      p.open += 1;
+      if (sla.breached && !sla.paused) p.breached += 1;
+      byPin.set(t.pincode, p);
+    }
+    return {
+      points: [...byPin.values()]
+        .map(({ n, ...p }) => ({ ...p, latitude: p.latitude / n, longitude: p.longitude / n }))
+        .sort((a, b) => b.open - a.open),
+      partners: coverage.map((c) => ({
+        id: c.id,
+        name: c.partner.tradeName ?? c.partner.legalName,
+        latitude: c.latitude,
+        longitude: c.longitude,
+        radiusKm: c.radiusKm,
+        tier: c.partner.tier as PartnerTier,
+      })),
+    };
+  }
+
+  /**
+   * Pincodes with demand in the period that no approved, active partner covers
+   * (same reach rule as allocation: same pincode or within the coverage radius).
+   */
+  async coverageGaps(days: number, now = new Date()): Promise<CoverageGapDto[]> {
+    const { from } = this.range(days, now);
+    const waiting = ['CREATED', 'ADMIN_TRIAGE', 'REOPENED'];
+    const rows = await this.prisma.$queryRaw<Array<Record<string, unknown>>>`
+      WITH live AS (
+        SELECT c.pincode, c.center, c.radius_km
+          FROM partner_coverage c JOIN partners p ON p.id = c.partner_id
+         WHERE c.is_active AND p.approval_status = 'APPROVED' AND p.status = 'ACTIVE'
+      ),
+      demand AS (
+        SELECT t.id, t.pincode, t.location, t.latitude, t.longitude, t.status::text AS status, s.city, s.state
+          FROM tickets t JOIN customer_sites s ON s.id = t.site_id
+         WHERE t.created_at >= ${from}
+           AND NOT EXISTS (
+             SELECT 1 FROM live l
+              WHERE l.pincode = t.pincode OR ST_DWithin(l.center, t.location, l.radius_km * 1000)
+           )
+      )
+      SELECT g.pincode, g.city, g.state, g.latitude, g.longitude, g.requests, g.waiting,
+             (SELECT MIN(ST_Distance(l.center, g.loc)) / 1000.0 FROM live l
+               WHERE ST_DWithin(l.center, g.loc, ${GAP_NEAREST_KM * 1000}))::float8 AS nearest_km
+        FROM (
+          SELECT d.pincode, MAX(d.city) AS city, MAX(d.state) AS state,
+                 AVG(d.latitude)::float8 AS latitude, AVG(d.longitude)::float8 AS longitude,
+                 ST_Centroid(ST_Collect(d.location::geometry))::geography AS loc,
+                 COUNT(*)::int AS requests,
+                 COUNT(*) FILTER (WHERE d.status = ANY(${waiting}))::int AS waiting
+            FROM demand d
+           GROUP BY d.pincode
+        ) g
+       ORDER BY g.requests DESC, g.waiting DESC, g.pincode
+       LIMIT ${GAP_LIMIT}`;
+    return rows.map((r) => ({
+      pincode: String(r.pincode),
+      city: String(r.city),
+      state: String(r.state),
+      latitude: num(r.latitude),
+      longitude: num(r.longitude),
+      requests: num(r.requests),
+      waiting: num(r.waiting),
+      nearestPartnerKm: round1(numOrNull(r.nearest_km)),
+    }));
+  }
+}

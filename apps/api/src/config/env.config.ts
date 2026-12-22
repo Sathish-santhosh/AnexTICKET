@@ -37,6 +37,9 @@ const envSchema = z.object({
   OUTBOX_POLL_MS: z.coerce.number().int().min(0).max(60000).default(1000),
   /** SLA breach / reminder / escalation and 72 h auto-close sweep interval; 0 turns it off. */
   SLA_SWEEP_MS: z.coerce.number().int().min(0).max(3600000).default(60000),
+  // Phase 5: nightly scorecards are checked hourly; reports are polled every 5 s (0 = off, e2e drives them)
+  SCORECARD_SWEEP_MS: z.coerce.number().int().min(0).max(86400000).default(3600000),
+  REPORT_POLL_MS: z.coerce.number().int().min(0).max(600000).default(5000),
   DEV_EXPOSE_OTP_PREVIEW: z
     .string()
     .optional()

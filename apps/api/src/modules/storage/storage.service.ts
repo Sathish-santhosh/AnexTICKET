@@ -2,6 +2,7 @@ import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
@@ -155,6 +156,19 @@ export class StorageService {
       { expiresIn: PRESIGN_DOWNLOAD_TTL_SECONDS },
     );
     return { url, expiresInSeconds: PRESIGN_DOWNLOAD_TTL_SECONDS };
+  }
+
+  /** Server-side upload (Phase 5 report exports). */
+  async putObject(params: { bucket: string; s3Key: string; body: Buffer; contentType: string }): Promise<void> {
+    await this.getClient().send(
+      new PutObjectCommand({
+        Bucket: params.bucket,
+        Key: params.s3Key,
+        Body: params.body,
+        ContentType: params.contentType,
+        ServerSideEncryption: 'AES256',
+      }),
+    );
   }
 
   async deleteObjectQuietly(bucket: string, s3Key: string): Promise<void> {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ApiClientError } from '@anexticket/api-client';
 import {
@@ -360,13 +360,18 @@ export function useFieldActions(view: JobView | null) {
   const online = useOnline();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Synchronous guard: `busy` state and the IndexedDB-backed `view.pending` update too late to stop
+  // a double tap from queueing the same action twice (the 2nd would then fail as STALE_ACTION).
+  const inFlightRef = useRef(false);
 
   const perform = useCallback(
     async (
       type: Exclude<OfflineActionType, 'ADD_PHOTO'>,
       payload: Record<string, unknown>,
     ): Promise<PerformOutcome | null> => {
-      if (!view || !user) return null;
+      if (!view || !user || inFlightRef.current) return null;
+      inFlightRef.current = true;
+      try {
       setError(null);
       const action: QueuedAction = {
         id: newClientActionId(),
@@ -402,6 +407,9 @@ export function useFieldActions(view: JobView | null) {
         return null;
       } finally {
         setBusy(false);
+      }
+      } finally {
+        inFlightRef.current = false;
       }
     },
     [view, user, online, qc],

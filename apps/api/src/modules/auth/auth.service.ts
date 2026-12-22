@@ -37,9 +37,8 @@ import { AuditService } from '../audit/audit.service';
 import { JwtTokenService } from './jwt-token.service';
 import { OTP_DELIVERY_PROVIDER, OtpDeliveryProvider } from './otp-delivery.provider';
 import { OtpService } from './otp.service';
+import { recordFailedPassword } from './password-lockout';
 
-const MAX_FAILED_LOGINS = 5;
-const LOCKOUT_MINUTES = 15;
 const REFRESH_GRACE_MS = 20_000; // 20s parallel-tab rotation grace window (doc 02 §13.1)
 const RESET_CODE_TTL_SECONDS = 600; // 10 minutes
 const RESET_MAX_ATTEMPTS = 5;
@@ -228,17 +227,8 @@ export class AuthService {
 
     const passwordValid = await verify(user.passwordHash, params.password);
     if (!passwordValid) {
-      const nextCount = user.failedLoginCount + 1;
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: {
-          failedLoginCount: nextCount,
-          lockedUntil:
-            nextCount >= MAX_FAILED_LOGINS
-              ? new Date(Date.now() + LOCKOUT_MINUTES * 60 * 1000)
-              : null,
-        },
-      });
+      // Atomic increment: parallel wrong passwords each count, so the lockout cannot be dodged.
+      await recordFailedPassword(this.prisma, user.id);
       await this.logLoginAttempt(user.id, normalized, 'PASSWORD', false, 'BAD_PASSWORD', meta);
       throw new AppException(
         'INVALID_CREDENTIALS',
@@ -877,15 +867,18 @@ export class AuthService {
     const newExpiresAt = new Date(Date.now() + ttlMs);
     const graceExpiresAt = new Date(Date.now() + REFRESH_GRACE_MS);
 
-    await this.prisma.$transaction(async (tx) => {
-      await tx.session.update({
-        where: { id: session.id },
+    const rotated = await this.prisma.$transaction(async (tx) => {
+      // Compare-and-set on rotatedAt: of two concurrent refreshes with the same token only one
+      // may create a child session, otherwise the token family forks and reuse detection is blind.
+      const claimed = await tx.session.updateMany({
+        where: { id: session.id, rotatedAt: null },
         data: {
           rotatedAt: new Date(),
           graceExpiresAt,
           replacedByTokenEnc: encryptSecret(newRefreshToken, env.DATA_ENCRYPTION_KEY),
         },
       });
+      if (claimed.count !== 1) return false;
       await tx.session.create({
         data: {
           id: newSessionId,
@@ -899,7 +892,13 @@ export class AuthService {
           expiresAt: newExpiresAt,
         },
       });
+      return true;
     });
+    if (!rotated) {
+      // Lost the race: the session is now rotated within its grace window, so re-running
+      // takes the grace path and hands back the winner's replacement token.
+      return this.refreshSession(rawRefreshToken, meta);
+    }
 
     const profile = this.toProfile(user);
     const { token: accessToken, expiresInSeconds } = this.jwtTokens.signAccessToken({

@@ -33,6 +33,7 @@ import { GeoService } from '../geo/geo.service';
 import { KYB_PROVIDER, KybProvider } from '../kyb/kyb-provider.interface';
 import { StorageService } from '../storage/storage.service';
 import { OnboardingTokenService } from './onboarding-token.service';
+import { isLocked, recordFailedPassword } from '../auth/password-lockout';
 
 @Injectable()
 export class PartnerOnboardingService {
@@ -67,8 +68,18 @@ export class PartnerOnboardingService {
       );
     }
 
+    // Same lockout as the desk login: this endpoint must not be a lockout-free password oracle.
+    // A locked account gets the generic error so the response does not reveal the lock.
+    if (isLocked(user)) {
+      throw new AppException(
+        'INVALID_CREDENTIALS',
+        'Invalid partner email or password',
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
     const ok = await verify(user.passwordHash, password);
     if (!ok) {
+      await recordFailedPassword(this.prisma, user.id);
       throw new AppException(
         'INVALID_CREDENTIALS',
         'Invalid partner email or password',

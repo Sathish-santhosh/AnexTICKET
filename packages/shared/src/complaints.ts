@@ -55,12 +55,13 @@ export function canRaiseComplaint(
   closedAt: Date | string | null,
   hasOpenComplaint: boolean,
   now: Date = new Date(),
+  afterCloseDays: number = COMPLAINT_AFTER_CLOSE_DAYS,
 ): boolean {
   if (hasOpenComplaint || !COMPLAINT_TICKET_STATUSES.includes(status)) return false;
   if (status !== 'CLOSED') return true;
   if (!closedAt) return false;
   const closed = typeof closedAt === 'string' ? new Date(closedAt) : closedAt;
-  return now.getTime() - closed.getTime() <= COMPLAINT_AFTER_CLOSE_DAYS * 24 * 3600 * 1000;
+  return now.getTime() - closed.getTime() <= afterCloseDays * 24 * 3600 * 1000;
 }
 
 // -----------------------------------------------------------------------------

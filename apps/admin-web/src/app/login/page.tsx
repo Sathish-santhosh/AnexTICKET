@@ -6,7 +6,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import QRCode from 'qrcode';
 import {
   ArrowLeft,
   ArrowRight,
@@ -201,6 +200,8 @@ function OpsLoginContent() {
             false,
           );
           setSetupSecret(setupRes.data.secret);
+          // qrcode is only needed for first-time MFA setup, so load it on demand
+          const QRCode = (await import('qrcode')).default;
           const qrUrl = await QRCode.toDataURL(setupRes.data.otpauthUri, {
             width: 210,
             margin: 2,

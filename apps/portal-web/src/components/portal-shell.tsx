@@ -11,6 +11,7 @@ import { useOutboxSync } from '@/lib/offline-sync';
 import { useAuth } from '@/lib/auth-context';
 import { useLiveTickets } from '@/lib/use-live-tickets';
 import { statusShortLabel } from '@/components/portal-ui';
+import { Skeleton } from '@/components/skeleton';
 
 const CUSTOMER_NAV = [
   { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
@@ -65,7 +66,11 @@ export function PortalShell({
   const workspaceLabel = isCustomer ? 'AnexSECURE Support Portal' : 'AnexSECURE Field Engineer Hub';
 
   useEffect(() => {
-    if (!loading && !user) router.replace('/');
+    if (!loading && !user) {
+      // keep the deep link (e.g. an SMS link to /jobs/abc) so login can return there
+      const target = `${window.location.pathname}${window.location.search}`;
+      router.replace(target && target !== '/' ? `/?next=${encodeURIComponent(target)}` : '/');
+    }
     else if (!loading && wrongAudience) router.replace('/dashboard');
   }, [loading, user, wrongAudience, router]);
 
@@ -178,7 +183,17 @@ export function PortalShell({
       </header>
 
       <main data-lenis-prevent className="custom-scrollbar flex-1 overflow-y-auto">
-        <div className={`mx-auto max-w-6xl p-4 sm:p-6 lg:py-8 ${isCustomer || user ? 'pb-24 md:pb-8' : ''}`}>{children}</div>
+        <div className={`mx-auto max-w-6xl p-4 sm:p-6 lg:py-8 ${isCustomer || user ? 'pb-24 md:pb-8' : ''}`}>{user ? (
+            children
+          ) : (
+            // Pages fire their queries on mount: wait for the session so they do not all go out
+            // without a token, hit 401 and queue behind the refresh.
+            <div className="space-y-4" aria-busy="true" aria-label="Loading">
+              <Skeleton className="h-8 w-56" />
+              <Skeleton className="h-28 w-full" />
+              <Skeleton className="h-28 w-full" />
+            </div>
+          )}</div>
       </main>
 
       {/* Phone / small tablet: bottom tab bar */}

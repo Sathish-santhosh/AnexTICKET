@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { safeAppPath } from '@/lib/safe-path';
 import {
   ArrowLeft,
   ArrowRight,
@@ -59,6 +60,8 @@ function SupportLoginContent() {
   const router = useRouter();
   const params = useSearchParams();
   const { user, loading, setSession } = useAuth();
+  // Return to the page that sent the visitor here (validated same-origin path), else the dashboard
+  const afterLoginPath = safeAppPath(params.get('next')) ?? '/dashboard';
   useRootBackGuard(!loading && !user);
 
   const initialMode: AuthMode = params.get('mode') === 'register' ? 'REGISTER_CUSTOMER' : 'LOGIN';
@@ -86,7 +89,8 @@ function SupportLoginContent() {
 
   const phoneForm = useForm<z.infer<typeof otpPhoneFormSchema>>({
     resolver: zodResolver(otpPhoneFormSchema),
-    defaultValues: { phone: '+919000000030' },
+    // Demo customer number is prefilled only in local dev, never in a production build.
+    defaultValues: { phone: process.env.NODE_ENV === 'production' ? '' : '+919000000030' },
   });
 
   const codeForm = useForm<z.infer<typeof otpCodeFormSchema>>({
@@ -216,7 +220,7 @@ function SupportLoginContent() {
       if (res.data.accessToken && res.data.user) {
         setOtpToast(null);
         setSession(res.data.accessToken, res.data.user);
-        router.replace('/dashboard');
+        router.replace(afterLoginPath);
       }
     } catch (err) {
       setServerError(err instanceof ApiClientError ? err.message : 'OTP verification failed');
@@ -234,7 +238,7 @@ function SupportLoginContent() {
       );
       if (res.data.accessToken && res.data.user) {
         setSession(res.data.accessToken, res.data.user);
-        router.replace('/dashboard');
+        router.replace(afterLoginPath);
       }
     } catch (err) {
       setServerError(err instanceof ApiClientError ? err.message : 'Sign-in failed');
@@ -288,7 +292,7 @@ function SupportLoginContent() {
       if (res.data.accessToken && res.data.user) {
         setOtpToast(null);
         setSession(res.data.accessToken, res.data.user);
-        router.replace('/dashboard');
+        router.replace(afterLoginPath);
       }
     } catch (err) {
       setServerError(err instanceof ApiClientError ? err.message : 'Registration failed');
@@ -352,7 +356,7 @@ function SupportLoginContent() {
 
   useEffect(() => {
     if (!loading && user) {
-      router.replace('/dashboard');
+      router.replace(afterLoginPath);
     }
   }, [loading, user, router]);
 

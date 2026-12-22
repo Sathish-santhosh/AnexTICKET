@@ -32,7 +32,14 @@ import { loadEnv } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { AuditService } from '../audit/audit.service';
+import { computeDocumentsValid, utcDay } from './document-expiry.job';
 import { StorageService } from '../storage/storage.service';
+
+/** Application states an admin may approve from. */
+const APPROVABLE_STATUSES: readonly PartnerApprovalStatus[] = [
+  PartnerApprovalStatus.PENDING_REVIEW,
+  PartnerApprovalStatus.INFO_REQUESTED,
+];
 
 @Injectable()
 export class PartnersService {
@@ -308,6 +315,15 @@ export class PartnersService {
     const existing = await this.prisma.partner.findUnique({ where: { id: partnerId } });
     if (!existing) {
       throw new AppException('NOT_FOUND', 'Partner not found', HttpStatus.NOT_FOUND);
+    }
+    // Only a submitted application can be approved. A SUSPENDED partner goes through the audited
+    // reactivate flow; DRAFT/REJECTED must be (re)submitted and reviewed first.
+    if (!APPROVABLE_STATUSES.includes(existing.approvalStatus)) {
+      throw new AppException(
+        'INVALID_STATUS',
+        `Partner cannot be approved from ${existing.approvalStatus}`,
+        HttpStatus.CONFLICT,
+      );
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
@@ -622,16 +638,45 @@ export class PartnersService {
       );
     }
 
-    const updated = await this.prisma.partnerDocument.update({
-      where: { id: documentId },
-      data: {
-        reviewStatus: input.decision as DocumentReviewStatus,
-        rejectionReason: input.decision === 'REJECTED' ? (input.rejectionReason ?? 'Rejected during review') : null,
-        reviewedById: actorUserId,
-        reviewedAt: new Date(),
-      },
-      select: { id: true, docType: true, reviewStatus: true, rejectionReason: true, reviewedAt: true },
+    const { updated, documentsValidChanged } = await this.prisma.$transaction(async (tx) => {
+      const doc = await tx.partnerDocument.update({
+        where: { id: documentId },
+        data: {
+          reviewStatus: input.decision as DocumentReviewStatus,
+          rejectionReason: input.decision === 'REJECTED' ? (input.rejectionReason ?? 'Rejected during review') : null,
+          reviewedById: actorUserId,
+          reviewedAt: new Date(),
+        },
+        select: { id: true, docType: true, reviewStatus: true, rejectionReason: true, reviewedAt: true },
+      });
+      // Approving a renewed document must restore allocation eligibility once every
+      // mandatory type is valid again (the expiry sweep only ever clears the flag).
+      const partner = await tx.partner.findUnique({
+        where: { id: partnerId },
+        select: { approvalStatus: true, documentsValid: true },
+      });
+      let changed: boolean | null = null;
+      if (partner?.approvalStatus === PartnerApprovalStatus.APPROVED) {
+        const valid = await computeDocumentsValid(tx, partnerId, utcDay(new Date()));
+        if (valid !== partner.documentsValid) {
+          await tx.partner.update({ where: { id: partnerId }, data: { documentsValid: valid } });
+          changed = valid;
+        }
+      }
+      return { updated: doc, documentsValidChanged: changed };
     });
+    if (documentsValidChanged !== null) {
+      await this.audit.record({
+        actorUserId,
+        action: 'PARTNER_DOCUMENTS_VALIDITY_CHANGED',
+        entity: 'partner',
+        entityId: partnerId,
+        after: { documentsValid: documentsValidChanged, triggeredByDocumentId: documentId },
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        requestId: meta.requestId,
+      });
+    }
 
     await this.audit.record({
       actorUserId,

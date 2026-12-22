@@ -21,9 +21,11 @@ import { StorageModule } from './modules/storage/storage.module';
 import { UsersModule } from './modules/users/users.module';
 import { RateCardModule } from './modules/rate-card/rate-card.module';
 import { TicketsModule } from './modules/tickets/tickets.module';
+import { OpsModule } from './modules/ops/ops.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { RulesModule } from './modules/rules/rules.service';
 import { RedisModule } from './redis/redis.module';
 import { RedisService } from './redis/redis.service';
 
@@ -31,6 +33,7 @@ import { RedisService } from './redis/redis.service';
   imports: [
     ScheduleModule.forRoot(),
     PrismaModule,
+    RulesModule,
     RedisModule,
     StorageModule,
     KybModule,
@@ -53,6 +56,7 @@ import { RedisService } from './redis/redis.service';
     CustomersModule,
     RateCardModule,
     TicketsModule,
+    OpsModule,
     RealtimeModule,
     NotificationsModule,
   ],

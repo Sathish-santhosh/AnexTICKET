@@ -197,7 +197,8 @@ export default function AdminEngineersPage() {
           rows={engineersQuery.data ?? []}
           columns={columns}
           getRowId={(e) => e.id}
-          loading={!user || engineersQuery.isPending}
+          // a disabled query (no engineer:verify) stays "pending" forever, so only show the skeleton while it can load
+          loading={!user || (canVerify && engineersQuery.isPending)}
           skeletonRows={5}
           minWidthClass="min-w-[820px]"
           defaultPageSize={10}
@@ -209,7 +210,7 @@ export default function AdminEngineersPage() {
             e.phone.toLowerCase().includes(q) ||
             (e.partnerName ?? '').toLowerCase().includes(q)
           }
-          emptyTitle="No field engineers in this queue"
+          emptyTitle={!canVerify ? "You do not have permission to verify engineers" : engineersQuery.isError ? "Could not load engineers. Please retry." : "No field engineers in this queue"}
           emptyDescription="Try switching the verification status tab above."
         />
       </div>

@@ -28,19 +28,26 @@ import {
   WifiOff,
   Wrench,
   MessageSquareWarning,
+  Gauge,
+  Trophy,
+  BarChart3,
   X,
 } from 'lucide-react';
 import { useTheme } from '@/components/theme-provider';
 import { useAdminPartnersQuery, useApiHealthQuery } from '@/lib/api-hooks';
 import { useAdminTicketsQuery } from '@/lib/ticket-hooks';
+import { usePartnerTicketsQuery } from '@/lib/partner-ticket-hooks';
 import { useAuth } from '@/lib/auth-context';
 import { useAdminUiStore } from '@/lib/ui-store';
 
 const ADMIN_NAV_ITEMS = [
   { href: '/', label: 'Command Center', shortLabel: 'Home', icon: LayoutDashboard, perm: 'dashboard:admin_read' as const },
+  { href: '/control-centre', label: 'Control Centre', shortLabel: 'Control', icon: Gauge, perm: 'ticket:read_all' as const },
   { href: '/requests', label: 'Service Requests', shortLabel: 'Requests', icon: ClipboardList, perm: 'ticket:read_all' as const },
   { href: '/complaints', label: 'Complaints', shortLabel: 'Complaints', icon: MessageSquareWarning, perm: 'complaint:read_all' as const },
   { href: '/partners', label: 'Partners', shortLabel: 'Partners', icon: Building2, perm: 'partner:read_all' as const },
+  { href: '/scorecards', label: 'Scorecards', shortLabel: 'Scores', icon: Trophy, perm: 'reports:read' as const },
+  { href: '/reports', label: 'Reports', shortLabel: 'Reports', icon: BarChart3, perm: 'dashboard:admin_read' as const },
   { href: '/engineers', label: 'Engineers', shortLabel: 'Engineers', icon: Wrench, perm: 'engineer:verify' as const },
   { href: '/users', label: 'Users & Access', shortLabel: 'Users', icon: Users, perm: 'admin_users:manage' as const },
   { href: '/audit', label: 'Audit Chain', shortLabel: 'Audit', icon: FileSearch, perm: 'audit:read' as const },
@@ -49,6 +56,7 @@ const ADMIN_NAV_ITEMS = [
 
 const PARTNER_NAV_ITEMS = [
   { href: '/partner', label: 'Partner Desk', shortLabel: 'Desk', icon: Building2 },
+  { href: '/partner/requests', label: 'Service Requests', shortLabel: 'Requests', icon: ClipboardList },
   { href: '/partner#coverage', label: 'Coverage Areas', shortLabel: 'Coverage', icon: MapPin },
 ];
 
@@ -82,7 +90,8 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
   const mainRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    // Jump, do not animate: a smooth scroll visibly drags the previous page upward on navigation
+    mainRef.current?.scrollTo({ top: 0, behavior: 'auto' });
     setSidebarOpen(false);
     setNotifOpen(false);
   }, [pathname, setSidebarOpen]);
@@ -128,8 +137,19 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
     canReadTickets,
   );
   const newTicketCount = newTicketsQuery.data?.total ?? 0;
+  // Partner desk: requests allocated to this partner that still need an engineer
+  const partnerAllocatedQuery = usePartnerTicketsQuery(
+    'ALLOCATED',
+    1,
+    Boolean(shouldShowChrome && user && user.userType === 'PARTNER_USER'),
+  );
+  const partnerAllocatedCount = partnerAllocatedQuery.data?.total ?? 0;
   const navBadge = (href: string) =>
-    isPartner ? 0 : href === '/partners' ? pendingCount : href === '/requests' ? newTicketCount : 0;
+    isPartner
+      ? href === '/partner/requests'
+        ? partnerAllocatedCount
+        : 0
+      : href === '/partners' ? pendingCount : href === '/requests' ? newTicketCount : 0;
   const infoReqCount = pendingQuery.data?.infoRequestedCount ?? 0;
   const totalAlerts = pendingCount + infoReqCount + (apiHealthy === false ? 1 : 0);
 

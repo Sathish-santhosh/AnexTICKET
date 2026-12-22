@@ -103,6 +103,7 @@ export default function PartnerApplyPage() {
 
   // Messages
   const [replyText, setReplyText] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
 
   async function refreshAll(activeToken: string) {
     const data = await onboardingRequest<PartnerDossierData>('/status', activeToken);
@@ -342,8 +343,9 @@ export default function PartnerApplyPage() {
   }
 
   async function sendReply() {
-    if (!token || replyText.trim().length < 2) return;
+    if (!token || replyText.trim().length < 2 || replyBusy) return;
     setBanner(null);
+    setReplyBusy(true);
     try {
       await onboardingRequest('/messages', token, {
         method: 'POST',
@@ -354,6 +356,8 @@ export default function PartnerApplyPage() {
       setBanner({ kind: 'ok', text: 'Reply sent to AnexSECURE verification team.' });
     } catch (err) {
       setBanner({ kind: 'err', text: err instanceof Error ? err.message : 'Reply failed' });
+    } finally {
+      setReplyBusy(false);
     }
   }
 
@@ -1007,7 +1011,7 @@ export default function PartnerApplyPage() {
                   />
                   <button
                     type="button"
-                    disabled={replyText.trim().length < 2}
+                    disabled={replyBusy || replyText.trim().length < 2}
                     onClick={() => void sendReply()}
                     className="btn-royal px-3 py-2 text-xs disabled:opacity-50"
                   >

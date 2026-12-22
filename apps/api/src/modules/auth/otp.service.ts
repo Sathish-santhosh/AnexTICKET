@@ -105,6 +105,25 @@ export class OtpService {
       );
     }
 
+    // Claim one attempt atomically before comparing: the row-level WHERE is re-checked under
+    // the row lock, so N parallel guesses can never get more than maxAttempts comparisons.
+    const claimed = await this.prisma.otpRequest.updateMany({
+      where: {
+        id: latest.id,
+        verifiedAt: null,
+        attempts: { lt: latest.maxAttempts },
+        expiresAt: { gt: new Date() },
+      },
+      data: { attempts: { increment: 1 } },
+    });
+    if (claimed.count === 0) {
+      throw new AppException(
+        'OTP_ATTEMPTS_EXCEEDED',
+        'Maximum OTP attempts exceeded; please request a new code',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
     const candidateHash = hmacSha256Hex(
       `${phone}:${OtpPurpose.LOGIN}:${code}`,
       env.OTP_HMAC_PEPPER,
@@ -112,10 +131,6 @@ export class OtpService {
     const valid = timingSafeEqualHex(candidateHash, latest.otpHash);
 
     if (!valid) {
-      await this.prisma.otpRequest.update({
-        where: { id: latest.id },
-        data: { attempts: { increment: 1 } },
-      });
       const remaining = Math.max(0, latest.maxAttempts - (latest.attempts + 1));
       throw new AppException(
         remaining === 0 ? 'OTP_ATTEMPTS_EXCEEDED' : 'OTP_INVALID',
@@ -126,9 +141,13 @@ export class OtpService {
       );
     }
 
-    await this.prisma.otpRequest.update({
-      where: { id: latest.id },
+    // Single use: only one concurrent verify of the same code may win.
+    const used = await this.prisma.otpRequest.updateMany({
+      where: { id: latest.id, verifiedAt: null },
       data: { verifiedAt: new Date() },
     });
+    if (used.count !== 1) {
+      throw new AppException('OTP_NOT_FOUND', 'No active OTP request found', HttpStatus.BAD_REQUEST);
+    }
   }
 }

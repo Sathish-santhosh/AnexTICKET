@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, ChevronRight, MapPin, WifiOff, Wrench } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, MapPin, WifiOff, Wrench } from 'lucide-react';
 import {
   ENGINEER_ACTIVE_STATUSES,
   ENGINEER_DONE_STATUSES,
@@ -48,6 +48,9 @@ const TABS: Array<{ id: JobListFilter; label: string }> = [
   { id: 'ALL', label: 'All' },
 ];
 
+/** Must match the pageSize useMyJobs requests. */
+const JOBS_PAGE_SIZE = 25;
+
 export default function JobsPage() {
   return (
     <PortalShell customerOnly={false} engineerOnly>
@@ -59,7 +62,9 @@ export default function JobsPage() {
 function JobList() {
   const { user } = useAuth();
   const [tab, setTab] = useState<JobListFilter>('ACTIVE');
-  const jobs = useMyJobs(tab, 1, Boolean(user && user.userType === 'ENGINEER'));
+  const [page, setPage] = useState(1);
+  const jobs = useMyJobs(tab, page, Boolean(user && user.userType === 'ENGINEER'));
+  const totalPages = jobs.data ? Math.max(1, Math.ceil(jobs.data.total / JOBS_PAGE_SIZE)) : 1;
   const noSignal = !jobs.data && (jobs.fetchStatus === 'paused' || (jobs.isError && isRetryable(jobs.error)));
   const saved = useSavedJobs(noSignal, tab);
   const items = jobs.data?.items ?? saved;
@@ -78,7 +83,10 @@ function JobList() {
               type="button"
               role="tab"
               aria-selected={tab === t.id}
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                setTab(t.id);
+                setPage(1);
+              }}
               className={`min-h-[40px] rounded-lg px-4 text-sm font-semibold transition ${
                 tab === t.id ? 'bg-canvas-card text-navy-900 shadow-sm' : 'text-ink-500 hover:text-ink-950'
               }`}
@@ -153,6 +161,35 @@ function JobList() {
             </li>
           ))}
         </ul>
+      )}
+
+      {/* Older Done/All jobs beyond the first page were unreachable before */}
+      {jobs.data && jobs.data.total > JOBS_PAGE_SIZE && (
+        <div className="flex items-center justify-between gap-2 text-xs text-ink-500">
+          <span className="tabular-nums">
+            Page <b className="text-ink-950">{page}</b> of {totalPages} · {jobs.data.total} jobs
+          </span>
+          <div className="flex gap-1.5">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => p - 1)}
+              className="chrome-btn h-10 w-10 px-0 disabled:opacity-40"
+              aria-label="Previous page"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => p + 1)}
+              className="chrome-btn h-10 w-10 px-0 disabled:opacity-40"
+              aria-label="Next page"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
       )}
     </div>
   );

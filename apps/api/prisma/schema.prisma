@@ -192,6 +192,7 @@ model User {
   engineerProfile Engineer?
   loginAttempts   LoginAttempt[]
   auditLogs       AuditLog[]       @relation("AuditActor")
+  reportJobs      ReportJob[]      @relation("ReportRequester")
 
   @@index([userType, status])
   @@map("users")
@@ -374,6 +375,7 @@ model Partner {
   engineers      Engineer[]
   infoMessages   PartnerInfoMessage[]
   customerBlocks PartnerCustomerBlock[]
+  scorecards     PartnerScorecard[]
 
   @@index([approvalStatus, status])
   @@index([pincode])
@@ -1082,6 +1084,9 @@ model Ticket {
   @@index([engineerId, status])
   @@index([status, completedAt])
   @@index([pincode])
+  // Phase 5 dashboards; created in 20261227000001 (keeps prisma migrate dev from dropping it).
+  // The partial tickets_completed_at_idx (WHERE completed_at IS NOT NULL) is SQL-only.
+  @@index([createdAt])
   @@map("tickets")
 }
 
@@ -1199,4 +1204,63 @@ model NotificationDelivery {
   @@unique([outboxEventId, userId, channel])
   @@index([userId, createdAt])
   @@map("notification_deliveries")
+}
+
+// =============================================================================
+// Phase 5: Admin operations and reports
+// =============================================================================
+
+/// Nightly partner scorecard snapshot (one row per partner per IST day).
+model PartnerScorecard {
+  id               String   @id @db.Uuid
+  partnerId        String   @map("partner_id") @db.Uuid
+  asOf             DateTime @map("as_of") @db.Date
+  periodDays       Int      @map("period_days")
+  completed        Int      @default(0)
+  onTimePct        Float?   @map("on_time_pct")
+  ratingAvg        Float?   @map("rating_avg")
+  ratedCount       Int      @default(0) @map("rated_count")
+  firstVisitFixPct Float?   @map("first_visit_fix_pct")
+  complaints       Int      @default(0)
+  complaintRatePct Float?   @map("complaint_rate_pct")
+  moves            Int      @default(0)
+  movesRatePct     Float?   @map("moves_rate_pct")
+  /// 0 - 100; null while the partner has fewer completed requests than the minimum
+  score            Int?
+  /// TOP | GOOD | WATCH | ACTION | NEW
+  band             String   @db.VarChar(10)
+  computedAt       DateTime @default(now()) @map("computed_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@unique([partnerId, asOf])
+  @@index([asOf, band])
+  @@map("partner_scorecards")
+}
+
+/// Async report export: QUEUED -> RUNNING -> DONE | FAILED; file in the exports bucket.
+model ReportJob {
+  id                String    @id @db.Uuid
+  /// TICKETS | SLA | COMPLAINTS | PARTNER_SCORECARDS
+  type              String    @db.VarChar(30)
+  /// XLSX | CSV
+  format            String    @db.VarChar(5)
+  status            String    @default("QUEUED") @db.VarChar(10)
+  dateFrom          DateTime  @map("date_from") @db.Date
+  dateTo            DateTime  @map("date_to") @db.Date
+  requestedByUserId String?   @map("requested_by_user_id") @db.Uuid
+  s3Key             String?   @map("s3_key") @db.VarChar(300)
+  fileName          String?   @map("file_name") @db.VarChar(150)
+  rowCount          Int?      @map("row_count")
+  error             String?   @db.VarChar(500)
+  attempts          Int       @default(0)
+  startedAt         DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt        DateTime? @map("finished_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  requestedBy User? @relation("ReportRequester", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([requestedByUserId, createdAt])
+  @@map("report_jobs")
 }

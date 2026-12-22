@@ -4,10 +4,7 @@ import {
   AcknowledgeComplaintInput,
   AdminComplaintDto,
   AdminComplaintListQuery,
-  COMPLAINT_ACK_HOURS,
-  COMPLAINT_AFTER_CLOSE_DAYS,
   COMPLAINT_CATEGORY_LABELS,
-  COMPLAINT_RESOLVE_DAYS,
   COMPLAINT_STATUS_LABELS,
   ComplaintCategory,
   ComplaintStatus,
@@ -22,6 +19,7 @@ import { RequestMeta } from '../../common/types/auth-principal';
 import { newId } from '../../common/utils/uuid';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { RulesService } from '../rules/rules.service';
 import { TICKET_OUTBOX_TYPES, appendTicketEvent, writeTicketOutbox } from './ticket-events';
 
 const HOUR_MS = 3600 * 1000;
@@ -88,6 +86,7 @@ export class ComplaintsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly rules: RulesService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -105,10 +104,11 @@ export class ComplaintsService {
     if (!t) throw new AppException('TICKET_NOT_FOUND', 'Request not found', HttpStatus.NOT_FOUND);
     const open = await this.prisma.complaint.count({ where: { ticketId, status: { in: UNRESOLVED } } });
     if (open > 0) throw this.alreadyOpen();
-    if (!canRaiseComplaint(t.status, t.closedAt, false)) {
+    const rules = await this.rules.complaints();
+    if (!canRaiseComplaint(t.status, t.closedAt, false, new Date(), rules.afterCloseDays)) {
       throw new AppException(
         'COMPLAINT_NOT_ALLOWED',
-        `A complaint can be raised once an engineer is assigned, and up to ${COMPLAINT_AFTER_CLOSE_DAYS} days after the request is closed`,
+        `A complaint can be raised once an engineer is assigned, and up to ${rules.afterCloseDays} days after the request is closed`,
         HttpStatus.CONFLICT,
       );
     }
@@ -124,8 +124,8 @@ export class ComplaintsService {
             raisedByUserId: userId,
             category: input.category,
             description: input.description,
-            ackDueAt: new Date(now.getTime() + COMPLAINT_ACK_HOURS * HOUR_MS),
-            resolveDueAt: new Date(now.getTime() + COMPLAINT_RESOLVE_DAYS * 24 * HOUR_MS),
+            ackDueAt: new Date(now.getTime() + rules.ackHours * HOUR_MS),
+            resolveDueAt: new Date(now.getTime() + rules.resolveDays * 24 * HOUR_MS),
           },
         });
         // A flag, not a status: the version is not bumped (the engineer's flow is not disturbed)

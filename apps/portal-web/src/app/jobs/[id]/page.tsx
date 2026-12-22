@@ -986,9 +986,11 @@ function WorkPhotos({ job, view }: { job: EngineerJobDetail; view: JobView }) {
 
 function Thumb({ jobId, photoId, name }: { jobId: string; photoId: string; name: string }) {
   const url = useQuery({
-    queryKey: ['engineer', 'jobs', 'photo', jobId, photoId],
+    // Outside the ['…','tickets'] prefix: ticket invalidations must not refetch every signed URL.
+    queryKey: ['photo-url', 'engineer', jobId, photoId],
     queryFn: () => fetchJobPhotoUrl(jobId, photoId),
     staleTime: 4 * 60_000, // signed URLs are short-lived
+    refetchOnWindowFocus: true, // renew an expired URL when the user comes back to the tab
   });
   if (!url.data) {
     return (

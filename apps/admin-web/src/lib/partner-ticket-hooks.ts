@@ -23,7 +23,8 @@ export const partnerTicketKeys = {
     ['partner', 'tickets', 'list', status, page] as const,
   detail: (id: string) => ['partner', 'tickets', 'detail', id] as const,
   photo: (ticketId: string, photoId: string) =>
-    ['partner', 'tickets', 'photo', ticketId, photoId] as const,
+    // Outside the ['…','tickets'] prefix: ticket invalidations must not refetch every signed URL.
+    ['photo-url', 'partner', ticketId, photoId] as const,
 };
 
 export function usePartnerTicketsQuery(status: PartnerTicketFilter, page: number, enabled = true) {

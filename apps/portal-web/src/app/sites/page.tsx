@@ -27,6 +27,7 @@ import { PincodeLookupFeedback } from '@/components/pincode-lookup';
 import { PhoneInput } from '@/components/phone-input';
 import { EmptyState, ErrorNote, Field, Modal, Spinner } from '@/components/portal-ui';
 import { Skeleton } from '@/components/skeleton';
+import { safeAppPath } from '@/lib/safe-path';
 import type { PincodeRow } from '@/lib/api-hooks';
 import {
   useAddSiteContact,
@@ -73,7 +74,7 @@ export default function SitesPage() {
 function SitesContent() {
   const router = useRouter();
   const params = useSearchParams();
-  const next = params.get('next');
+  const next = safeAppPath(params.get('next'));
   const sites = useCustomerSites();
   const devices = useCustomerDevices();
   const catalog = useCustomerCatalog();
@@ -158,7 +159,7 @@ function SitesContent() {
           onClose={closeSiteModal}
           onSaved={(saved, created) => {
             setSiteModal(null);
-            if (created && next && next.startsWith('/')) router.push(`${next}?siteId=${saved.id}`);
+            if (created && next) router.push(`${next}?siteId=${saved.id}`);
             else if (params.get('new')) router.replace('/sites');
           }}
         />
@@ -276,14 +277,21 @@ function SiteCard({
                 <button
                   type="button"
                   disabled={removeContact.isPending}
-                  onClick={() => removeContact.mutate({ siteId: site.id, contactId: c.id })}
-                  className="rounded-md p-1 text-ink-400 hover:bg-signalRed-50 hover:text-signalRed-700"
+                  onClick={() => {
+                    if (window.confirm(`Remove contact ${c.name}?`)) removeContact.mutate({ siteId: site.id, contactId: c.id });
+                  }}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink-400 hover:bg-signalRed-50 hover:text-signalRed-700"
                   aria-label={`Remove contact ${c.name}`}
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </li>
             ))}
+            {removeContact.isError && (
+              <li>
+                <ErrorNote message={removeContact.error.message} />
+              </li>
+            )}
           </ul>
         )}
       </div>
@@ -318,7 +326,7 @@ function SiteCard({
                 <button
                   type="button"
                   onClick={() => onEditDevice(d)}
-                  className="rounded-md p-1 text-ink-400 hover:bg-canvas-muted hover:text-ink-950"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink-400 hover:bg-canvas-muted hover:text-ink-950"
                   aria-label={`Edit ${d.deviceType.name}`}
                 >
                   <Pencil className="h-3.5 w-3.5" />
@@ -326,14 +334,21 @@ function SiteCard({
                 <button
                   type="button"
                   disabled={removeDevice.isPending}
-                  onClick={() => removeDevice.mutate(d.id)}
-                  className="rounded-md p-1 text-ink-400 hover:bg-signalRed-50 hover:text-signalRed-700"
+                  onClick={() => {
+                    if (window.confirm(`Remove ${d.deviceType.name} from this site?`)) removeDevice.mutate(d.id);
+                  }}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-ink-400 hover:bg-signalRed-50 hover:text-signalRed-700"
                   aria-label={`Remove ${d.deviceType.name}`}
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </li>
             ))}
+            {removeDevice.isError && (
+              <li>
+                <ErrorNote message={removeDevice.error.message} />
+              </li>
+            )}
           </ul>
         )}
       </div>

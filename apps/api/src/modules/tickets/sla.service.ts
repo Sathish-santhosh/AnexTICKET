@@ -1,7 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { PriorityLevel, Prisma, TicketStatus } from '@prisma/client';
 import {
-  AUTO_CLOSE_HOURS,
   SLA_STAGE_LABELS,
   SlaStage,
   TicketSlaDto,
@@ -9,6 +8,7 @@ import {
 } from '@anexticket/shared';
 import { loadEnv } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
+import { RulesService } from '../rules/rules.service';
 import {
   BusinessHours,
   DEFAULT_BUSINESS_HOURS,
@@ -201,7 +201,10 @@ export class SlaSweeper implements OnApplicationBootstrap, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly rules: RulesService,
+  ) {}
 
   onApplicationBootstrap(): void {
     const ms = loadEnv().SLA_SWEEP_MS;
@@ -227,8 +230,8 @@ export class SlaSweeper implements OnApplicationBootstrap, OnModuleDestroy {
       result.reminded = await this.claim(now, 'sla_reminded_at', Prisma.sql`t.status::text = ANY(${SLA_OPEN_STATUSES}) AND t.sla_remind_at <= ${now}`, 'SLA_REMINDER', 'SLA reminder: still open');
       result.escalated = await this.claim(now, 'sla_escalated_at', Prisma.sql`t.status::text = ANY(${SLA_OPEN_STATUSES}) AND t.sla_escalate_at <= ${now}`, 'SLA_ESCALATED', 'Escalated to AnexSECURE operations');
       result.autoClosed = await this.autoClose(now);
-      result.complaintsOverdue += await this.complaintOverdue(now, 'ack_breached_at', Prisma.sql`c.status = 'OPEN' AND c.ack_due_at <= ${now}`, 'COMPLAINT_ACK_OVERDUE', 'Complaint not acknowledged within 48 hours');
-      result.complaintsOverdue += await this.complaintOverdue(now, 'resolve_breached_at', Prisma.sql`c.status <> 'RESOLVED' AND c.resolve_due_at <= ${now}`, 'COMPLAINT_RESOLVE_OVERDUE', 'Complaint not resolved within 7 days');
+      result.complaintsOverdue += await this.complaintOverdue(now, 'ack_breached_at', Prisma.sql`c.status = 'OPEN' AND c.ack_due_at <= ${now}`, 'COMPLAINT_ACK_OVERDUE', 'Complaint not acknowledged in time');
+      result.complaintsOverdue += await this.complaintOverdue(now, 'resolve_breached_at', Prisma.sql`c.status <> 'RESOLVED' AND c.resolve_due_at <= ${now}`, 'COMPLAINT_RESOLVE_OVERDUE', 'Complaint not resolved in time');
     } catch (err) {
       this.logger.error(`SLA sweep failed: ${(err as Error).message}`);
     } finally {
@@ -324,9 +327,10 @@ export class SlaSweeper implements OnApplicationBootstrap, OnModuleDestroy {
     });
   }
 
-  /** COMPLETED requests nobody rated close themselves AUTO_CLOSE_HOURS after completion (never while disputed). */
+  /** COMPLETED requests nobody rated close themselves after the closure window (never while disputed). */
   private async autoClose(now: Date): Promise<number> {
-    const cutoff = new Date(now.getTime() - AUTO_CLOSE_HOURS * 3600 * 1000);
+    const hours = await this.rules.closureWindowHours();
+    const cutoff = new Date(now.getTime() - hours * 3600 * 1000);
     return this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<ClaimedTicket[]>`
         WITH c AS (
@@ -344,7 +348,7 @@ export class SlaSweeper implements OnApplicationBootstrap, OnModuleDestroy {
                   cu.user_id AS customer_user_id,
                   (SELECT e.user_id FROM engineers e WHERE e.id = t.engineer_id) AS engineer_user_id,
                   sc.code AS product_line`;
-      const note = `Closed automatically ${AUTO_CLOSE_HOURS} hours after completion`;
+      const note = `Closed automatically ${hours} hours after completion`;
       for (const r of rows) {
         await appendTicketEvent(tx, {
           ticketId: r.id,

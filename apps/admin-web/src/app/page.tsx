@@ -20,7 +20,8 @@ import {
   Users,
   Wrench,
 } from 'lucide-react';
-import OpsLoginPage from '@/app/login/page';
+// Signed-out visitors only: keep the login form (react-hook-form, zod, qrcode, flags) out of the dashboard bundle.
+const OpsLoginPage = dynamic(() => import('@/app/login/page'), { ssr: false });
 import { AdminShell } from '@/components/admin-shell';
 import { useChartTooltip } from '@/components/chart-tooltip';
 import {
@@ -983,7 +984,7 @@ export default function AdminIndexOrDashboardPage() {
               ) : (
                 <IndiaGeoMap
                   variant="customer"
-                  customerClusters={geo?.customers ?? []}
+                  customerClusters={geo?.customers}
                   resetSignal={customerMapReset}
                 />
               )}
@@ -1408,7 +1409,7 @@ export default function AdminIndexOrDashboardPage() {
               <IndiaGeoMap
                 variant={fullscreenMap}
                 partnerPins={filteredPartnerPins}
-                customerClusters={geo?.customers ?? []}
+                customerClusters={geo?.customers}
                 heightClass="h-[calc(100vh-11rem)]"
                 resetSignal={fullscreenMap === 'partner' ? partnerMapReset : customerMapReset}
               />

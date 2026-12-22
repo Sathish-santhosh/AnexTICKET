@@ -14,6 +14,8 @@ import { loadEnv } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { GeoService } from '../geo/geo.service';
+import { RulesService } from '../rules/rules.service';
+import { SETTING_VALUE_SCHEMAS } from '@anexticket/shared';
 
 @Injectable()
 export class SettingsService {
@@ -21,6 +23,7 @@ export class SettingsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly geo: GeoService,
+    private readonly rules: RulesService,
   ) {}
 
   getAppConfig(): AppConfigData {
@@ -356,6 +359,17 @@ export class SettingsService {
     if (!existing) {
       throw new AppException('SETTING_NOT_FOUND', `Setting '${key}' does not exist`, HttpStatus.NOT_FOUND);
     }
+    // Phase 5: rule objects the platform reads are validated before they are saved
+    const schema = SETTING_VALUE_SCHEMAS[key];
+    const check = schema?.safeParse(payload.value);
+    if (check && !check.success) {
+      throw new AppException(
+        'VALIDATION_ERROR',
+        check.error.issues[0]?.message ?? 'Invalid values',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        check.error.issues.map((i) => ({ field: i.path.join('.'), message: i.message })),
+      );
+    }
 
     const updated = await this.prisma.appSetting.update({
       where: { key },
@@ -366,6 +380,7 @@ export class SettingsService {
         updatedBy: actorUserId,
       },
     });
+    this.rules.invalidate(key);
 
     await this.audit.record({
       actorUserId,

@@ -46,3 +46,5 @@ if (!process.env.CI && !dbName.endsWith('_test')) {
 
 // The SLA / auto-close sweep runs only when a spec calls SlaSweeper.sweepOnce() itself
 process.env.SLA_SWEEP_MS = '0';
+process.env.SCORECARD_SWEEP_MS = '0';
+process.env.REPORT_POLL_MS = '0';

@@ -35,7 +35,8 @@ export const adminTicketKeys = {
   all: ['admin', 'tickets'] as const,
   list: (f: AdminTicketFilters) => ['admin', 'tickets', 'list', f] as const,
   detail: (id: string) => ['admin', 'tickets', 'detail', id] as const,
-  photo: (ticketId: string, photoId: string) => ['admin', 'tickets', 'photo', ticketId, photoId] as const,
+  // Outside the ['…','tickets'] prefix: ticket invalidations must not refetch every signed URL.
+  photo: (ticketId: string, photoId: string) => ['photo-url', 'admin', ticketId, photoId] as const,
   candidates: (id: string, includeIneligible: boolean) =>
     ['admin', 'tickets', 'candidates', id, includeIneligible] as const,
 };
@@ -77,6 +78,16 @@ export function useAdminTicketPhotoUrl(ticketId: string, photoId: string) {
   });
 }
 
+/**
+ * After a ticket mutation: refresh queue lists plus the views that aggregate tickets
+ * (Control Centre, ops dashboard/map, home overview), otherwise they show stale counts.
+ */
+function invalidateTicketViews(qc: ReturnType<typeof useQueryClient>): void {
+  void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'list'] });
+  void qc.invalidateQueries({ queryKey: ['admin', 'ops'] });
+  void qc.invalidateQueries({ queryKey: ['admin', 'overview'] });
+}
+
 export function useAdminCancelTicket(ticketId: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -85,7 +96,7 @@ export function useAdminCancelTicket(ticketId: string) {
         .data,
     onSuccess: (ticket) => {
       qc.setQueryData(adminTicketKeys.detail(ticketId), ticket);
-      void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'list'] });
+      invalidateTicketViews(qc);
     },
   });
 }
@@ -103,7 +114,7 @@ export function useCompleteOverride(ticketId: string) {
       ).data,
     onSuccess: (ticket) => {
       qc.setQueryData(adminTicketKeys.detail(ticketId), ticket);
-      void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'list'] });
+      invalidateTicketViews(qc);
     },
   });
 }
@@ -137,7 +148,7 @@ export function useReallocateTicket(ticketId: string) {
       ).data,
     onSuccess: (ticket) => {
       qc.setQueryData(adminTicketKeys.detail(ticketId), ticket);
-      void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'list'] });
+      invalidateTicketViews(qc);
       void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'candidates'] });
     },
     onError: () => {
@@ -159,7 +170,7 @@ export function useAllocateTicket(ticketId: string) {
       ).data,
     onSuccess: (ticket) => {
       qc.setQueryData(adminTicketKeys.detail(ticketId), ticket);
-      void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'list'] });
+      invalidateTicketViews(qc);
       void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'candidates'] });
     },
     onError: () => {

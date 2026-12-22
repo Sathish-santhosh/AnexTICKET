@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import * as FlagIcons from 'country-flag-icons/react/3x2';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import {
   COUNTRIES,
@@ -11,10 +10,38 @@ import {
 } from '@anexticket/shared';
 
 type FlagComponent = React.ComponentType<{ className?: string; title?: string }>;
-const FLAG_MAP = FlagIcons as unknown as Record<string, FlagComponent | undefined>;
+type FlagMap = Record<string, FlagComponent | undefined>;
+
+// ~250 SVG flag components: load them as a separate async chunk (once, shared by every
+// phone input) so they do not block first paint of login / sites. The ISO box shows meanwhile.
+let flagMapCache: FlagMap | null = null;
+let flagMapPromise: Promise<FlagMap> | null = null;
+function loadFlagMap(): Promise<FlagMap> {
+  flagMapPromise ??= import('country-flag-icons/react/3x2').then((m) => {
+    flagMapCache = m as unknown as FlagMap;
+    return flagMapCache;
+  });
+  return flagMapPromise;
+}
+
+function useFlagMap(): FlagMap | null {
+  const [map, setMap] = useState<FlagMap | null>(flagMapCache);
+  useEffect(() => {
+    if (map) return;
+    let alive = true;
+    void loadFlagMap().then((m) => {
+      if (alive) setMap(m);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [map]);
+  return map;
+}
 
 function CountryFlag({ iso2, name }: { iso2: string; name: string }) {
-  const Flag = FLAG_MAP[iso2];
+  const flags = useFlagMap();
+  const Flag = flags?.[iso2];
   if (!Flag) {
     return (
       <span className="inline-flex h-[14px] w-5 shrink-0 items-center justify-center rounded-[2px] border border-line bg-canvas-well text-[8px] font-bold text-ink-700">

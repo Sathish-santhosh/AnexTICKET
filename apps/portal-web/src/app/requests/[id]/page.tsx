@@ -348,9 +348,11 @@ function DetailRow({
 
 function PhotoThumb({ ticketId, photoId, name }: { ticketId: string; photoId: string; name: string }) {
   const url = useQuery({
-    queryKey: ['customer', 'tickets', 'photo', ticketId, photoId],
+    // Outside the ['…','tickets'] prefix: ticket invalidations must not refetch every signed URL.
+    queryKey: ['photo-url', 'customer', ticketId, photoId],
     queryFn: () => fetchTicketPhotoUrl(ticketId, photoId),
     staleTime: 4 * 60_000, // signed URLs are short-lived
+    refetchOnWindowFocus: true, // renew an expired URL when the user comes back to the tab
   });
   if (!url.data) {
     return (
@@ -375,7 +377,7 @@ function PhotoThumb({ ticketId, photoId, name }: { ticketId: string; photoId: st
 
 function PhotosSection({ ticket }: { ticket: CustomerTicketDetail }) {
   const [files, setFiles] = useState<File[]>([]);
-  const upload = useUploadTicketPhotos(ticket.id);
+  const upload = useUploadTicketPhotos(ticket.id, (done) => setFiles((prev) => prev.filter((f) => f !== done)));
 
   if (ticket.photos.length === 0 && !ticket.canAddPhotos) return null;
   return (

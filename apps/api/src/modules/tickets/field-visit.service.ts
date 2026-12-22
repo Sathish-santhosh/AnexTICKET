@@ -166,12 +166,19 @@ export class FieldVisitService {
   async requireEngineer(userId: string): Promise<{ id: string; fullName: string }> {
     const engineer = await this.prisma.engineer.findUnique({
       where: { userId },
-      select: { id: true, fullName: true, isActive: true, verificationStatus: true },
+      select: {
+        id: true,
+        fullName: true,
+        isActive: true,
+        verificationStatus: true,
+        partner: { select: { status: true } },
+      },
     });
     if (!engineer) {
       throw new AppException('FORBIDDEN', 'Engineer account context required', HttpStatus.FORBIDDEN);
     }
-    if (!engineer.isActive || engineer.verificationStatus !== 'VERIFIED') {
+    // An engineer of a suspended partner must not keep progressing jobs (the desk is locked out too)
+    if (!engineer.isActive || engineer.verificationStatus !== 'VERIFIED' || engineer.partner.status !== 'ACTIVE') {
       throw new AppException(
         'ENGINEER_INACTIVE',
         'Your engineer ID is not active. Contact your service desk.',
@@ -1064,17 +1071,24 @@ export class FieldVisitService {
         HttpStatus.UNPROCESSABLE_ENTITY,
       );
     }
+    // Claim the attempt atomically BEFORE comparing, so parallel guesses cannot exceed the limit.
+    const claimed = await this.prisma.ticket.updateMany({
+      where: {
+        id: t.id,
+        status: 'PENDING_CONFIRMATION',
+        completionOtpAttempts: { lt: COMPLETION_OTP_MAX_ATTEMPTS },
+      },
+      data: { completionOtpAttempts: { increment: 1 } },
+    });
+    if (claimed.count === 0) {
+      throw new AppException(
+        'OTP_LOCKED',
+        'Too many wrong codes. AnexSECURE support will confirm this request.',
+        HttpStatus.LOCKED,
+      );
+    }
     if (!timingSafeEqualHex(completionOtpHash(t.id, otp), t.completionOtpHash)) {
-      // Count the attempt atomically; never above the limit
       await this.prisma.$transaction(async (tx) => {
-        await tx.ticket.updateMany({
-          where: {
-            id: t.id,
-            status: 'PENDING_CONFIRMATION',
-            completionOtpAttempts: { lt: COMPLETION_OTP_MAX_ATTEMPTS },
-          },
-          data: { completionOtpAttempts: { increment: 1 } },
-        });
         await appendTicketEvent(tx, {
           ticketId: t.id,
           fromStatus: null,

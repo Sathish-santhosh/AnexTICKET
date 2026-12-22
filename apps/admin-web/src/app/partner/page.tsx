@@ -40,6 +40,8 @@ import {
   usePincodeSearchQuery,
 } from '@/lib/api-hooks';
 import { useAuth } from '@/lib/auth-context';
+import { PartnerScorecardCard } from '@/components/scorecard-ui';
+import { useMyScorecardQuery } from '@/lib/ops-hooks';
 import { useAdminUiStore } from '@/lib/ui-store';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useRootBackGuard } from '@/lib/use-root-back-guard';
@@ -47,7 +49,7 @@ import { useRootBackGuard } from '@/lib/use-root-back-guard';
 type DeskTab = 'OVERVIEW' | 'COVERAGE' | 'ENGINEERS' | 'DOCUMENTS';
 
 export default function PartnerDeskPage() {
-  const { user, loading, roleHint } = useAuth();
+  const { user, loading, roleHint, hasPermission } = useAuth();
   const { partnerPincodeQuery, setPartnerPincodeQuery } = useAdminUiStore();
   const debouncedPartnerQuery = useDebouncedValue(partnerPincodeQuery, 280);
   useRootBackGuard(Boolean(user || (loading && roleHint === 'PARTNER_USER')));
@@ -56,15 +58,16 @@ export default function PartnerDeskPage() {
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const dossierQuery = usePartnerSelfDossierQuery(Boolean(user && user.userType === 'PARTNER_USER'));
+  const scorecardQuery = useMyScorecardQuery(Boolean(user && user.userType === 'PARTNER_USER' && hasPermission('dashboard:partner_read')));
   const pincodesQuery = usePincodeSearchQuery(debouncedPartnerQuery, Boolean(user));
   const addCoverage = usePartnerAddCoverageMutation();
   const removeCoverage = usePartnerRemoveCoverageMutation();
   const createEngineer = usePartnerCreateEngineerMutation();
 
   // Coverage form
-  const [covPincode, setCovPincode] = useState('560001');
+  const [covPincode, setCovPincode] = useState('');
   const [covRadius, setCovRadius] = useState(25);
-  const [covLabel, setCovLabel] = useState('Bengaluru Central');
+  const [covLabel, setCovLabel] = useState('');
 
   // Engineer form
   const [engName, setEngName] = useState('');
@@ -336,6 +339,10 @@ export default function PartnerDeskPage() {
                 );
               })}
             </section>
+
+            {scorecardQuery.fetchStatus !== 'idle' || scorecardQuery.data || scorecardQuery.isError ? (
+              <PartnerScorecardCard card={scorecardQuery.data} error={scorecardQuery.isError ? scorecardQuery.error.message : null} />
+            ) : null}
           </>
         )}
 
@@ -400,8 +407,18 @@ export default function PartnerDeskPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => void removeCoverage.mutateAsync(c.id)}
-                      className="text-signalRed-600 hover:opacity-80"
+                      disabled={removeCoverage.isPending}
+                      aria-label={`Remove coverage ${c.pincode}`}
+                      onClick={() => {
+                        if (!window.confirm(`Remove coverage for pincode ${c.pincode}? New requests there will no longer reach you.`)) return;
+                        setBanner(null);
+                        removeCoverage
+                          .mutateAsync(c.id)
+                          .catch((err: unknown) =>
+                            setBanner({ kind: 'err', text: err instanceof Error ? err.message : 'Unable to remove coverage' }),
+                          );
+                      }}
+                      className="flex h-9 w-9 items-center justify-center rounded-lg text-signalRed-600 hover:bg-signalRed-50 disabled:opacity-50"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>

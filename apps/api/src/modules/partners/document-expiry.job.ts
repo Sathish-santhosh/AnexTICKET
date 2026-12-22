@@ -1,16 +1,47 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { DocumentReviewStatus, PartnerDocumentType } from '@prisma/client';
+import { DocumentReviewStatus, PartnerDocumentType, Prisma } from '@prisma/client';
 import { newId } from '../../common/utils/uuid';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 
-const MANDATORY_DOC_TYPES = new Set<PartnerDocumentType>([
+export const MANDATORY_DOC_TYPES = new Set<PartnerDocumentType>([
   PartnerDocumentType.GST_CERTIFICATE,
   PartnerDocumentType.PAN_CARD,
   PartnerDocumentType.INCORPORATION_CERTIFICATE,
   PartnerDocumentType.INSURANCE_POLICY,
 ]);
+
+/**
+ * documentsValid rule, shared by the expiry sweep and document review:
+ * every mandatory doc type that has an APPROVED document must have at least one
+ * APPROVED document that is not expired (an approved renewal supersedes the old one).
+ */
+export async function computeDocumentsValid(
+  db: Prisma.TransactionClient | PrismaService,
+  partnerId: string,
+  today: Date,
+): Promise<boolean> {
+  const docs = await db.partnerDocument.findMany({
+    where: {
+      partnerId,
+      reviewStatus: DocumentReviewStatus.APPROVED,
+      docType: { in: [...MANDATORY_DOC_TYPES] },
+    },
+    select: { docType: true, expiresAt: true },
+  });
+  const typeHasValid = new Map<PartnerDocumentType, boolean>();
+  for (const d of docs) {
+    const valid = !d.expiresAt || d.expiresAt.getTime() >= today.getTime();
+    typeHasValid.set(d.docType, (typeHasValid.get(d.docType) ?? false) || valid);
+  }
+  return [...typeHasValid.values()].every(Boolean);
+}
+
+/** UTC midnight of the given date: the day boundary used for document expiry. */
+export function utcDay(d: Date): Date {
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
 
 export interface ExpiryJobSummary {
   remindedCount: number;
@@ -64,7 +95,9 @@ export class DocumentExpiryJob {
         isExpired &&
         MANDATORY_DOC_TYPES.has(doc.docType) &&
         doc.partner.documentsValid &&
-        !invalidatedSet.has(doc.partnerId)
+        !invalidatedSet.has(doc.partnerId) &&
+        // an approved, unexpired renewal of the same type keeps the partner valid
+        !(await computeDocumentsValid(this.prisma, doc.partnerId, today))
       ) {
         await this.prisma.$transaction(async (tx) => {
           await tx.partner.update({

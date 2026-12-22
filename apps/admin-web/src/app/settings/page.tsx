@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Check, Dock, Monitor, Moon, PanelLeft, Save, Settings, Sun } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { Check, Dock, Monitor, Moon, PanelLeft, Save, Settings, SlidersHorizontal, Sun } from 'lucide-react';
 import { AdminShell } from '@/components/admin-shell';
 import { PolicyCardsSkeleton } from '@/components/skeleton';
 import { ThemePreference, useTheme } from '@/components/theme-provider';
@@ -54,6 +55,8 @@ export default function SettingsPage() {
   const masterQuery = useMasterDataQuery(Boolean(user));
   const updateSetting = useUpdateSettingMutation();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // Keys edited but not saved yet: a refetch after saving one policy must not wipe the others.
+  const dirtyRef = useRef(new Set<string>());
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const canEdit = hasPermission('settings:write');
 
@@ -63,7 +66,10 @@ export default function SettingsPage() {
     for (const s of masterQuery.data.settings) {
       map[s.key] = JSON.stringify(s.value, null, 2);
     }
-    setDrafts(map);
+    setDrafts((prev) => {
+      for (const key of dirtyRef.current) if (key in prev) map[key] = prev[key];
+      return map;
+    });
   }, [masterQuery.data]);
 
   async function saveSetting(key: string) {
@@ -77,9 +83,11 @@ export default function SettingsPage() {
     }
 
     try {
+      dirtyRef.current.delete(key);
       await updateSetting.mutateAsync({ key, value: parsed });
       setStatusMsg(`Saved '${key}' and recorded an immutable audit log entry.`);
     } catch (err) {
+      dirtyRef.current.add(key);
       setStatusMsg(err instanceof Error ? err.message : 'Failed to save policy');
     }
   }
@@ -96,6 +104,19 @@ export default function SettingsPage() {
             Customize your theme &amp; workspace layout, and manage configurable platform policies.
           </p>
         </div>
+
+        {hasPermission('dashboard:admin_read') && user?.userType === 'ADMIN' && (
+          <Link
+            href="/settings/operations"
+            className="at-card flex items-center gap-3 rounded-2xl p-4 transition hover:bg-navy-50"
+          >
+            <SlidersHorizontal className="h-5 w-5 text-navy-700" aria-hidden="true" />
+            <span>
+              <span className="block text-sm font-bold text-ink-950">Operations settings</span>
+              <span className="block text-xs text-ink-500">SLA clocks, holidays, partner tiers, message templates, complaint and scorecard rules</span>
+            </span>
+          </Link>
+        )}
 
         {/* Appearance Section — available to all authenticated users */}
         <section className="at-card p-5 sm:p-6">
@@ -243,7 +264,10 @@ export default function SettingsPage() {
                   data-lenis-prevent
                   disabled={!canEdit}
                   value={drafts[s.key] ?? ''}
-                  onChange={(e) => setDrafts((prev) => ({ ...prev, [s.key]: e.target.value }))}
+                  onChange={(e) => {
+                    dirtyRef.current.add(s.key);
+                    setDrafts((prev) => ({ ...prev, [s.key]: e.target.value }));
+                  }}
                   className="input-light font-mono text-xs"
                 />
                 {canEdit && (

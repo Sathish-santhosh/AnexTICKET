@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AuthUserProfile } from '@anexticket/shared';
-import { apiRequest, setAccessToken, tryRefreshSession } from '@anexticket/api-client';
+import { apiRequest, onSessionExpired, refreshSession, setAccessToken } from '@anexticket/api-client';
 import { preserveRootGuardOnNavigate } from '@/lib/use-root-back-guard';
 import { clearCachedJobs } from '@/lib/offline-outbox';
 
@@ -17,6 +17,8 @@ interface AuthContextValue {
   hintChecked: boolean;
   roleHint: PortalRoleHint | null;
   setSession: (accessToken: string, user: AuthUserProfile) => void;
+  /** Patch the signed-in profile after a self-service edit (e.g. name) so headers/greetings update. */
+  updateUser: (patch: Partial<AuthUserProfile>) => void;
   logout: () => Promise<void>;
 }
 
@@ -60,11 +62,19 @@ export function AuthProvider({
   const [loading, setLoading] = useState(true);
   const hydrationStartedRef = useRef(false);
   const mountedRef = useRef(true);
+  const retryWhenOnlineRef = useRef(false);
 
   const hydrateSession = useCallback(async () => {
-    const ok = await tryRefreshSession();
+    const outcome = await refreshSession();
     if (!mountedRef.current) return;
-    if (ok) {
+    retryWhenOnlineRef.current = outcome === 'offline';
+    if (outcome === 'offline') {
+      // Network/server error is not a logout: keep the current user and role hint
+      // (e.g. a bfcache restore without signal) and retry once the browser is back online.
+      setLoading(false);
+      return;
+    }
+    if (outcome === 'ok') {
       try {
         const res = await apiRequest<AuthUserProfile>('/auth/me', {}, false);
         if (!mountedRef.current) return;
@@ -119,12 +129,30 @@ export function AuthProvider({
       }
     };
     window.addEventListener('pageshow', handlePageShow);
+    const handleOnline = () => {
+      if (retryWhenOnlineRef.current) void hydrateSession();
+    };
+    window.addEventListener('online', handleOnline);
 
     return () => {
       mountedRef.current = false;
       window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener('online', handleOnline);
     };
   }, [hydrateSession]);
+
+  // Refresh cookie rejected mid-session: drop the user so the shell sends them to sign-in
+  // instead of leaving every page stuck on "Request failed".
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        writeHint(null);
+        setRoleHint(null);
+        setUser(null);
+        queryClient.clear();
+      }),
+    [queryClient],
+  );
 
   const setSession = useCallback(
     (accessToken: string, profile: AuthUserProfile) => {
@@ -156,8 +184,12 @@ export function AuthProvider({
     }
   }, [queryClient]);
 
+  const updateUser = useCallback((patch: Partial<AuthUserProfile>) => {
+    setUser((prev) => (prev ? { ...prev, ...patch } : prev));
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ user, loading, hintChecked, roleHint, setSession, logout }}>
+    <AuthContext.Provider value={{ user, loading, hintChecked, roleHint, setSession, updateUser, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -74,6 +74,10 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleCode, readonly PermissionCode[]>
     'ticket:complete_override',
     'complaint:read_all',
     'complaint:resolve',
+    // Phase 5: ops run the control centre, dashboards and exports
+    'dashboard:admin_read',
+    'reports:read',
+    'reports:export',
     'geo:read',
   ],
   VERIFICATION_OFFICER: [
@@ -108,6 +112,7 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleCode, readonly PermissionCode[]>
     'partner:read_all',
     'ticket:read_all',
     'complaint:read_all',
+    'reports:export',
     'geo:read',
   ],
   PARTNER_OWNER: [

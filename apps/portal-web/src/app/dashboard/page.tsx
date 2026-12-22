@@ -11,7 +11,6 @@ import {
   HardDrive,
   MapPin,
   Plus,
-  Wrench,
 } from 'lucide-react';
 import { CoverageSearch } from '@/components/coverage-search';
 import { PortalShell } from '@/components/portal-shell';
@@ -20,19 +19,6 @@ import { Skeleton } from '@/components/skeleton';
 import { useAuth } from '@/lib/auth-context';
 import { useCustomerDevices, useCustomerSites, useMyTickets } from '@/lib/customer-api';
 import { useRootBackGuard } from '@/lib/use-root-back-guard';
-
-const ROADMAP_CUSTOMER = [
-  { phase: 'Phase 4', status: 'Live', title: 'Live engineer status, before/after photos & completion OTP' },
-  { phase: 'Phase 4', status: 'Live', title: 'Approve extra-work quotes & rate your visit' },
-  { phase: 'Phase 5', status: 'Planned', title: 'Service history, reopen & 30-day workmanship warranty' },
-];
-
-const ROADMAP_ENGINEER = [
-  { phase: 'Phase 4', status: 'Live', title: 'My jobs: GPS check-in, before/after photos & completion OTP' },
-  { phase: 'Phase 4', status: 'Live', title: 'Extra-work quotes & SLA timers' },
-  { phase: 'Phase 4', status: 'Live', title: 'Job hand-over between engineers by your service desk' },
-  { phase: 'Phase 5', status: 'Planned', title: 'Offline-ready visit sync & job history' },
-];
 
 export default function PortalDashboardPage() {
   const { user, loading, roleHint } = useAuth();
@@ -48,8 +34,7 @@ export default function PortalDashboardPage() {
         {isCustomer ? <CustomerHome enabled={customerReady} fullName={user?.fullName} /> : <EngineerHero name={user?.fullName} />}
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <CoverageSearch isCustomer={isCustomer} enabled={Boolean(user)} className="lg:col-span-7" />
-          <Roadmap items={isCustomer ? ROADMAP_CUSTOMER : ROADMAP_ENGINEER} isCustomer={isCustomer} />
+          <CoverageSearch isCustomer={isCustomer} enabled={Boolean(user)} className="lg:col-span-12" />
         </div>
       </div>
     </PortalShell>
@@ -268,49 +253,6 @@ function EngineerHero({ name }: { name?: string }) {
         >
           Open my jobs <ArrowRight className="h-4 w-4" />
         </Link>
-      </div>
-    </section>
-  );
-}
-
-function Roadmap({
-  items,
-  isCustomer,
-}: {
-  items: Array<{ phase: string; status: string; title: string }>;
-  isCustomer: boolean;
-}) {
-  return (
-    <section className="glass-panel bento-enter stagger-4 p-6 lg:col-span-5">
-      <div className="flex items-center gap-2">
-        <Wrench className="h-5 w-5 text-tealBrand-700" />
-        <h2 className="text-base font-bold text-ink-950">{isCustomer ? 'Coming next' : 'Upcoming module rollout'}</h2>
-      </div>
-      <div className="relative mt-5 pl-6">
-        <span aria-hidden="true" className="absolute bottom-3 left-[9px] top-3 w-px bg-line" />
-        <div className="space-y-4">
-          {items.map((m, idx) => (
-            <div key={m.title} className="surface-well relative p-3.5 text-xs">
-              <span
-                aria-hidden="true"
-                className={`absolute -left-[21px] top-4 h-3 w-3 rounded-full ring-4 ${
-                  idx === 0 ? 'bg-tealBrand-500 ring-tealBrand-50' : 'bg-navy-900/60 ring-navy-50'
-                }`}
-              />
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono font-bold text-navy-900">{m.phase}</span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    idx === 0 ? 'bg-tealBrand-50 text-tealBrand-700' : 'bg-canvas-muted text-ink-500'
-                  }`}
-                >
-                  {m.status}
-                </span>
-              </div>
-              <div className="mt-1 text-ink-700">{m.title}</div>
-            </div>
-          ))}
-        </div>
       </div>
     </section>
   );

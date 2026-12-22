@@ -3,7 +3,32 @@ import type { ApiErrorResponse, ApiSuccessResponse } from '@anexticket/shared';
 const DEFAULT_API_BASE = 'http://localhost:4000/api/v1';
 
 let inMemoryAccessToken: string | null = null;
-let refreshInFlight: Promise<boolean> | null = null;
+/** ok = new access token; expired = server rejected the refresh cookie; offline = network/server error. */
+export type RefreshOutcome = 'ok' | 'expired' | 'offline';
+
+let refreshInFlight: Promise<RefreshOutcome> | null = null;
+const sessionExpiredListeners = new Set<() => void>();
+
+/**
+ * Subscribe to "the session is gone" (refresh cookie rejected after a 401).
+ * Auth providers use it to clear the signed-in user so the shell redirects to login.
+ */
+export function onSessionExpired(listener: () => void): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => {
+    sessionExpiredListeners.delete(listener);
+  };
+}
+
+function emitSessionExpired(): void {
+  for (const listener of sessionExpiredListeners) {
+    try {
+      listener();
+    } catch {
+      /* a listener must never break the request path */
+    }
+  }
+}
 let configuredBaseUrl = DEFAULT_API_BASE;
 
 export function configureApiClient(options: { baseUrl?: string }): void {
@@ -44,34 +69,46 @@ export class ApiClientError extends Error {
  * Single-flight refresh lock: if multiple queries hit 401 simultaneously on an
  * expired access token, only ONE POST /auth/refresh request hits the server.
  */
-export function tryRefreshSession(baseUrl = configuredBaseUrl): Promise<boolean> {
+export function refreshSession(baseUrl = configuredBaseUrl): Promise<RefreshOutcome> {
   if (refreshInFlight) return refreshInFlight;
 
-  refreshInFlight = (async () => {
+  refreshInFlight = (async (): Promise<RefreshOutcome> => {
+    let res: Response;
     try {
-      const res = await fetch(`${baseUrl}/auth/refresh`, {
+      res = await fetch(`${baseUrl}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
       });
+    } catch {
+      // Network failure: keep the current token, the session may still be valid.
+      return 'offline';
+    }
+    try {
+      if (res.status >= 500) return 'offline';
       if (!res.ok) {
         setAccessToken(null);
-        return false;
+        return 'expired';
       }
       const json = (await res.json()) as ApiSuccessResponse<{ accessToken?: string }>;
       if (json.success && json.data.accessToken) {
         setAccessToken(json.data.accessToken);
-        return true;
+        return 'ok';
       }
       setAccessToken(null);
-      return false;
+      return 'expired';
     } catch {
-      return false;
-    } finally {
-      refreshInFlight = null;
+      return 'offline';
     }
-  })();
+  })().finally(() => {
+    refreshInFlight = null;
+  });
 
   return refreshInFlight;
+}
+
+/** Boolean form of {@link refreshSession}, kept for existing callers. */
+export async function tryRefreshSession(baseUrl = configuredBaseUrl): Promise<boolean> {
+  return (await refreshSession(baseUrl)) === 'ok';
 }
 
 export async function apiRequest<T>(
@@ -84,8 +121,9 @@ export async function apiRequest<T>(
   if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
-  if (inMemoryAccessToken && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${inMemoryAccessToken}`);
+  const sentToken = inMemoryAccessToken;
+  if (sentToken && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${sentToken}`);
   }
 
   const targetUrl = path.startsWith('/health/')
@@ -104,10 +142,16 @@ export async function apiRequest<T>(
     !path.startsWith('/auth/') &&
     !path.startsWith('/partner-onboarding/')
   ) {
-    const refreshed = await tryRefreshSession(baseUrl);
-    if (refreshed) {
+    // Another request already rotated the token while this one was in flight:
+    // retry with the new token instead of rotating it a second time.
+    if (inMemoryAccessToken && inMemoryAccessToken !== sentToken) {
       return apiRequest<T>(path, options, false);
     }
+    const outcome = await refreshSession(baseUrl);
+    if (outcome === 'ok') {
+      return apiRequest<T>(path, options, false);
+    }
+    if (outcome === 'expired') emitSessionExpired();
   }
 
   const contentType = res.headers.get('content-type') ?? '';

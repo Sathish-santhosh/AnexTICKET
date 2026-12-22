@@ -29,7 +29,6 @@ import {
   TicketPhotoUploadTicket,
   computeTicketPriority,
   createTicketSchema,
-  AUTO_CLOSE_HOURS,
   CloseReason,
   REALLOCATABLE_STATUSES,
 } from '@anexticket/shared';
@@ -45,9 +44,10 @@ import { CustomersService, toContactDto, toDeviceDto } from '../customers/custom
 import { sanitizeFileName } from '../storage/file-magic.util';
 import { StorageService } from '../storage/storage.service';
 import { toWorkPhotoDto } from './work-photos';
-import { ServiceCloseService, toRatingDto } from './service-close.service';
+import { ServiceCloseService, toRatingDto, withdrawPendingQuote } from './service-close.service';
 import { ComplaintsService } from './complaints.service';
 import { SlaService, slaBreachedWhere, toSlaDto } from './sla.service';
+import { RulesService } from '../rules/rules.service';
 import {
   TICKET_OUTBOX_TYPES,
   TicketOutboxPayload,
@@ -127,6 +127,7 @@ export class TicketsService {
     private readonly sla: SlaService,
     private readonly close: ServiceCloseService,
     private readonly complaints: ComplaintsService,
+    private readonly rules: RulesService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -426,13 +427,15 @@ export class TicketsService {
       // An open complaint holds the auto-close until it is resolved
       autoCloseAt:
         t.status === 'COMPLETED' && t.completedAt && !t.isDisputed
-          ? new Date(t.completedAt.getTime() + AUTO_CLOSE_HOURS * 3600 * 1000).toISOString()
+          ? new Date(t.completedAt.getTime() + (await this.rules.closureWindowHours()) * 3600 * 1000).toISOString()
           : null,
       complaints,
       canComplain: canRaiseComplaint(
         t.status,
         t.closedAt,
         complaints.some((c) => c.status !== 'RESOLVED'),
+        new Date(),
+        (await this.rules.complaints()).afterCloseDays,
       ),
     };
   }
@@ -469,12 +472,24 @@ export class TicketsService {
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       // Optimistic lock: fails if someone else changed the ticket since we read it
+      const cancelling = params.to === TicketStatus.CANCELLED;
       const updated = await tx.ticket.updateMany({
         where: { id: ticket.id, version: ticket.version, status: ticket.status },
-        data: { ...params.extra, status: params.to, version: { increment: 1 }, lastActionAt: now },
+        data: {
+          ...params.extra,
+          // a cancelled request must not keep a live completion code
+          ...(cancelling ? { completionOtpHash: null } : {}),
+          status: params.to,
+          version: { increment: 1 },
+          lastActionAt: now,
+        },
       });
       if (updated.count !== 1) {
         throw new AppException('CONCURRENT_UPDATE', 'The request changed meanwhile. Please reload.', HttpStatus.CONFLICT);
+      }
+      // A pending quote cannot be approved on a cancelled request
+      if (cancelling) {
+        await withdrawPendingQuote(tx, ticket.id, params.actorUserId, params.actorType, now, 'the request was cancelled');
       }
       // Leaving a partner-held status (e.g. cancel after allocation) frees one unit of capacity
       if (

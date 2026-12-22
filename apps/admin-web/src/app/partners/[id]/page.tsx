@@ -185,7 +185,7 @@ export default function AdminPartnerDossierPage() {
 
           {partner && (
             <div className="flex flex-wrap items-center gap-2">
-              {canApprove && partner.approvalStatus !== 'APPROVED' && (
+              {canApprove && (partner.approvalStatus === 'PENDING_REVIEW' || partner.approvalStatus === 'INFO_REQUESTED') && (
                 <>
                   <button
                     type="button"

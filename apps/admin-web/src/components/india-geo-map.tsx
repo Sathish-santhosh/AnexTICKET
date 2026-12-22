@@ -27,10 +27,14 @@ export interface IndiaGeoMapProps {
   resetSignal?: number;
 }
 
+// Stable defaults so parent re-renders (chart hover etc.) do not rebuild every marker.
+const EMPTY_PINS: AdminMapPartnerPin[] = [];
+const EMPTY_CLUSTERS: AdminMapCustomerCluster[] = [];
+
 export default function IndiaGeoMap({
   variant,
-  partnerPins = [],
-  customerClusters = [],
+  partnerPins = EMPTY_PINS,
+  customerClusters = EMPTY_CLUSTERS,
   heightClass = 'h-[340px] sm:h-[380px]',
   resetSignal = 0,
 }: IndiaGeoMapProps) {

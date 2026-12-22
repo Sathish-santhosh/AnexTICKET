@@ -53,6 +53,18 @@ AnexTicket/
   - `280ms` debounced search inputs (`pincode`, `audit` filter) and two-step inline user suspend confirmation.
   - Branded `error.tsx` and animated domain-themed `404` pages (panning CCTV/router on `portal-web`, 500 km radar sweep on `admin-web`).
 
+## Phase 3 Highlights — Customer & Requests
+
+Full reference: [`docs/PHASE3_CUSTOMER_REQUESTS.md`](./docs/PHASE3_CUSTOMER_REQUESTS.md).
+
+- **Customer self-service:** profile, service sites (map pin, PostGIS point, site contacts, one default site) and registered devices under `/api/v1/customers/me`.
+- **Service requests:** `POST /api/v1/tickets` with `Idempotency-Key` support, ticket number `AS-<year>-<6 digits>`, priority from the issue type raised by the customer's answers, preferred date (today to +30 days, IST) and slot, rate card acceptance with a price snapshot, and up to 5 photos (JPEG/PNG/WebP, 10 MB, scanned before use).
+- **Admin-first triage (v4):** every request moves `CREATED → ADMIN_TRIAGE` and appears in the admin queue (`/api/v1/admin/tickets`, CRITICAL first, then oldest first).
+- **White-label:** customer ticket APIs never return partner identity; e2e tests assert it.
+- **Rate card:** `GET/PUT /api/v1/admin/rate-card`, amounts in paise, audited. Seeded starter prices still need business confirmation.
+- **Live updates:** socket.io namespace `/realtime` (same access token as REST), fanned out over Valkey pub/sub. Events carry what changed; clients refetch details.
+- **Notifications:** transactional outbox → relay → email (Mailpit in dev) and SMS (skipped until DLT approval). One delivery per event, user and channel.
+
 ## Quick Start (Local Development)
 
 1. Copy `.env.example` to `.env` (and `apps/api/.env`) and review values (never commit `.env`).
@@ -78,12 +90,14 @@ AnexTicket/
      - Portal Web (`:3000`): `pnpm run dev:portal` → `http://localhost:3000`
      - Admin Web (`:3001`): `pnpm run dev:admin` → `http://localhost:3001`
      - Python Data Service (`:8000`): `pnpm run dev:data` → `http://127.0.0.1:8000/health/live`
-6. Run tests and verify builds:
+6. Run tests and verify builds. E2E runs against a separate `anexticket_test` database and Valkey DB 1, so dev data is never touched; create and seed it once (and again after new migrations):
    ```bash
    pnpm test
+   pnpm test:e2e:setup
    pnpm test:e2e
    pnpm build
    ```
+   Photo uploads need the S3 buckets in LocalStack (`pnpm infra:up:s3`). The bucket init script must keep LF line endings (enforced by `.gitattributes`).
 
 ## Enabling Live MSG91 SMS OTP (After DLT Approval)
 
@@ -106,7 +120,7 @@ MSG91_OTP_EXPIRY_MINUTES=5
 - **Admin TOTP secret (pre-enrolled dev accounts):** `JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP`
 - **Operations Portal (`http://localhost:3001`):**
   - Admin (first-login QR setup): `admin@anexticket.local` (Super Admin)
-  - Pre-enrolled admins: `verify@anexticket.local` (Verification Officer), `support@anexticket.local` (Support Agent)
+  - Pre-enrolled admins: `verify@anexticket.local` (Verification Officer), `support@anexticket.local` (Support Agent), `ops@anexticket.local` (Operations Manager — triage queue and cancel)
   - Approved partners (`Service Partner` tab): `partner@anexticket.local`, `partner2@anexticket.local`
 - **Support & Field Portal (`http://localhost:3000`):**
   - Customer OTP phone: `+919000000030`

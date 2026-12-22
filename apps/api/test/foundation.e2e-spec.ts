@@ -49,6 +49,10 @@ describe('AnexTicket Phase 1 Foundation E2E (Postgres + PostGIS + Valkey + RLS)'
     await redis.ensureConnected();
     const throttleKeys = await redis.client.keys('throttle:*');
     if (throttleKeys.length > 0) await redis.client.del(...throttleKeys);
+    // The seeded demo engineer phone is used on every run: reset its OTP send counters (e2e Redis DB only)
+    await redis.client.del('otp:send:15m:+919000000020', 'otp:send:day:+919000000020');
+    const ipKeys = await redis.client.keys('otp:send:ip:*127.0.0.1*');
+    if (ipKeys.length > 0) await redis.client.del(...ipKeys);
   });
 
   afterAll(async () => {

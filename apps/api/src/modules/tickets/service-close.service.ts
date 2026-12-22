@@ -407,6 +407,7 @@ export async function withdrawPendingQuote(
   actorUserId: string,
   actorType: ActorType,
   at: Date,
+  reason = 'the job moved to another engineer',
 ): Promise<number | null> {
   const pending = await tx.ticketQuote.findFirst({ where: { ticketId, status: 'PENDING' } });
   if (!pending) return null;
@@ -421,7 +422,7 @@ export async function withdrawPendingQuote(
     eventType: 'QUOTE_WITHDRAWN',
     actorUserId,
     actorType,
-    note: `Quote #${pending.quoteNo} withdrawn: the job moved to another engineer`,
+    note: `Quote #${pending.quoteNo} withdrawn: ${reason}`,
     at,
   });
   return pending.quoteNo;

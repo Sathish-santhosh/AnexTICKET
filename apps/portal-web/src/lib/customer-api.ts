@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@anexticket/api-client';
+import { useAuth } from '@/lib/auth-context';
 import type {
   RaiseComplaintInput,
   RateTicketInput,
@@ -56,10 +57,15 @@ export function useCustomerProfile(enabled = true) {
 
 export function useUpdateCustomerProfile() {
   const qc = useQueryClient();
+  const { updateUser } = useAuth();
   return useMutation({
     mutationFn: async (input: CustomerProfileUpdateInput) =>
       (await apiRequest<CustomerProfileDto>('/customers/me', { method: 'PATCH', ...json(input) })).data,
-    onSuccess: (profile) => qc.setQueryData(customerKeys.profile(), profile),
+    onSuccess: (profile) => {
+      qc.setQueryData(customerKeys.profile(), profile);
+      // the dashboard greeting and header read the auth profile, not this query
+      updateUser({ fullName: profile.fullName });
+    },
   });
 }
 
@@ -172,7 +178,9 @@ export function useMyTickets(status: TicketListFilter, page = 1, pageSize = 10, 
         )
       ).data,
     enabled,
-    placeholderData: (prev) => prev,
+    // Keep the old rows only while paging within the same filter; switching Open -> Closed
+    // must show a loading state, not the previous filter's requests.
+    placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[3] === status ? prev : undefined),
   });
 }
 
@@ -249,13 +257,18 @@ export async function uploadTicketPhoto(ticketId: string, file: File): Promise<C
   ).data;
 }
 
-export function useUploadTicketPhotos(ticketId: string) {
+/**
+ * Uploads photos one by one. `onUploaded` fires per finished file so the caller can drop it
+ * from the picker: after a partial failure, a retry must not send the already-uploaded ones again.
+ */
+export function useUploadTicketPhotos(ticketId: string, onUploaded?: (file: File) => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (files: File[]) => {
       let latest: CustomerTicketDetail | null = null;
       for (const file of files) {
         latest = await uploadTicketPhoto(ticketId, file);
+        onUploaded?.(file);
       }
       return latest;
     },
