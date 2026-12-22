@@ -49,11 +49,14 @@ export function statusLabel(status: TicketStatus): string {
   return STATUS_LABEL[status];
 }
 
-export function StatusBadge({ status }: { status: TicketStatus }) {
+/** label overrides the admin wording (e.g. partner desk labels). */
+export function StatusBadge({ status, label }: { status: TicketStatus; label?: string }) {
   return (
-    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_CHIP[status]}`}>
+    <span
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_CHIP[status]}`}
+    >
       <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
-      {STATUS_LABEL[status]}
+      {label ?? STATUS_LABEL[status]}
     </span>
   );
 }
@@ -67,7 +70,9 @@ const PRIORITY_CHIP: Record<Priority, string> = {
 
 export function PriorityBadge({ priority }: { priority: Priority }) {
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${PRIORITY_CHIP[priority]}`}>
+    <span
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ${PRIORITY_CHIP[priority]}`}
+    >
       {priority === 'CRITICAL' && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}
       {priority.charAt(0) + priority.slice(1).toLowerCase()}
     </span>

@@ -649,6 +649,13 @@ export class TicketsService {
     return this.photoUrl(ticketId, photoId);
   }
 
+  /** Allocated partner only: another company's request is "not found", never "forbidden". */
+  async photoUrlForPartner(partnerId: string, ticketId: string, photoId: string) {
+    const owned = await this.prisma.ticket.count({ where: { id: ticketId, partnerId } });
+    if (!owned) throw new AppException('TICKET_NOT_FOUND', 'Request not found', HttpStatus.NOT_FOUND);
+    return this.photoUrl(ticketId, photoId);
+  }
+
   // ---------------------------------------------------------------------------
   // Admin: triage queue (allocation lives in TicketAllocationService)
   // ---------------------------------------------------------------------------
@@ -742,6 +749,7 @@ export class TicketsService {
         events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
         attachments: { where: cleanPhotosWhere(ticketId), orderBy: { createdAt: 'asc' } },
         partner: { select: { id: true, legalName: true, tradeName: true, tier: true } },
+        engineer: { select: { id: true, fullName: true, anexEngineerId: true, phone: true } },
       },
     });
     if (!t) throw new AppException('TICKET_NOT_FOUND', 'Request not found', HttpStatus.NOT_FOUND);
@@ -824,6 +832,7 @@ export class TicketsService {
             }
           : null,
       canAllocate: ALLOCATABLE_STATUSES.includes(t.status),
+      engineer: t.engineer,
     };
   }
 }

@@ -416,6 +416,23 @@ async function main() {
       subject: 'New AnexSECURE service request {{ticketNo}} ({{priority}})',
       body: 'AnexSECURE has allocated service request {{ticketNo}} to your company.\n\nProduct: {{productLine}}\nIssue: {{issueName}}\nPriority: {{priority}}\nLocation: {{city}} {{pincode}}\n\nOpen the Authorized Service Desk to assign a verified engineer.',
     },
+    // Phase 4b field engineer alert (engineers carry the AnexSECURE identity)
+    {
+      code: 'TICKET_ASSIGNED_ENGINEER',
+      channel: 'SMS',
+      language: 'en',
+      dltTemplateId: 'PENDING_DLT_REGISTRATION',
+      subject: null,
+      body: 'AnexSECURE job {{ticketNo}} ({{productLine}}, {{priority}}) in {{city}} {{pincode}} is assigned to you. Open the AnexSECURE engineer app for details.',
+    },
+    {
+      code: 'TICKET_ASSIGNED_ENGINEER',
+      channel: 'EMAIL',
+      language: 'en',
+      dltTemplateId: null,
+      subject: 'New AnexSECURE job {{ticketNo}} ({{priority}})',
+      body: 'A new AnexSECURE job is assigned to you.\n\nJob: {{ticketNo}}\nProduct: {{productLine}}\nIssue: {{issueName}}\nPriority: {{priority}}\nLocation: {{city}} {{pincode}}\n\nOpen the AnexSECURE engineer app for the site address and customer contact.',
+    },
   ];
   for (const tpl of templates) {
     await prisma.notificationTemplate.upsert({

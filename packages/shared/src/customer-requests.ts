@@ -472,6 +472,8 @@ export interface AdminTicketDetail extends AdminTicketSummary {
   version: number;
   allocation: TicketAllocationDto | null;
   canAllocate: boolean;
+  /** Engineer the partner assigned (admin sees full name and phone). */
+  engineer: { id: string; fullName: string; anexEngineerId: string; phone: string } | null;
 }
 
 export interface TicketPhotoUploadTicket {

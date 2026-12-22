@@ -1,0 +1,104 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiRequest, connectRealtime, type RealtimeStatus } from '@anexticket/api-client';
+import {
+  REALTIME_EVENTS,
+  type AssignEngineerInput,
+  type Paginated,
+  type PartnerTicketDetail,
+  type PartnerTicketFilter,
+  type PartnerTicketRealtimeEvent,
+  type PartnerTicketSummary,
+} from '@anexticket/shared';
+
+/** Partner desk (Phase 4b): requests allocated to this company and engineer assignment. */
+
+export const partnerTicketKeys = {
+  all: ['partner', 'tickets'] as const,
+  list: (status: PartnerTicketFilter, page: number) =>
+    ['partner', 'tickets', 'list', status, page] as const,
+  detail: (id: string) => ['partner', 'tickets', 'detail', id] as const,
+  photo: (ticketId: string, photoId: string) =>
+    ['partner', 'tickets', 'photo', ticketId, photoId] as const,
+};
+
+export function usePartnerTicketsQuery(status: PartnerTicketFilter, page: number, enabled = true) {
+  return useQuery({
+    queryKey: partnerTicketKeys.list(status, page),
+    queryFn: async () =>
+      (
+        await apiRequest<Paginated<PartnerTicketSummary>>(
+          `/partner/me/tickets?status=${status}&page=${page}&pageSize=25`,
+        )
+      ).data,
+    enabled,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function usePartnerTicketQuery(ticketId: string, enabled = true) {
+  return useQuery({
+    queryKey: partnerTicketKeys.detail(ticketId),
+    queryFn: async () =>
+      (await apiRequest<PartnerTicketDetail>(`/partner/me/tickets/${ticketId}`)).data,
+    enabled: enabled && Boolean(ticketId),
+  });
+}
+
+export function usePartnerTicketPhotoUrl(ticketId: string, photoId: string) {
+  return useQuery({
+    queryKey: partnerTicketKeys.photo(ticketId, photoId),
+    queryFn: async () =>
+      (
+        await apiRequest<{ url: string; expiresInSeconds: number }>(
+          `/partner/me/tickets/${ticketId}/photos/${photoId}/url`,
+        )
+      ).data.url,
+    staleTime: 4 * 60_000,
+  });
+}
+
+export function useAssignEngineer(ticketId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: AssignEngineerInput) =>
+      (
+        await apiRequest<PartnerTicketDetail>(`/partner/me/tickets/${ticketId}/assign-engineer`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        })
+      ).data,
+    onSuccess: (ticket) => {
+      qc.setQueryData(partnerTicketKeys.detail(ticketId), ticket);
+      void qc.invalidateQueries({ queryKey: ['partner', 'tickets', 'list'] });
+    },
+    onError: () => void qc.invalidateQueries({ queryKey: partnerTicketKeys.detail(ticketId) }),
+  });
+}
+
+/** Live desk: refetches when AnexSECURE allocates a request to you or one of yours changes. */
+export function useLivePartnerTickets(enabled: boolean) {
+  const qc = useQueryClient();
+  const [status, setStatus] = useState<RealtimeStatus>('connecting');
+  const [recentIds, setRecentIds] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    if (!enabled) return;
+    return connectRealtime({
+      onStatus: setStatus,
+      onReady: () => void qc.invalidateQueries({ queryKey: partnerTicketKeys.all }),
+      events: {
+        [REALTIME_EVENTS.partnerTicketUpdated]: (payload) => {
+          const e = payload as PartnerTicketRealtimeEvent;
+          setRecentIds((m) => ({ ...m, [e.ticketId]: Date.now() }));
+          void qc.invalidateQueries({ queryKey: ['partner', 'tickets', 'list'] });
+          void qc.invalidateQueries({ queryKey: partnerTicketKeys.detail(e.ticketId) });
+        },
+      },
+    });
+  }, [enabled, qc]);
+
+  return { status: enabled ? status : ('offline' as RealtimeStatus), recentIds };
+}

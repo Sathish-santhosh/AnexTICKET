@@ -183,7 +183,10 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
   }
 
   const isRouteActive = (href: string) => {
-    if (isPartner) return pathname === '/partner' && href === '/partner';
+    if (isPartner) {
+      if (href === '/partner') return pathname === '/partner';
+      return !href.includes('#') && (pathname === href || pathname.startsWith(`${href}/`));
+    }
     return href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
   };
 

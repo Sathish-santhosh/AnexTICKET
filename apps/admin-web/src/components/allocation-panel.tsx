@@ -44,10 +44,20 @@ export function AllocatedPartnerCard({ t }: { t: AdminTicketDetail }) {
       {a.note && (
         <p className="mt-2 rounded-xl bg-canvas-muted p-3 text-xs text-ink-700">{a.note}</p>
       )}
-      <p className="mt-3 text-[11px] text-ink-500">
-        Next: the partner assigns a verified engineer. The customer only sees “Service team assigned
-        by AnexSECURE”.
-      </p>
+      {t.engineer ? (
+        <p className="mt-3 border-t border-line pt-3 text-xs text-ink-700">
+          Engineer: <b className="text-ink-950">{t.engineer.fullName}</b> ·{' '}
+          <span className="font-mono">{t.engineer.anexEngineerId}</span> ·{' '}
+          <a href={`tel:${t.engineer.phone}`} className="font-mono text-navy-700 hover:underline">
+            {t.engineer.phone}
+          </a>
+        </p>
+      ) : (
+        <p className="mt-3 text-[11px] text-ink-500">
+          Next: the partner assigns a verified engineer. The customer only sees “Service team
+          assigned by AnexSECURE”.
+        </p>
+      )}
     </section>
   );
 }

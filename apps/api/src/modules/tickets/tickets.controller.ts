@@ -3,9 +3,11 @@ import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger
 import {
   adminTicketListQuerySchema,
   allocateTicketSchema,
+  assignEngineerSchema,
   cancelTicketSchema,
   createTicketSchema,
   partnerCandidatesQuerySchema,
+  partnerTicketListQuerySchema,
   presignTicketPhotoSchema,
   ticketListQuerySchema,
 } from '@anexticket/shared';
@@ -15,6 +17,7 @@ import { ReqMeta } from '../../common/decorators/request-meta.decorator';
 import { AppException } from '../../common/exceptions/app-exception';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AuthenticatedPrincipal, RequestMeta } from '../../common/types/auth-principal';
+import { PartnerTicketsService } from './partner-tickets.service';
 import { TicketAllocationService } from './ticket-allocation.service';
 import { TicketsService } from './tickets.service';
 
@@ -179,5 +182,64 @@ export class AdminTicketsController {
   ) {
     await this.allocation.allocate(user.userId, ticketId, body, meta);
     return this.tickets.getForAdmin(ticketId);
+  }
+}
+
+@ApiTags('Partner Desk')
+@ApiBearerAuth()
+@Controller('partner/me/tickets')
+export class PartnerTicketsController {
+  constructor(
+    private readonly partnerTickets: PartnerTicketsService,
+    private readonly tickets: TicketsService,
+  ) {}
+
+  private requirePartnerId(user: AuthenticatedPrincipal): string {
+    if (user.userType !== 'PARTNER_USER' || !user.partnerId) {
+      throw new AppException('FORBIDDEN', 'Partner account context required', HttpStatus.FORBIDDEN);
+    }
+    return user.partnerId;
+  }
+
+  @Get()
+  @RequirePermissions('ticket:assign_engineer')
+  @ApiOperation({ summary: 'Requests AnexSECURE allocated to your company; most urgent first' })
+  list(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Query(new ZodValidationPipe(partnerTicketListQuerySchema)) query: z.output<typeof partnerTicketListQuerySchema>,
+  ) {
+    return this.partnerTickets.list(this.requirePartnerId(user), query);
+  }
+
+  @Get(':ticketId')
+  @RequirePermissions('ticket:assign_engineer')
+  @ApiOperation({ summary: 'One allocated request with customer contact, site and assignable engineers' })
+  get(@CurrentUser() user: AuthenticatedPrincipal, @Param('ticketId', ParseUUIDPipe) ticketId: string) {
+    return this.partnerTickets.get(this.requirePartnerId(user), ticketId);
+  }
+
+  @Get(':ticketId/photos/:photoId/url')
+  @RequirePermissions('ticket:assign_engineer')
+  photoUrl(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Param('photoId', ParseUUIDPipe) photoId: string,
+  ) {
+    return this.tickets.photoUrlForPartner(this.requirePartnerId(user), ticketId, photoId);
+  }
+
+  @Post(':ticketId/assign-engineer')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:assign_engineer')
+  @ApiOperation({ summary: 'Assign a verified, skilled engineer (ALLOCATED -> ENGINEER_ASSIGNED)' })
+  async assignEngineer(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(assignEngineerSchema)) body: z.output<typeof assignEngineerSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const partnerId = this.requirePartnerId(user);
+    await this.partnerTickets.assignEngineer(partnerId, user.userId, ticketId, body, meta);
+    return this.partnerTickets.get(partnerId, ticketId);
   }
 }

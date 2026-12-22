@@ -53,7 +53,8 @@ export class NotificationsService {
       where: { id: payload.ticketId },
       include: {
         issueType: { select: { name: true } },
-        site: { select: { city: true } },
+        site: { select: { city: true, addressLine: true } },
+        engineer: { select: { user: { select: { id: true, phone: true, email: true, status: true } } } },
         customer: { include: { user: { select: { id: true, fullName: true, phone: true, email: true, preferredLanguage: true, status: true } } } },
       },
     });
@@ -62,6 +63,18 @@ export class NotificationsService {
     // Partner desk: told when a request is allocated to them (internal, not white-labelled)
     if (payload.eventType === 'PARTNER_ALLOCATED' && payload.partnerId) {
       await this.notifyPartnerUsers(outboxEventId, payload.partnerId, 'TICKET_ALLOCATED_PARTNER', {
+        ticketNo: payload.ticketNo,
+        productLine: payload.productLine.replace('_', ' '),
+        issueName: ticket.issueType.name,
+        priority: payload.priority,
+        city: ticket.site.city,
+        pincode: ticket.pincode,
+      });
+    }
+
+    // Field engineer: told about the new job (address details live in the engineer app, Phase 4c)
+    if (payload.eventType === 'ENGINEER_ASSIGNED' && ticket.engineer && ticket.engineer.user.status === 'ACTIVE') {
+      await this.notifyUsers(outboxEventId, [ticket.engineer.user], 'TICKET_ASSIGNED_ENGINEER', {
         ticketNo: payload.ticketNo,
         productLine: payload.productLine.replace('_', ' '),
         issueName: ticket.issueType.name,
@@ -117,14 +130,24 @@ export class NotificationsService {
       where: { partnerId, user: { status: 'ACTIVE' } },
       select: { user: { select: { id: true, phone: true, email: true } } },
     });
-    if (links.length === 0) return;
+    await this.notifyUsers(outboxEventId, links.map((l) => l.user), code, vars);
+  }
+
+  /** Sends one English template (SMS + email where present) to each user, at most once per event and channel. */
+  private async notifyUsers(
+    outboxEventId: string,
+    users: { id: string; phone: string | null; email: string | null }[],
+    code: string,
+    vars: Record<string, string>,
+  ): Promise<void> {
+    if (users.length === 0) return;
     const templates = await this.prisma.notificationTemplate.findMany({
       where: { code, isActive: true, language: 'en' },
       orderBy: { version: 'desc' },
     });
     const sms = templates.find((t) => t.channel === 'SMS');
     const email = templates.find((t) => t.channel === 'EMAIL');
-    for (const { user } of links) {
+    for (const user of users) {
       if (sms && user.phone) {
         await this.deliverOnce(outboxEventId, user.id, NotificationChannel.SMS, code, maskPhone(user.phone), () =>
           this.sendSms(user.phone as string, renderTemplate(sms.body, vars), sms.dltTemplateId, vars),
@@ -132,7 +155,7 @@ export class NotificationsService {
       }
       if (email && user.email) {
         await this.deliverOnce(outboxEventId, user.id, NotificationChannel.EMAIL, code, maskEmail(user.email), () =>
-          this.sendEmail(user.email as string, renderTemplate(email.subject ?? 'New service request', vars), renderTemplate(email.body, vars)),
+          this.sendEmail(user.email as string, renderTemplate(email.subject ?? 'AnexSECURE service update', vars), renderTemplate(email.body, vars)),
         );
       }
     }
