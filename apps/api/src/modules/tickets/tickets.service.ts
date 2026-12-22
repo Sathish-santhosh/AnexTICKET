@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { DocumentScanStatus, Prisma, TicketStatus } from '@prisma/client';
 import {
+  ALLOCATABLE_STATUSES,
   AdminTicketDetail,
   AdminTicketListQuery,
   AdminTicketSummary,
@@ -9,6 +10,7 @@ import {
   CustomerTicketDetail,
   CustomerTicketSummary,
   OPEN_TICKET_STATUSES,
+  PARTNER_CAPACITY_STATUSES,
   PHOTO_UPLOAD_STATUSES,
   PREFERRED_DATE_MAX_DAYS_AHEAD,
   Paginated,
@@ -419,6 +421,16 @@ export class TicketsService {
       if (updated.count !== 1) {
         throw new AppException('CONCURRENT_UPDATE', 'The request changed meanwhile. Please reload.', HttpStatus.CONFLICT);
       }
+      // Leaving a partner-held status (e.g. cancel after allocation) frees one unit of capacity
+      if (
+        ticket.partnerId &&
+        PARTNER_CAPACITY_STATUSES.includes(ticket.status) &&
+        !PARTNER_CAPACITY_STATUSES.includes(params.to)
+      ) {
+        await tx.$executeRaw`
+          UPDATE partners SET open_ticket_count = GREATEST(open_ticket_count - 1, 0), updated_at = now()
+           WHERE id = ${ticket.partnerId}::uuid`;
+      }
       await appendTicketEvent(tx, {
         ticketId: ticket.id,
         fromStatus: ticket.status,
@@ -433,6 +445,7 @@ export class TicketsService {
         ticketId: ticket.id,
         ticketNo: ticket.ticketNo,
         customerUserId: ticket.customer.userId,
+        partnerId: ticket.partnerId,
         fromStatus: ticket.status,
         status: params.to,
         priority: ticket.priority,
@@ -637,7 +650,7 @@ export class TicketsService {
   }
 
   // ---------------------------------------------------------------------------
-  // Admin: triage queue (read-only in Phase 3; allocation comes in Phase 4)
+  // Admin: triage queue (allocation lives in TicketAllocationService)
   // ---------------------------------------------------------------------------
 
   async listForAdmin(query: AdminTicketListQuery): Promise<Paginated<AdminTicketSummary>> {
@@ -676,6 +689,7 @@ export class TicketsService {
           ...ticketBaseInclude,
           site: { select: { id: true, label: true, addressLine: true, city: true, pincode: true } },
           customer: { select: { accountType: true, companyName: true, user: { select: { fullName: true } } } },
+          partner: { select: { legalName: true, tradeName: true } },
           _count: { select: { attachments: { where: { stage: 'ISSUE', scanStatus: 'CLEAN', confirmedAt: { not: null } } } } },
         },
         // Most urgent first, then oldest first (FIFO inside a priority)
@@ -703,6 +717,7 @@ export class TicketsService {
         preferredSlot: t.preferredSlot,
         createdAt: t.createdAt.toISOString(),
         ageMinutes: Math.max(0, Math.floor((now - t.createdAt.getTime()) / 60000)),
+        partnerName: t.partner ? t.partner.tradeName || t.partner.legalName : null,
       })),
       total,
       page: query.page,
@@ -726,10 +741,15 @@ export class TicketsService {
         },
         events: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
         attachments: { where: cleanPhotosWhere(ticketId), orderBy: { createdAt: 'asc' } },
+        partner: { select: { id: true, legalName: true, tradeName: true, tier: true } },
       },
     });
     if (!t) throw new AppException('TICKET_NOT_FOUND', 'Request not found', HttpStatus.NOT_FOUND);
-    const actorIds = [...new Set(t.events.map((e) => e.actorUserId).filter((v): v is string => Boolean(v)))];
+    const actorIds = [
+      ...new Set(
+        [...t.events.map((e) => e.actorUserId), t.allocatedByUserId].filter((v): v is string => Boolean(v)),
+      ),
+    ];
     const actors = await this.prisma.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, fullName: true } });
     const actorName = new Map(actors.map((a) => [a.id, a.fullName]));
     return {
@@ -789,6 +809,21 @@ export class TicketsService {
       })),
       cancelReason: t.cancelReason,
       canCancel: !ADMIN_FINAL_STATUSES.includes(t.status),
+      partnerName: t.partner ? t.partner.tradeName || t.partner.legalName : null,
+      version: t.version,
+      allocation:
+        t.partner && t.allocatedAt
+          ? {
+              partnerId: t.partner.id,
+              partnerName: t.partner.tradeName || t.partner.legalName,
+              legalName: t.partner.legalName,
+              tier: t.partner.tier,
+              allocatedAt: t.allocatedAt.toISOString(),
+              allocatedByName: t.allocatedByUserId ? (actorName.get(t.allocatedByUserId) ?? null) : null,
+              note: t.allocationNote,
+            }
+          : null,
+      canAllocate: ALLOCATABLE_STATUSES.includes(t.status),
     };
   }
 }

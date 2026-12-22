@@ -28,6 +28,7 @@ const STATUS_TABS: Array<{ value: string; label: string }> = [
   { value: 'OPEN', label: 'Open' },
   { value: 'CREATED', label: 'New' },
   { value: 'ADMIN_TRIAGE', label: 'In triage' },
+  { value: 'ALLOCATED', label: 'Allocated' },
   { value: 'CANCELLED', label: 'Cancelled' },
   { value: 'ALL', label: 'All' },
 ];
@@ -110,7 +111,19 @@ export default function AdminRequestsPage() {
         key: 'status',
         header: 'Status',
         sortValue: (t) => t.status,
-        render: (t) => <StatusBadge status={t.status} />,
+        render: (t) => (
+          <div>
+            <StatusBadge status={t.status} />
+            {t.partnerName && (
+              <div
+                className="mt-0.5 max-w-[160px] truncate text-[11px] text-ink-500"
+                title={t.partnerName}
+              >
+                {t.partnerName}
+              </div>
+            )}
+          </div>
+        ),
       },
       {
         key: 'visit',
@@ -161,8 +174,8 @@ export default function AdminRequestsPage() {
               <ClipboardList className="h-6 w-6 text-navy-900" /> Service Requests
             </h1>
             <p className="mt-0.5 text-xs text-ink-500">
-              Customer requests in triage. Partner allocation &amp; engineer dispatch arrive in
-              Phase 4.
+              Customer requests in triage. Open one to allocate a verified nearby partner; engineer
+              dispatch follows in Phase 4b.
             </p>
           </div>
           {canRead && (

@@ -8,13 +8,15 @@ import {
   type AdminTicketDetail,
   type AdminTicketRealtimeEvent,
   type AdminTicketSummary,
+  type AllocateTicketInput,
   type CancelTicketInput,
+  type PartnerCandidatesResponse,
   type Paginated,
   type Priority,
   type ProductLine,
 } from '@anexticket/shared';
 
-/** Admin service-request queue (Phase 3: read-only triage + cancel; allocation is Phase 4). */
+/** Admin service-request queue: triage, partner allocation (Phase 4a) and cancel. */
 
 export interface AdminTicketFilters {
   status: string; // 'OPEN' | 'ALL' | a TicketStatus
@@ -30,6 +32,8 @@ export const adminTicketKeys = {
   list: (f: AdminTicketFilters) => ['admin', 'tickets', 'list', f] as const,
   detail: (id: string) => ['admin', 'tickets', 'detail', id] as const,
   photo: (ticketId: string, photoId: string) => ['admin', 'tickets', 'photo', ticketId, photoId] as const,
+  candidates: (id: string, includeIneligible: boolean) =>
+    ['admin', 'tickets', 'candidates', id, includeIneligible] as const,
 };
 
 function toQuery(f: AdminTicketFilters): string {
@@ -77,6 +81,45 @@ export function useAdminCancelTicket(ticketId: string) {
     onSuccess: (ticket) => {
       qc.setQueryData(adminTicketKeys.detail(ticketId), ticket);
       void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'list'] });
+    },
+  });
+}
+
+/** Nearby partners for a request in triage (eligible first; ineligible with reasons on request). */
+export function usePartnerCandidates(ticketId: string, includeIneligible: boolean, enabled = true) {
+  return useQuery({
+    queryKey: adminTicketKeys.candidates(ticketId, includeIneligible),
+    queryFn: async () =>
+      (
+        await apiRequest<PartnerCandidatesResponse>(
+          `/admin/tickets/${ticketId}/partner-candidates?includeIneligible=${includeIneligible}`,
+        )
+      ).data,
+    enabled: enabled && Boolean(ticketId),
+    // Capacity changes as other admins allocate: keep it fresh
+    staleTime: 15_000,
+  });
+}
+
+export function useAllocateTicket(ticketId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: AllocateTicketInput) =>
+      (
+        await apiRequest<AdminTicketDetail>(`/admin/tickets/${ticketId}/allocate`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        })
+      ).data,
+    onSuccess: (ticket) => {
+      qc.setQueryData(adminTicketKeys.detail(ticketId), ticket);
+      void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'list'] });
+      void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'candidates'] });
+    },
+    onError: () => {
+      // Someone else may have allocated it, or the partner filled up: show fresh data
+      void qc.invalidateQueries({ queryKey: adminTicketKeys.detail(ticketId) });
+      void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'candidates', ticketId] });
     },
   });
 }

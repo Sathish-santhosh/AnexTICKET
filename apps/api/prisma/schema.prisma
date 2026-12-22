@@ -319,10 +319,11 @@ model CustomerProfile {
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sites   CustomerSite[]
-  devices CustomerDevice[]
-  tickets Ticket[]
+  user          User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sites         CustomerSite[]
+  devices       CustomerDevice[]
+  tickets       Ticket[]
+  partnerBlocks PartnerCustomerBlock[]
 
   @@index([pincode])
   @@map("customer_profiles")
@@ -362,16 +363,17 @@ model Partner {
   createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  partnerUsers  PartnerUser[]
-  documents     PartnerDocument[]
-  services      PartnerService[]
-  tickets       Ticket[]
-  statusHistory PartnerStatusHistory[]
-  financials    PartnerFinancial?
-  kybChecks     VerificationCheck[]
-  coverages     PartnerCoverage[]
-  engineers     Engineer[]
-  infoMessages  PartnerInfoMessage[]
+  partnerUsers   PartnerUser[]
+  documents      PartnerDocument[]
+  services       PartnerService[]
+  tickets        Ticket[]
+  statusHistory  PartnerStatusHistory[]
+  financials     PartnerFinancial?
+  kybChecks      VerificationCheck[]
+  coverages      PartnerCoverage[]
+  engineers      Engineer[]
+  infoMessages   PartnerInfoMessage[]
+  customerBlocks PartnerCustomerBlock[]
 
   @@index([approvalStatus, status])
   @@index([pincode])
@@ -515,6 +517,23 @@ model PartnerCoverage {
   @@unique([partnerId, pincode])
   @@index([pincode, isActive])
   @@map("partner_coverage")
+}
+
+/// Partners that must never be offered a given customer's requests (Phase 4a).
+model PartnerCustomerBlock {
+  id              String   @id @db.Uuid
+  partnerId       String   @map("partner_id") @db.Uuid
+  customerId      String   @map("customer_id") @db.Uuid
+  reason          String   @db.VarChar(500)
+  createdByUserId String?  @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  partner  Partner         @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  customer CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([partnerId, customerId])
+  @@index([customerId])
+  @@map("partner_customer_blocks")
 }
 
 model PartnerInfoMessage {
@@ -996,6 +1015,9 @@ model Ticket {
   engineerId         String?       @map("engineer_id") @db.Uuid
   rateCardSnapshot   Json          @map("rate_card_snapshot") @db.JsonB
   rateCardAcceptedAt DateTime      @map("rate_card_accepted_at") @db.Timestamptz(6)
+  allocatedAt        DateTime?     @map("allocated_at") @db.Timestamptz(6)
+  allocatedByUserId  String?       @map("allocated_by_user_id") @db.Uuid
+  allocationNote     String?       @map("allocation_note") @db.VarChar(500)
   cancelReason       String?       @map("cancel_reason") @db.VarChar(500)
   lastActionAt       DateTime      @default(now()) @map("last_action_at") @db.Timestamptz(6)
   version            Int           @default(1)

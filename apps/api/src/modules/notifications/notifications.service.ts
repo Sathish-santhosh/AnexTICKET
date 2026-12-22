@@ -28,7 +28,8 @@ function maskEmail(email: string): string {
 }
 
 /**
- * Sends customer notifications for ticket outbox events (SMS + email; push from Phase 6).
+ * Sends customer notifications for ticket outbox events (SMS + email; push from Phase 6),
+ * plus the partner-desk alert when a request is allocated (Phase 4a).
  * One `notification_deliveries` row per (event, user, channel) makes retries safe:
  * a channel that already has a row is never sent twice.
  */
@@ -52,10 +53,24 @@ export class NotificationsService {
       where: { id: payload.ticketId },
       include: {
         issueType: { select: { name: true } },
+        site: { select: { city: true } },
         customer: { include: { user: { select: { id: true, fullName: true, phone: true, email: true, preferredLanguage: true, status: true } } } },
       },
     });
     if (!ticket) return;
+
+    // Partner desk: told when a request is allocated to them (internal, not white-labelled)
+    if (payload.eventType === 'PARTNER_ALLOCATED' && payload.partnerId) {
+      await this.notifyPartnerUsers(outboxEventId, payload.partnerId, 'TICKET_ALLOCATED_PARTNER', {
+        ticketNo: payload.ticketNo,
+        productLine: payload.productLine.replace('_', ' '),
+        issueName: ticket.issueType.name,
+        priority: payload.priority,
+        city: ticket.site.city,
+        pincode: ticket.pincode,
+      });
+    }
+
     const user = ticket.customer.user;
     if (user.status !== 'ACTIVE') return;
 
@@ -88,6 +103,38 @@ export class NotificationsService {
       await this.deliverOnce(outboxEventId, user.id, NotificationChannel.EMAIL, code, maskEmail(user.email), () =>
         this.sendEmail(user.email as string, renderTemplate(email.subject ?? 'AnexSECURE update', vars), renderTemplate(email.body, vars)),
       );
+    }
+  }
+
+  /** Sends one template to every active user of a partner company (owner and managers). */
+  private async notifyPartnerUsers(
+    outboxEventId: string,
+    partnerId: string,
+    code: string,
+    vars: Record<string, string>,
+  ): Promise<void> {
+    const links = await this.prisma.partnerUser.findMany({
+      where: { partnerId, user: { status: 'ACTIVE' } },
+      select: { user: { select: { id: true, phone: true, email: true } } },
+    });
+    if (links.length === 0) return;
+    const templates = await this.prisma.notificationTemplate.findMany({
+      where: { code, isActive: true, language: 'en' },
+      orderBy: { version: 'desc' },
+    });
+    const sms = templates.find((t) => t.channel === 'SMS');
+    const email = templates.find((t) => t.channel === 'EMAIL');
+    for (const { user } of links) {
+      if (sms && user.phone) {
+        await this.deliverOnce(outboxEventId, user.id, NotificationChannel.SMS, code, maskPhone(user.phone), () =>
+          this.sendSms(user.phone as string, renderTemplate(sms.body, vars), sms.dltTemplateId, vars),
+        );
+      }
+      if (email && user.email) {
+        await this.deliverOnce(outboxEventId, user.id, NotificationChannel.EMAIL, code, maskEmail(user.email), () =>
+          this.sendEmail(user.email as string, renderTemplate(email.subject ?? 'New service request', vars), renderTemplate(email.body, vars)),
+        );
+      }
     }
   }
 

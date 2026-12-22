@@ -3,6 +3,7 @@ import {
   AdminTicketRealtimeEvent,
   CUSTOMER_STATUS_LABELS,
   CustomerTicketRealtimeEvent,
+  PartnerTicketRealtimeEvent,
   REALTIME_EVENTS,
   TicketStatus,
 } from '@anexticket/shared';
@@ -20,7 +21,7 @@ export class RealtimePublisher {
     await this.redis.client.publish(REALTIME_CHANNEL, JSON.stringify(msg));
   }
 
-  /** Fans a ticket outbox event out to the customer's room and the admin queue room. */
+  /** Fans a ticket outbox event out to the customer's room, the admin queue room and the allocated partner's room. */
   async publishTicketEvent(payload: TicketOutboxPayload): Promise<void> {
     const status = payload.status as TicketStatus;
     const customerEvent: CustomerTicketRealtimeEvent = {
@@ -39,6 +40,7 @@ export class RealtimePublisher {
       eventType: payload.eventType,
       at: payload.at,
     };
+    // White-label: the customer event is built field by field and never carries partnerId
     await Promise.all([
       this.publish({
         room: realtimeRooms.customer(payload.customerUserId),
@@ -50,6 +52,15 @@ export class RealtimePublisher {
         event: REALTIME_EVENTS.adminTicketUpdated,
         payload: adminEvent,
       }),
+      ...(payload.partnerId
+        ? [
+            this.publish({
+              room: realtimeRooms.partner(payload.partnerId),
+              event: REALTIME_EVENTS.partnerTicketUpdated,
+              payload: adminEvent satisfies PartnerTicketRealtimeEvent,
+            }),
+          ]
+        : []),
     ]);
     this.logger.debug(`Realtime ${payload.eventType} ${payload.ticketNo}`);
   }

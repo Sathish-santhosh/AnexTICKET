@@ -399,6 +399,23 @@ async function main() {
       subject: 'AnexSECURE request {{ticketNo}}: {{statusLabel}}',
       body: 'Hello {{customerName}},\n\nYour AnexSECURE request {{ticketNo}} was updated: {{statusLabel}}.{{noteLine}}\n\nTrack it any time in your AnexSECURE account.',
     },
+    // Phase 4a partner desk alert (internal: partners know AnexSECURE, customers never see partners)
+    {
+      code: 'TICKET_ALLOCATED_PARTNER',
+      channel: 'SMS',
+      language: 'en',
+      dltTemplateId: 'PENDING_DLT_REGISTRATION',
+      subject: null,
+      body: 'AnexSECURE allocated service request {{ticketNo}} ({{productLine}}, {{priority}}) in {{city}} {{pincode}} to you. Assign a verified engineer in the Service Desk.',
+    },
+    {
+      code: 'TICKET_ALLOCATED_PARTNER',
+      channel: 'EMAIL',
+      language: 'en',
+      dltTemplateId: null,
+      subject: 'New AnexSECURE service request {{ticketNo}} ({{priority}})',
+      body: 'AnexSECURE has allocated service request {{ticketNo}} to your company.\n\nProduct: {{productLine}}\nIssue: {{issueName}}\nPriority: {{priority}}\nLocation: {{city}} {{pincode}}\n\nOpen the Authorized Service Desk to assign a verified engineer.',
+    },
   ];
   for (const tpl of templates) {
     await prisma.notificationTemplate.upsert({
@@ -673,6 +690,63 @@ async function main() {
         acceptedTermsAt: new Date(),
       },
     });
+
+    // Phase 4a allocation demo (idempotent):
+    //  - Sentinel Vision (Tier A): T Nagar coverage 25 km, CCTV + ROUTER, one verified CCTV engineer -> eligible
+    //  - Kavach Eye (Tier B): Velachery coverage 10 km, CCTV, no verified engineer -> shown as ineligible
+    await prisma.partner.updateMany({
+      where: { id: partnerA.id, pincode: null },
+      data: { city: 'Chennai', state: 'Tamil Nadu', pincode: '600017' },
+    });
+    await prisma.partner.updateMany({
+      where: { id: partnerB.id, pincode: null },
+      data: { city: 'Chennai', state: 'Tamil Nadu', pincode: '600042' },
+    });
+    const demoCoverage = [
+      { partnerId: partnerA.id, pincode: '600017', label: 'T Nagar', radiusKm: 25, latitude: 13.0418, longitude: 80.2341 },
+      { partnerId: partnerB.id, pincode: '600042', label: 'Velachery', radiusKm: 10, latitude: 12.9815, longitude: 80.218 },
+    ];
+    for (const c of demoCoverage) {
+      await prisma.partnerCoverage.upsert({
+        where: { partnerId_pincode: { partnerId: c.partnerId, pincode: c.pincode } },
+        update: {},
+        create: { id: newId(), ...c },
+      });
+    }
+    const demoServices = [
+      { partnerId: partnerA.id, serviceCategoryCode: 'CCTV', experienceYears: 8 },
+      { partnerId: partnerA.id, serviceCategoryCode: 'ROUTER', experienceYears: 5 },
+      { partnerId: partnerB.id, serviceCategoryCode: 'CCTV', experienceYears: 4 },
+    ];
+    for (const s of demoServices) {
+      await prisma.partnerService.upsert({
+        where: { partnerId_serviceCategoryCode: { partnerId: s.partnerId, serviceCategoryCode: s.serviceCategoryCode } },
+        update: {},
+        create: { id: newId(), ...s },
+      });
+    }
+    const demoEngineerUser = await prisma.user.findUnique({ where: { phone: '+919000000020' } });
+    if (demoEngineerUser) {
+      const engineer = await prisma.engineer.upsert({
+        where: { userId: demoEngineerUser.id },
+        update: {},
+        create: {
+          id: newId(),
+          partnerId: partnerA.id,
+          userId: demoEngineerUser.id,
+          anexEngineerId: 'AXE-DEMO0001',
+          fullName: demoEngineerUser.fullName,
+          phone: '+919000000020',
+          verificationStatus: 'VERIFIED',
+          verifiedAt: new Date(),
+        },
+      });
+      await prisma.engineerSkill.upsert({
+        where: { engineerId_serviceCategoryCode: { engineerId: engineer.id, serviceCategoryCode: 'CCTV' } },
+        update: {},
+        create: { id: newId(), partnerId: engineer.partnerId, engineerId: engineer.id, serviceCategoryCode: 'CCTV' },
+      });
+    }
 
     // Genesis audit record (if table empty)
     const auditCount = await prisma.auditLog.count();

@@ -2,8 +2,10 @@ import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, ParseUUIDP
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   adminTicketListQuerySchema,
+  allocateTicketSchema,
   cancelTicketSchema,
   createTicketSchema,
+  partnerCandidatesQuerySchema,
   presignTicketPhotoSchema,
   ticketListQuerySchema,
 } from '@anexticket/shared';
@@ -13,6 +15,7 @@ import { ReqMeta } from '../../common/decorators/request-meta.decorator';
 import { AppException } from '../../common/exceptions/app-exception';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AuthenticatedPrincipal, RequestMeta } from '../../common/types/auth-principal';
+import { TicketAllocationService } from './ticket-allocation.service';
 import { TicketsService } from './tickets.service';
 
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
@@ -112,7 +115,10 @@ export class TicketsController {
 @ApiBearerAuth()
 @Controller('admin/tickets')
 export class AdminTicketsController {
-  constructor(private readonly tickets: TicketsService) {}
+  constructor(
+    private readonly tickets: TicketsService,
+    private readonly allocation: TicketAllocationService,
+  ) {}
 
   @Get()
   @RequirePermissions('ticket:read_all')
@@ -147,5 +153,31 @@ export class AdminTicketsController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.tickets.cancelByAdmin(user.userId, ticketId, body.reason, meta);
+  }
+
+  @Get(':ticketId/partner-candidates')
+  @RequirePermissions('ticket:allocate_partner')
+  @ApiOperation({
+    summary: 'Verified partners near the site (10 / 25 / 50 km rings), eligible first',
+  })
+  partnerCandidates(
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Query(new ZodValidationPipe(partnerCandidatesQuerySchema)) query: z.output<typeof partnerCandidatesQuerySchema>,
+  ) {
+    return this.allocation.searchCandidates(ticketId, query.includeIneligible);
+  }
+
+  @Post(':ticketId/allocate')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:allocate_partner')
+  @ApiOperation({ summary: 'Allocate a request in triage to an eligible partner (ADMIN_TRIAGE -> ALLOCATED)' })
+  async allocate(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(allocateTicketSchema)) body: z.output<typeof allocateTicketSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.allocation.allocate(user.userId, ticketId, body, meta);
+    return this.tickets.getForAdmin(ticketId);
   }
 }

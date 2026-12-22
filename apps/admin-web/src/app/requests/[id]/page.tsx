@@ -26,6 +26,7 @@ import {
   type AdminTicketDetail,
 } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
+import { AllocatedPartnerCard, AllocationPanel } from '@/components/allocation-panel';
 import {
   PriorityBadge,
   PRODUCT_LABEL,
@@ -79,6 +80,7 @@ export default function AdminRequestDetailPage() {
           <Detail
             t={ticket.data}
             canCancel={ticket.data.canCancel && hasPermission('ticket:cancel')}
+            canAllocate={ticket.data.canAllocate && hasPermission('ticket:allocate_partner')}
             onCancel={() => setCancelOpen(true)}
           />
         )}
@@ -93,10 +95,12 @@ export default function AdminRequestDetailPage() {
 function Detail({
   t,
   canCancel,
+  canAllocate,
   onCancel,
 }: {
   t: AdminTicketDetail;
   canCancel: boolean;
+  canAllocate: boolean;
   onCancel: () => void;
 }) {
   const mapsUrl = `https://www.openstreetmap.org/?mlat=${t.site.latitude}&mlon=${t.site.longitude}#map=17/${t.site.latitude}/${t.site.longitude}`;
@@ -118,14 +122,14 @@ function Detail({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled
-              title="Partner allocation arrives in Phase 4"
-              className="inline-flex min-h-[40px] cursor-not-allowed items-center gap-1.5 rounded-xl border border-line bg-canvas-muted px-3.5 text-xs font-bold text-ink-400"
-            >
-              <Share2 className="h-4 w-4" /> Allocate partner · Phase 4
-            </button>
+            {canAllocate && (
+              <a
+                href="#allocate"
+                className="btn-royal inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold"
+              >
+                <Share2 className="h-4 w-4" /> Allocate partner
+              </a>
+            )}
             {canCancel && (
               <button
                 type="button"
@@ -146,6 +150,8 @@ function Detail({
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="space-y-5 xl:col-span-7">
+          {canAllocate && <AllocationPanel t={t} />}
+
           {/* Problem */}
           <section className="at-card rounded-2xl p-5">
             <h2 className="text-sm font-bold text-ink-950">Problem reported</h2>
@@ -237,6 +243,8 @@ function Detail({
         </div>
 
         <div className="space-y-5 xl:col-span-5">
+          <AllocatedPartnerCard t={t} />
+
           {/* Customer */}
           <section className="at-card rounded-2xl p-5">
             <h2 className="text-sm font-bold text-ink-950">Customer</h2>

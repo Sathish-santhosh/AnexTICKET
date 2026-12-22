@@ -19,6 +19,7 @@ export const REALTIME_CHANNEL = 'anexticket:realtime';
 export const realtimeRooms = {
   customer: (userId: string) => `customer:${userId}`,
   adminTickets: 'admin:tickets',
+  partner: (partnerId: string) => `partner:${partnerId}`,
 } as const;
 
 export interface RealtimeMessage {
@@ -104,6 +105,14 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnMo
     }
     if (principal.userType === 'ADMIN' && principal.permissions.includes('ticket:read_all')) {
       rooms.push(realtimeRooms.adminTickets);
+    }
+    // Partner desk users get their own company's allocations only
+    if (
+      principal.userType === 'PARTNER_USER' &&
+      principal.partnerId &&
+      principal.permissions.includes('ticket:assign_engineer')
+    ) {
+      rooms.push(realtimeRooms.partner(principal.partnerId));
     }
     if (rooms.length === 0) {
       client.emit('realtime.error', { code: 'FORBIDDEN', message: 'No live updates for this account' });

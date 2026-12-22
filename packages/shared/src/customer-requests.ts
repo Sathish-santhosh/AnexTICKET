@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { CUSTOMER_STATUS_LABELS, PRODUCT_LINES, Priority, ProductLine, TicketStatus } from './enums';
 import { emailSchema, indianPhoneSchema, optionalGstinSchema, pincodeSchema } from './schemas';
+import type { TicketAllocationDto } from './allocation';
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -420,6 +421,8 @@ export interface AdminTicketSummary {
   preferredSlot: PreferredSlot;
   createdAt: string;
   ageMinutes: number;
+  /** Allocated partner's display name (admin only), null while in triage. */
+  partnerName: string | null;
 }
 
 export interface AdminTicketTimelineEntry {
@@ -465,6 +468,10 @@ export interface AdminTicketDetail extends AdminTicketSummary {
   timeline: AdminTicketTimelineEntry[];
   cancelReason: string | null;
   canCancel: boolean;
+  /** Optimistic-lock version; send back as expectedVersion when allocating. */
+  version: number;
+  allocation: TicketAllocationDto | null;
+  canAllocate: boolean;
 }
 
 export interface TicketPhotoUploadTicket {
@@ -493,6 +500,8 @@ export const REALTIME_EVENTS = {
   customerTicketUpdated: 'customer.ticket.updated',
   /** Server -> admin: a request entered or changed in the triage queue. */
   adminTicketUpdated: 'admin.ticket.updated',
+  /** Server -> partner desk: a request was allocated to (or taken from) your company. */
+  partnerTicketUpdated: 'partner.ticket.updated',
 } as const;
 
 export interface CustomerTicketRealtimeEvent {
@@ -512,3 +521,6 @@ export interface AdminTicketRealtimeEvent {
   eventType: string;
   at: string;
 }
+
+/** Same shape as the admin event; only sent to the allocated partner's room. */
+export type PartnerTicketRealtimeEvent = AdminTicketRealtimeEvent;

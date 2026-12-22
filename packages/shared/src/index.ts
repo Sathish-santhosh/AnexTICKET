@@ -9,3 +9,4 @@ export * from './api-types';
 export * from './brand';
 export * from './countries';
 export * from './customer-requests';
+export * from './allocation';
