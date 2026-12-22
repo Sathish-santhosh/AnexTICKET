@@ -86,6 +86,20 @@ jobs:
         run: pnpm test
       - name: Production build
         run: pnpm build
+      - name: Start LocalStack S3 + Mailpit for e2e
+        env:
+          POSTGRES_PASSWORD: unused-in-ci # only needed for compose interpolation; postgres comes from services
+        run: |
+          docker compose -f infra/docker/docker-compose.local.yml --profile s3 up -d --wait localstack mailpit
+          for i in $(seq 1 30); do
+            curl -sf -o /dev/null -I http://localhost:4566/anexticket-local-ticket-media && break
+            sleep 2
+          done
+      - name: API e2e tests
+        env:
+          E2E_DATABASE_URL: ${{ env.DATABASE_URL }}
+          E2E_REDIS_URL: redis://localhost:6379/1
+        run: pnpm test:e2e
       - name: Dependency audit (high/critical)
         run: pnpm audit --audit-level=high || true
 

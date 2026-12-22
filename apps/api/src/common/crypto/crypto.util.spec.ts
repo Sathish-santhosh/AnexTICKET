@@ -21,7 +21,10 @@ describe('Crypto & TOTP utilities', () => {
   it('fails decryption if ciphertext is tampered with', () => {
     const encrypted = encryptSecret('sensitive-data', key);
     const parts = encrypted.split('.');
-    parts[2] = parts[2].slice(0, -1) + (parts[2].endsWith('A') ? 'B' : 'A');
+    // Flip a bit in the first ciphertext byte (the last base64url char may only carry padding bits).
+    const data = Buffer.from(parts[2], 'base64url');
+    data[0] ^= 0x01;
+    parts[2] = data.toString('base64url');
     expect(() => decryptSecret(parts.join('.'), key)).toThrow();
   });
 
