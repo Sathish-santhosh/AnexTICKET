@@ -16,10 +16,14 @@ import {
   MapPin,
   Phone,
   Share2,
+  ShieldCheck,
   UserRound,
 } from 'lucide-react';
 import {
+  adminCompletionOverrideSchema,
   cancelTicketSchema,
+  COMPLETION_OTP_MAX_ATTEMPTS,
+  HOLD_REASON_LABELS,
   formatRupees,
   PREFERRED_SLOT_LABELS,
   RATE_CARD_UNIT_LABELS,
@@ -39,6 +43,7 @@ import {
   useAdminCancelTicket,
   useAdminTicketPhotoUrl,
   useAdminTicketQuery,
+  useCompleteOverride,
   useLiveAdminTickets,
 } from '@/lib/ticket-hooks';
 
@@ -81,6 +86,7 @@ export default function AdminRequestDetailPage() {
             t={ticket.data}
             canCancel={ticket.data.canCancel && hasPermission('ticket:cancel')}
             canAllocate={ticket.data.canAllocate && hasPermission('ticket:allocate_partner')}
+            canOverride={ticket.data.field.canOverrideCompletion && hasPermission('ticket:complete_override')}
             onCancel={() => setCancelOpen(true)}
           />
         )}
@@ -96,11 +102,13 @@ function Detail({
   t,
   canCancel,
   canAllocate,
+  canOverride,
   onCancel,
 }: {
   t: AdminTicketDetail;
   canCancel: boolean;
   canAllocate: boolean;
+  canOverride: boolean;
   onCancel: () => void;
 }) {
   const mapsUrl = `https://www.openstreetmap.org/?mlat=${t.site.latitude}&mlon=${t.site.longitude}#map=17/${t.site.latitude}/${t.site.longitude}`;
@@ -151,6 +159,7 @@ function Detail({
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="space-y-5 xl:col-span-7">
           {canAllocate && <AllocationPanel t={t} />}
+          <FieldVisitCard t={t} canOverride={canOverride} />
 
           {/* Problem */}
           <section className="at-card rounded-2xl p-5">
@@ -395,6 +404,167 @@ function Thumb({ ticketId, photoId, name }: { ticketId: string; photoId: string;
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={url.data} alt={name} className="h-full w-full object-cover" />
     </a>
+  );
+}
+
+/** Phase 4c: what happened on site, and the audited completion override. */
+function FieldVisitCard({ t, canOverride }: { t: AdminTicketDetail; canOverride: boolean }) {
+  const [open, setOpen] = useState(false);
+  const f = t.field;
+  const hasVisit =
+    f.reachedAt || f.workPhotos.length > 0 || f.hold || f.workNotes || f.completionOtpSentAt || f.completedAt;
+  if (!hasVisit) return null;
+  const before = f.workPhotos.filter((p) => p.stage === 'BEFORE');
+  const after = f.workPhotos.filter((p) => p.stage === 'AFTER');
+  return (
+    <section className="at-card rounded-2xl p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h2 className="text-sm font-bold text-ink-950">Field visit</h2>
+        {canOverride && (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-line bg-canvas-card px-3 text-xs font-bold text-navy-700 transition hover:bg-navy-50"
+          >
+            <ShieldCheck className="h-4 w-4" /> Complete without OTP
+          </button>
+        )}
+      </div>
+      <dl className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+        {f.reachedAt && (
+          <div>
+            <dt className="font-bold text-ink-500">GPS check-in</dt>
+            <dd className="mt-0.5 text-ink-950">
+              {new Date(f.reachedAt).toLocaleString('en-IN')}
+              {f.reachedDistanceM !== null && <span className="text-ink-500"> · {f.reachedDistanceM} m from pin</span>}
+            </dd>
+          </div>
+        )}
+        {f.completionOtpSentAt && (
+          <div>
+            <dt className="font-bold text-ink-500">Completion OTP</dt>
+            <dd className="mt-0.5 text-ink-950">
+              Sent {new Date(f.completionOtpSentAt).toLocaleString('en-IN')} ·{' '}
+              <span className={f.completionOtpAttempts >= COMPLETION_OTP_MAX_ATTEMPTS ? 'font-bold text-signalRed-700' : ''}>
+                {f.completionOtpAttempts}/{COMPLETION_OTP_MAX_ATTEMPTS} wrong attempts
+              </span>
+            </dd>
+          </div>
+        )}
+        {f.hold && (
+          <div className="sm:col-span-2">
+            <dt className="font-bold text-ink-500">On hold</dt>
+            <dd className="mt-0.5 text-ink-950">
+              {HOLD_REASON_LABELS[f.hold.reason]}
+              {f.hold.note ? ` — ${f.hold.note}` : ''}
+            </dd>
+          </div>
+        )}
+        {f.workNotes && (
+          <div className="sm:col-span-2">
+            <dt className="font-bold text-ink-500">Engineer&apos;s work notes</dt>
+            <dd className="mt-0.5 whitespace-pre-line text-ink-950">{f.workNotes}</dd>
+          </div>
+        )}
+        {f.completedAt && (
+          <div className="sm:col-span-2">
+            <dt className="font-bold text-ink-500">Completed</dt>
+            <dd className="mt-0.5 text-ink-950">
+              {new Date(f.completedAt).toLocaleString('en-IN')}
+              {f.completionOverrideReason ? (
+                <span className="text-ink-700"> · override by AnexSECURE: {f.completionOverrideReason}</span>
+              ) : (
+                <span className="text-ink-500"> · customer OTP</span>
+              )}
+            </dd>
+          </div>
+        )}
+      </dl>
+      {[
+        { label: 'Before', list: before },
+        { label: 'After', list: after },
+      ].map(
+        (g) =>
+          g.list.length > 0 && (
+            <div key={g.label} className="mt-4">
+              <h3 className="text-xs font-bold text-ink-900">
+                {g.label} photos ({g.list.length})
+              </h3>
+              <div className="mt-2 flex flex-wrap gap-2.5">
+                {g.list.map((p) => (
+                  <Thumb key={p.id} ticketId={t.id} photoId={p.id} name={p.fileName} />
+                ))}
+              </div>
+            </div>
+          ),
+      )}
+      {open && <OverrideDialog ticketId={t.id} onClose={() => setOpen(false)} />}
+    </section>
+  );
+}
+
+function OverrideDialog({ ticketId, onClose }: { ticketId: string; onClose: () => void }) {
+  const override = useCompleteOverride(ticketId);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = adminCompletionOverrideSchema.safeParse({ reason });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'Reason required');
+      return;
+    }
+    setError(null);
+    const done = await override.mutateAsync(parsed.data).catch(() => null);
+    if (done) onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="override-title">
+      <div className="absolute inset-0 bg-scrim/55 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      <form onSubmit={submit} className="at-card relative z-10 w-full max-w-md space-y-4 rounded-2xl p-5" noValidate>
+        <div>
+          <h2 id="override-title" className="text-base font-bold text-ink-950">
+            Complete without the customer&apos;s OTP?
+          </h2>
+          <p className="mt-0.5 text-xs text-ink-500">
+            Use only after confirming with the customer (e.g. a recorded call). Your name and reason go to the audit log.
+          </p>
+        </div>
+        <label className="block text-xs font-bold text-ink-900">
+          Reason
+          <textarea
+            autoFocus
+            rows={3}
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            aria-invalid={Boolean(error)}
+            className="mt-1.5 w-full resize-none rounded-xl border border-line bg-canvas-muted px-3 py-2 text-sm font-normal text-ink-950 focus:border-navy-500 focus:outline-none"
+          />
+        </label>
+        {(error || override.isError) && (
+          <p className="text-[11px] font-semibold text-signalRed-700">{error ?? override.error?.message}</p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-line px-4 py-2 text-xs font-bold text-ink-700 hover:bg-canvas-muted"
+          >
+            Back
+          </button>
+          <button
+            type="submit"
+            disabled={override.isPending}
+            className="btn-royal inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
+          >
+            {override.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Mark completed
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 

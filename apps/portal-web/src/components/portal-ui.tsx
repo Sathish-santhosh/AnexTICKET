@@ -55,13 +55,22 @@ export function statusShortLabel(status: TicketStatus): string {
   return STATUS_SHORT[status];
 }
 
-export function StatusChip({ status, className = '' }: { status: TicketStatus; className?: string }) {
+export function StatusChip({
+  status,
+  className = '',
+  label,
+}: {
+  status: TicketStatus;
+  className?: string;
+  /** Overrides the customer wording (e.g. the engineer app's labels). */
+  label?: string;
+}) {
   return (
     <span
       className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${TONE_CLASS[STATUS_TONE[status]]} ${className}`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
-      {STATUS_SHORT[status]}
+      {label ?? STATUS_SHORT[status]}
     </span>
   );
 }

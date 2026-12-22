@@ -20,6 +20,7 @@ export const realtimeRooms = {
   customer: (userId: string) => `customer:${userId}`,
   adminTickets: 'admin:tickets',
   partner: (partnerId: string) => `partner:${partnerId}`,
+  engineer: (userId: string) => `engineer:${userId}`,
 } as const;
 
 export interface RealtimeMessage {
@@ -113,6 +114,10 @@ export class RealtimeGateway implements OnGatewayInit, OnGatewayConnection, OnMo
       principal.permissions.includes('ticket:assign_engineer')
     ) {
       rooms.push(realtimeRooms.partner(principal.partnerId));
+    }
+    // Field engineers get their own jobs only
+    if (principal.userType === 'ENGINEER' && principal.permissions.includes('ticket:read_assigned')) {
+      rooms.push(realtimeRooms.engineer(principal.userId));
     }
     if (rooms.length === 0) {
       client.emit('realtime.error', { code: 'FORBIDDEN', message: 'No live updates for this account' });

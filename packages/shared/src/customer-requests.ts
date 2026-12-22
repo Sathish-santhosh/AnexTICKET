@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { CUSTOMER_STATUS_LABELS, PRODUCT_LINES, Priority, ProductLine, TicketStatus } from './enums';
 import { emailSchema, indianPhoneSchema, optionalGstinSchema, pincodeSchema } from './schemas';
 import type { TicketAllocationDto } from './allocation';
+import type { CustomerCompletionDto, HoldReason, WorkPhotoDto } from './field-flow';
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -402,6 +403,10 @@ export interface CustomerTicketDetail extends CustomerTicketSummary {
   engineer: { firstName: string; anexEngineerId: string } | null;
   canCancel: boolean;
   canAddPhotos: boolean;
+  /** Before/after photos the engineer took on site (Phase 4c). */
+  workPhotos: WorkPhotoDto[];
+  /** Filled from PENDING_CONFIRMATION on. */
+  completion: CustomerCompletionDto | null;
 }
 
 export interface AdminTicketSummary {
@@ -474,6 +479,22 @@ export interface AdminTicketDetail extends AdminTicketSummary {
   canAllocate: boolean;
   /** Engineer the partner assigned (admin sees full name and phone). */
   engineer: { id: string; fullName: string; anexEngineerId: string; phone: string } | null;
+  /** Field visit (Phase 4c). */
+  field: AdminFieldVisitDto;
+}
+
+export interface AdminFieldVisitDto {
+  workPhotos: WorkPhotoDto[];
+  hold: { reason: HoldReason; note: string | null } | null;
+  workNotes: string | null;
+  reachedAt: string | null;
+  reachedDistanceM: number | null;
+  completionOtpSentAt: string | null;
+  completionOtpAttempts: number;
+  completedAt: string | null;
+  completionOverrideReason: string | null;
+  /** PENDING_CONFIRMATION only; needs ticket:complete_override. */
+  canOverrideCompletion: boolean;
 }
 
 export interface TicketPhotoUploadTicket {
@@ -504,6 +525,8 @@ export const REALTIME_EVENTS = {
   adminTicketUpdated: 'admin.ticket.updated',
   /** Server -> partner desk: a request was allocated to (or taken from) your company. */
   partnerTicketUpdated: 'partner.ticket.updated',
+  /** Server -> field engineer: one of your jobs changed (assigned, cancelled, confirmed). */
+  engineerJobUpdated: 'engineer.job.updated',
 } as const;
 
 export interface CustomerTicketRealtimeEvent {
@@ -526,3 +549,6 @@ export interface AdminTicketRealtimeEvent {
 
 /** Same shape as the admin event; only sent to the allocated partner's room. */
 export type PartnerTicketRealtimeEvent = AdminTicketRealtimeEvent;
+
+/** Same shape as the admin event; only sent to the assigned engineer's room. */
+export type EngineerJobRealtimeEvent = AdminTicketRealtimeEvent;

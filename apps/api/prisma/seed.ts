@@ -433,6 +433,23 @@ async function main() {
       subject: 'New AnexSECURE job {{ticketNo}} ({{priority}})',
       body: 'A new AnexSECURE job is assigned to you.\n\nJob: {{ticketNo}}\nProduct: {{productLine}}\nIssue: {{issueName}}\nPriority: {{priority}}\nLocation: {{city}} {{pincode}}\n\nOpen the AnexSECURE engineer app for the site address and customer contact.',
     },
+    // Phase 4c customer completion OTP (white-label: AnexSECURE only)
+    {
+      code: 'TICKET_COMPLETION_OTP_CUSTOMER',
+      channel: 'SMS',
+      language: 'en',
+      dltTemplateId: 'PENDING_DLT_REGISTRATION',
+      subject: null,
+      body: 'AnexSECURE: service for request {{ticketNo}} is done. To confirm, share OTP {{otp}} with the engineer or enter it in the AnexSECURE portal. Valid 24 hours. Do not share it if the work is not done.',
+    },
+    {
+      code: 'TICKET_COMPLETION_OTP_CUSTOMER',
+      channel: 'EMAIL',
+      language: 'en',
+      dltTemplateId: null,
+      subject: 'Confirm your AnexSECURE service {{ticketNo}}',
+      body: 'Hi {{customerName}},\n\nOur engineer has finished the work on your request {{ticketNo}} ({{issueName}}).\n\nYour completion code: {{otp}}\n\nShare it with the engineer on site, or enter it in the AnexSECURE portal under the request. The code is valid for 24 hours.\n\nIf the work is not done, do not share the code. Reply to this email or call AnexSECURE support.\n\nTeam AnexSECURE',
+    },
   ];
   for (const tpl of templates) {
     await prisma.notificationTemplate.upsert({

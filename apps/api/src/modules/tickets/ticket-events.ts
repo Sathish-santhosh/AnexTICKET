@@ -16,6 +16,8 @@ export interface TicketOutboxPayload {
   customerUserId: string;
   /** Allocated partner (internal routing only: never forwarded to customers). */
   partnerId?: string | null;
+  /** Assigned engineer's user (internal routing only: never forwarded to customers). */
+  engineerUserId?: string | null;
   fromStatus: TicketStatus | null;
   status: TicketStatus;
   priority: string;

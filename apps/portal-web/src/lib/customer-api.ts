@@ -264,6 +264,22 @@ export function useUploadTicketPhotos(ticketId: string) {
   });
 }
 
+/** Confirms the engineer finished, with the completion OTP from SMS (PENDING_CONFIRMATION -> COMPLETED). */
+export function useConfirmCompletion(ticketId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (otp: string) =>
+      (await apiRequest<CustomerTicketDetail>(`/tickets/${ticketId}/confirm-completion`, { method: 'POST', ...json({ otp }) }))
+        .data,
+    onSuccess: (ticket) => {
+      qc.setQueryData(customerKeys.ticket(ticketId), ticket);
+      void qc.invalidateQueries({ queryKey: customerKeys.tickets() });
+    },
+    // A wrong code uses up an attempt: refresh the counter
+    onError: () => void qc.invalidateQueries({ queryKey: customerKeys.ticket(ticketId) }),
+  });
+}
+
 export async function fetchTicketPhotoUrl(ticketId: string, photoId: string): Promise<string> {
   return (await apiRequest<{ url: string; expiresInSeconds: number }>(`/tickets/${ticketId}/photos/${photoId}/url`))
     .data.url;

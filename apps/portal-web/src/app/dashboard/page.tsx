@@ -22,13 +22,14 @@ import { useCustomerDevices, useCustomerSites, useMyTickets } from '@/lib/custom
 import { useRootBackGuard } from '@/lib/use-root-back-guard';
 
 const ROADMAP_CUSTOMER = [
-  { phase: 'Phase 4', status: 'Next', title: 'Track your AnexSECURE certified engineer live, approve quotes & confirm with OTP' },
+  { phase: 'Phase 4', status: 'Live', title: 'Live engineer status, before/after photos & completion OTP' },
+  { phase: 'Phase 4', status: 'Next', title: 'Approve quotes, rate your visit & SLA tracking' },
   { phase: 'Phase 5', status: 'Planned', title: 'Service history, ratings, reopen & 30-day workmanship warranty' },
 ];
 
 const ROADMAP_ENGINEER = [
-  { phase: 'Phase 4', status: 'Next', title: 'Assigned visits for CCTV, Routers, Firewalls & OT Shield' },
-  { phase: 'Phase 4', status: 'Planned', title: 'GPS arrival check, before/after photos, quote capture & completion OTP' },
+  { phase: 'Phase 4', status: 'Live', title: 'My jobs: GPS check-in, before/after photos & completion OTP' },
+  { phase: 'Phase 4', status: 'Next', title: 'Quote capture, SLA timers & job reassignment' },
   { phase: 'Phase 5', status: 'Planned', title: 'Offline-ready visit sync & job history' },
 ];
 
@@ -258,8 +259,14 @@ function EngineerHero({ name }: { name?: string }) {
           {name ?? <Skeleton className="inline-block h-7 w-40 bg-white/20" />}
         </div>
         <div className="mt-1 text-xs text-white/75">
-          Assigned visits arrive here in Phase 4. Meanwhile, use the coverage lookup below.
+          Your assigned visits, GPS check-in, photos and completion codes live under My jobs.
         </div>
+        <Link
+          href="/jobs"
+          className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-navy-900 shadow-sm transition hover:bg-white/90"
+        >
+          Open my jobs <ArrowRight className="h-4 w-4" />
+        </Link>
       </div>
     </section>
   );

@@ -332,6 +332,7 @@ export class PartnerTicketsService {
         ticketNo: ticket.ticketNo,
         customerUserId: ticket.customer.userId,
         partnerId,
+        engineerUserId: engineer.userId,
         fromStatus: ticket.status,
         status: TicketStatus.ENGINEER_ASSIGNED,
         priority: ticket.priority,

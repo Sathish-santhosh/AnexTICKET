@@ -4,8 +4,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useIsFetching } from '@tanstack/react-query';
-import { BellRing, Building2, ClipboardList, LayoutDashboard, LogOut, ShieldCheck, UserRound, X } from 'lucide-react';
-import type { CustomerTicketRealtimeEvent } from '@anexticket/shared';
+import { BellRing, Building2, ClipboardList, LayoutDashboard, LogOut, ShieldCheck, UserRound, Wrench, X } from 'lucide-react';
+import { ENGINEER_STATUS_LABELS, type CustomerTicketRealtimeEvent, type EngineerJobRealtimeEvent } from '@anexticket/shared';
+import { useLiveJobs } from '@/lib/engineer-api';
 import { useAuth } from '@/lib/auth-context';
 import { useLiveTickets } from '@/lib/use-live-tickets';
 import { statusShortLabel } from '@/components/portal-ui';
@@ -16,6 +17,18 @@ const CUSTOMER_NAV = [
   { href: '/sites', label: 'Sites & devices', short: 'Sites', icon: Building2 },
   { href: '/profile', label: 'Profile', icon: UserRound },
 ] as const;
+
+const ENGINEER_NAV = [
+  { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
+  { href: '/jobs', label: 'My jobs', short: 'Jobs', icon: Wrench },
+] as const;
+
+interface ToastItem {
+  ticketNo: string;
+  title: string;
+  body: string;
+  href: string;
+}
 
 function isActive(pathname: string, href: string): boolean {
   return href === '/dashboard' ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
@@ -28,28 +41,51 @@ function isActive(pathname: string, href: string): boolean {
 export function PortalShell({
   children,
   customerOnly = true,
+  engineerOnly = false,
 }: {
   children: React.ReactNode;
   /** Pages for customers only (requests, sites, profile). Engineers are sent to the dashboard. */
   customerOnly?: boolean;
+  /** Pages for field engineers only (jobs). Customers are sent to the dashboard. */
+  engineerOnly?: boolean;
 }) {
   const { user, loading, roleHint, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const isFetching = useIsFetching();
-  const [toast, setToast] = useState<CustomerTicketRealtimeEvent | null>(null);
+  const [toast, setToast] = useState<ToastItem | null>(null);
 
   const effectiveRole = user?.userType ?? roleHint;
   const isCustomer = effectiveRole !== 'ENGINEER';
+  const navItems = isCustomer ? CUSTOMER_NAV : ENGINEER_NAV;
+  const wrongAudience = Boolean(
+    user && ((customerOnly && user.userType !== 'CUSTOMER') || (engineerOnly && user.userType !== 'ENGINEER')),
+  );
   const workspaceLabel = isCustomer ? 'AnexSECURE Support Portal' : 'AnexSECURE Field Engineer Hub';
 
   useEffect(() => {
     if (!loading && !user) router.replace('/');
-    else if (!loading && user && customerOnly && user.userType !== 'CUSTOMER') router.replace('/dashboard');
-  }, [loading, user, customerOnly, router]);
+    else if (!loading && wrongAudience) router.replace('/dashboard');
+  }, [loading, user, wrongAudience, router]);
 
-  const onUpdate = useCallback((event: CustomerTicketRealtimeEvent) => setToast(event), []);
-  const liveStatus = useLiveTickets(Boolean(user && user.userType === 'CUSTOMER'), onUpdate);
+  const onCustomerUpdate = useCallback(
+    (e: CustomerTicketRealtimeEvent) =>
+      setToast({ ticketNo: e.ticketNo, title: statusShortLabel(e.status), body: e.statusLabel, href: `/requests/${e.ticketId}` }),
+    [],
+  );
+  const onJobUpdate = useCallback(
+    (e: EngineerJobRealtimeEvent) =>
+      setToast({
+        ticketNo: e.ticketNo,
+        title: ENGINEER_STATUS_LABELS[e.status],
+        body: e.eventType === 'ENGINEER_ASSIGNED' ? 'New job assigned to you' : 'Job updated',
+        href: `/jobs/${e.ticketId}`,
+      }),
+    [],
+  );
+  const customerLive = useLiveTickets(Boolean(user && user.userType === 'CUSTOMER'), onCustomerUpdate);
+  const engineerLive = useLiveJobs(Boolean(user && user.userType === 'ENGINEER'), onJobUpdate);
+  const liveStatus = isCustomer ? customerLive : engineerLive;
 
   useEffect(() => {
     if (!toast) return;
@@ -58,7 +94,7 @@ export function PortalShell({
   }, [toast]);
 
   if (!loading && !user) return null;
-  if (!loading && user && customerOnly && user.userType !== 'CUSTOMER') return null;
+  if (!loading && wrongAudience) return null;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -77,9 +113,9 @@ export function PortalShell({
             </div>
           </Link>
 
-          {isCustomer && (
+          {(isCustomer || user) && (
             <nav aria-label="Portal sections" className="hidden items-center gap-1 md:flex">
-              {CUSTOMER_NAV.map((item) => {
+              {navItems.map((item) => {
                 const active = isActive(pathname, item.href);
                 const Icon = item.icon;
                 return (
@@ -100,10 +136,10 @@ export function PortalShell({
           )}
 
           <div className="flex shrink-0 items-center gap-2">
-            {isCustomer && user && (
+            {user && (
               <span
                 role="status"
-                title={liveStatus === 'live' ? 'Your requests update live' : 'Reconnecting live updates…'}
+                title={liveStatus === 'live' ? (isCustomer ? 'Your requests update live' : 'Your jobs update live') : 'Reconnecting live updates…'}
                 className={`hidden items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold ring-1 sm:inline-flex ${
                   liveStatus === 'live'
                     ? 'bg-tealBrand-50 text-tealBrand-700 ring-tealBrand-100'
@@ -135,17 +171,17 @@ export function PortalShell({
       </header>
 
       <main data-lenis-prevent className="custom-scrollbar flex-1 overflow-y-auto">
-        <div className={`mx-auto max-w-6xl p-4 sm:p-6 lg:py-8 ${isCustomer ? 'pb-24 md:pb-8' : ''}`}>{children}</div>
+        <div className={`mx-auto max-w-6xl p-4 sm:p-6 lg:py-8 ${isCustomer || user ? 'pb-24 md:pb-8' : ''}`}>{children}</div>
       </main>
 
       {/* Phone / small tablet: bottom tab bar */}
-      {isCustomer && (
+      {(isCustomer || user) && (
         <nav
           aria-label="Portal sections"
           className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
         >
-          <div className="mx-auto grid max-w-md grid-cols-4">
-            {CUSTOMER_NAV.map((item) => {
+          <div className={`mx-auto grid max-w-md ${navItems.length === 4 ? 'grid-cols-4' : 'grid-cols-2'}`}>
+            {navItems.map((item) => {
               const active = isActive(pathname, item.href);
               const Icon = item.icon;
               return (
@@ -177,11 +213,11 @@ export function PortalShell({
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-navy-50 text-navy-900">
             <BellRing className="h-4 w-4" />
           </span>
-          <Link href={`/requests/${toast.ticketId}`} onClick={() => setToast(null)} className="min-w-0 flex-1">
+          <Link href={toast.href} onClick={() => setToast(null)} className="min-w-0 flex-1">
             <div className="text-xs font-bold text-ink-950">
-              {toast.ticketNo} · {statusShortLabel(toast.status)}
+              {toast.ticketNo} · {toast.title}
             </div>
-            <div className="mt-0.5 text-[11px] text-ink-500">{toast.statusLabel}</div>
+            <div className="mt-0.5 text-[11px] text-ink-500">{toast.body}</div>
           </Link>
           <button
             type="button"

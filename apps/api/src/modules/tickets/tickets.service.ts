@@ -2,6 +2,9 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { DocumentScanStatus, Prisma, TicketStatus } from '@prisma/client';
 import {
   ALLOCATABLE_STATUSES,
+  COMPLETION_OTP_MAX_ATTEMPTS,
+  HoldReason,
+  WorkPhotoDto,
   AdminTicketDetail,
   AdminTicketListQuery,
   AdminTicketSummary,
@@ -37,6 +40,7 @@ import { AuditService } from '../audit/audit.service';
 import { CustomersService, toContactDto, toDeviceDto } from '../customers/customers.service';
 import { sanitizeFileName } from '../storage/file-magic.util';
 import { StorageService } from '../storage/storage.service';
+import { toWorkPhotoDto } from './field-visit.service';
 import {
   TICKET_OUTBOX_TYPES,
   TicketOutboxPayload,
@@ -383,6 +387,19 @@ export class TicketsService {
       canCancel: CUSTOMER_CANCELLABLE_STATUSES.includes(t.status),
       canAddPhotos:
         PHOTO_UPLOAD_STATUSES.includes(t.status) && t.attachments.length < TICKET_PHOTO_MAX_COUNT,
+      workPhotos: await this.workPhotos(t.id),
+      completion:
+        t.status === 'PENDING_CONFIRMATION' || t.completedAt
+          ? {
+              awaitingOtp: t.status === 'PENDING_CONFIRMATION',
+              attemptsLeft: Math.max(0, COMPLETION_OTP_MAX_ATTEMPTS - t.completionOtpAttempts),
+              expiresAt:
+                t.status === 'PENDING_CONFIRMATION' ? (t.completionOtpExpiresAt?.toISOString() ?? null) : null,
+              workNotes: t.workNotes,
+              completedAt: t.completedAt?.toISOString() ?? null,
+              confirmedBy: (t.completionConfirmedBy as 'CUSTOMER_OTP' | 'ADMIN_OVERRIDE' | null) ?? null,
+            }
+          : null,
     };
   }
 
@@ -401,7 +418,11 @@ export class TicketsService {
   }): Promise<void> {
     const ticket = await this.prisma.ticket.findUnique({
       where: { id: params.ticketId },
-      include: { serviceCategory: { select: { code: true } }, customer: { select: { userId: true } } },
+      include: {
+        serviceCategory: { select: { code: true } },
+        customer: { select: { userId: true } },
+        engineer: { select: { userId: true } },
+      },
     });
     if (!ticket) throw new AppException('TICKET_NOT_FOUND', 'Request not found', HttpStatus.NOT_FOUND);
     if (!params.allowedFrom.includes(ticket.status)) {
@@ -446,6 +467,7 @@ export class TicketsService {
         ticketNo: ticket.ticketNo,
         customerUserId: ticket.customer.userId,
         partnerId: ticket.partnerId,
+        engineerUserId: ticket.engineer?.userId ?? null,
         fromStatus: ticket.status,
         status: params.to,
         priority: ticket.priority,
@@ -629,8 +651,17 @@ export class TicketsService {
     return this.getForCustomer(userId, ticketId);
   }
 
+  /** Any clean, confirmed photo of the ticket: issue photos and the engineer's before/after photos. */
   private async photoUrl(ticketId: string, photoId: string) {
-    const photo = await this.prisma.ticketAttachment.findFirst({ where: { id: photoId, ...cleanPhotosWhere(ticketId) } });
+    const photo = await this.prisma.ticketAttachment.findFirst({
+      where: {
+        id: photoId,
+        ticketId,
+        stage: { in: ['ISSUE', 'BEFORE', 'AFTER'] },
+        scanStatus: DocumentScanStatus.CLEAN,
+        confirmedAt: { not: null },
+      },
+    });
     if (!photo) throw new AppException('PHOTO_NOT_FOUND', 'Photo not found', HttpStatus.NOT_FOUND);
     return this.storage.createPresignedDownloadUrl({
       bucket: photo.bucket,
@@ -654,6 +685,26 @@ export class TicketsService {
     const owned = await this.prisma.ticket.count({ where: { id: ticketId, partnerId } });
     if (!owned) throw new AppException('TICKET_NOT_FOUND', 'Request not found', HttpStatus.NOT_FOUND);
     return this.photoUrl(ticketId, photoId);
+  }
+
+  /** Assigned engineer only: another engineer's job is "not found". */
+  async photoUrlForEngineer(engineerId: string, ticketId: string, photoId: string) {
+    const owned = await this.prisma.ticket.count({ where: { id: ticketId, engineerId } });
+    if (!owned) throw new AppException('TICKET_NOT_FOUND', 'Job not found', HttpStatus.NOT_FOUND);
+    return this.photoUrl(ticketId, photoId);
+  }
+
+  private async workPhotos(ticketId: string): Promise<WorkPhotoDto[]> {
+    const rows = await this.prisma.ticketAttachment.findMany({
+      where: {
+        ticketId,
+        stage: { in: ['BEFORE', 'AFTER'] },
+        scanStatus: DocumentScanStatus.CLEAN,
+        confirmedAt: { not: null },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    return rows.map(toWorkPhotoDto);
   }
 
   // ---------------------------------------------------------------------------
@@ -833,6 +884,21 @@ export class TicketsService {
           : null,
       canAllocate: ALLOCATABLE_STATUSES.includes(t.status),
       engineer: t.engineer,
+      field: {
+        workPhotos: await this.workPhotos(t.id),
+        hold:
+          t.status === 'ON_HOLD' && t.holdReason
+            ? { reason: t.holdReason as HoldReason, note: t.holdNote }
+            : null,
+        workNotes: t.workNotes,
+        reachedAt: t.reachedAt?.toISOString() ?? null,
+        reachedDistanceM: t.reachedDistanceM,
+        completionOtpSentAt: t.completionOtpSentAt?.toISOString() ?? null,
+        completionOtpAttempts: t.completionOtpAttempts,
+        completedAt: t.completedAt?.toISOString() ?? null,
+        completionOverrideReason: t.completionOverrideReason,
+        canOverrideCompletion: t.status === 'PENDING_CONFIRMATION',
+      },
     };
   }
 }

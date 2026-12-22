@@ -3,6 +3,7 @@ import {
   AdminTicketRealtimeEvent,
   CUSTOMER_STATUS_LABELS,
   CustomerTicketRealtimeEvent,
+  EngineerJobRealtimeEvent,
   PartnerTicketRealtimeEvent,
   REALTIME_EVENTS,
   TicketStatus,
@@ -58,6 +59,15 @@ export class RealtimePublisher {
               room: realtimeRooms.partner(payload.partnerId),
               event: REALTIME_EVENTS.partnerTicketUpdated,
               payload: adminEvent satisfies PartnerTicketRealtimeEvent,
+            }),
+          ]
+        : []),
+      ...(payload.engineerUserId
+        ? [
+            this.publish({
+              room: realtimeRooms.engineer(payload.engineerUserId),
+              event: REALTIME_EVENTS.engineerJobUpdated,
+              payload: adminEvent satisfies EngineerJobRealtimeEvent,
             }),
           ]
         : []),

@@ -1,0 +1,1050 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { DocumentScanStatus, Prisma, TicketStatus } from '@prisma/client';
+import {
+  AFTER_PHOTO_STATUSES,
+  BEFORE_PHOTO_STATUSES,
+  COMPLETION_OTP_DIGITS,
+  COMPLETION_OTP_MAX_ATTEMPTS,
+  COMPLETION_OTP_RESEND_SECONDS,
+  COMPLETION_OTP_TTL_HOURS,
+  CUSTOMER_STATUS_LABELS,
+  CompletionOtpSentResponse,
+  ENGINEER_ACTIVE_STATUSES,
+  ENGINEER_DONE_STATUSES,
+  ENGINEER_STATUS_LABELS,
+  EngineerJobAction,
+  EngineerJobDetail,
+  EngineerJobListQuery,
+  EngineerJobSummary,
+  HOLD_REASON_LABELS,
+  HoldJobInput,
+  HoldReason,
+  MarkReachedInput,
+  PARTNER_CAPACITY_STATUSES,
+  Paginated,
+  PreferredSlot,
+  PresignWorkPhotoInput,
+  PriorityAnswers,
+  ProductLine,
+  REACH_MAX_ACCURACY_M,
+  REACH_MAX_DISTANCE_M,
+  SubmitCompletionInput,
+  TicketPhotoUploadTicket,
+  WORK_PHOTO_MAX_PER_STAGE,
+  WorkPhotoDto,
+  WorkPhotoStage,
+  distanceMeters,
+} from '@anexticket/shared';
+import {
+  generateNumericOtp,
+  hmacSha256Hex,
+  timingSafeEqualHex,
+} from '../../common/crypto/crypto.util';
+import { AppException } from '../../common/exceptions/app-exception';
+import { RequestMeta } from '../../common/types/auth-principal';
+import { newId } from '../../common/utils/uuid';
+import { loadEnv } from '../../config/env.config';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { toContactDto, toDeviceDto } from '../customers/customers.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { sanitizeFileName } from '../storage/file-magic.util';
+import { StorageService } from '../storage/storage.service';
+import { firstName } from './partner-tickets.service';
+import { TICKET_OUTBOX_TYPES, appendTicketEvent, writeTicketOutbox } from './ticket-events';
+
+/** Pending work-photo uploads older than this no longer count against the limit. */
+const STALE_UPLOAD_MS = 15 * 60 * 1000;
+
+/** Non-status events the engineer sees on the job timeline. */
+const ENGINEER_EVENT_LABELS: Record<string, string> = {
+  PHOTO_ADDED: 'Customer added a photo',
+  WORK_PHOTO_ADDED: 'Work photo added',
+  COMPLETION_OTP_RESENT: 'Completion OTP sent again',
+  COMPLETION_OTP_FAILED: 'Wrong completion OTP entered',
+};
+
+type ActorType = 'ENGINEER' | 'CUSTOMER' | 'ADMIN';
+
+const jobInclude = {
+  serviceCategory: { select: { code: true } },
+  issueType: { select: { name: true } },
+  site: { include: { contacts: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] } } },
+  customer: {
+    select: { userId: true, companyName: true, user: { select: { fullName: true, phone: true } } },
+  },
+  device: {
+    include: {
+      site: { select: { label: true } },
+      deviceType: { select: { id: true, code: true, name: true } },
+      brand: { select: { id: true, code: true, name: true } },
+    },
+  },
+  engineer: { select: { id: true, userId: true, fullName: true, anexEngineerId: true } },
+} satisfies Prisma.TicketInclude;
+
+type JobRow = Prisma.TicketGetPayload<{ include: typeof jobInclude }>;
+
+function isoDay(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+/** Clean, confirmed photos of a stage (what counts for the status rules). */
+function cleanStageWhere(
+  ticketId: string,
+  stage: 'ISSUE' | WorkPhotoStage,
+): Prisma.TicketAttachmentWhereInput {
+  return { ticketId, stage, scanStatus: DocumentScanStatus.CLEAN, confirmedAt: { not: null } };
+}
+
+export function toWorkPhotoDto(a: {
+  id: string;
+  stage: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number | null;
+  confirmedAt: Date | null;
+  createdAt: Date;
+}): WorkPhotoDto {
+  return {
+    id: a.id,
+    stage: a.stage as WorkPhotoStage,
+    fileName: a.originalName,
+    mimeType: a.mimeType,
+    sizeBytes: a.sizeBytes,
+    uploadedAt: (a.confirmedAt ?? a.createdAt).toISOString(),
+  };
+}
+
+/** The completion OTP is bound to the ticket: the same digits never verify another request. */
+function completionOtpHash(ticketId: string, otp: string): string {
+  return hmacSha256Hex(`${ticketId}:COMPLETION:${otp}`, loadEnv().OTP_HMAC_PEPPER);
+}
+
+function concurrent(): AppException {
+  return new AppException(
+    'CONCURRENT_UPDATE',
+    'The job changed meanwhile. Please reload.',
+    HttpStatus.CONFLICT,
+  );
+}
+
+/**
+ * Phase 4c: the engineer's field visit and its completion.
+ * - Engineer: `engineer/me/jobs` — every query is scoped by the caller's engineerId;
+ *   another engineer's job reads as "not found".
+ * - Customer: confirms completion with the OTP (white-label: no partner fields).
+ * - Admin: audited completion override when the customer cannot give the OTP.
+ */
+@Injectable()
+export class FieldVisitService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly storage: StorageService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  // ---------------------------------------------------------------------------
+  // Engineer context
+  // ---------------------------------------------------------------------------
+
+  /** The caller's engineer record; must be verified and active to work jobs. */
+  async requireEngineer(userId: string): Promise<{ id: string; fullName: string }> {
+    const engineer = await this.prisma.engineer.findUnique({
+      where: { userId },
+      select: { id: true, fullName: true, isActive: true, verificationStatus: true },
+    });
+    if (!engineer) {
+      throw new AppException('FORBIDDEN', 'Engineer account context required', HttpStatus.FORBIDDEN);
+    }
+    if (!engineer.isActive || engineer.verificationStatus !== 'VERIFIED') {
+      throw new AppException(
+        'ENGINEER_INACTIVE',
+        'Your engineer ID is not active. Contact your service desk.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    return { id: engineer.id, fullName: engineer.fullName };
+  }
+
+  private async loadJob(engineerId: string, ticketId: string): Promise<JobRow> {
+    const t = await this.prisma.ticket.findFirst({
+      where: { id: ticketId, engineerId },
+      include: jobInclude,
+    });
+    if (!t) throw new AppException('TICKET_NOT_FOUND', 'Job not found', HttpStatus.NOT_FOUND);
+    return t;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Read
+  // ---------------------------------------------------------------------------
+
+  private toSummary(t: {
+    id: string;
+    ticketNo: string;
+    priority: EngineerJobSummary['priority'];
+    status: TicketStatus;
+    pincode: string;
+    preferredDate: Date;
+    preferredSlot: string;
+    lastActionAt: Date;
+    serviceCategory: { code: string };
+    issueType: { name: string };
+    site: { label: string; city: string };
+  }): EngineerJobSummary {
+    return {
+      id: t.id,
+      ticketNo: t.ticketNo,
+      productLine: t.serviceCategory.code as ProductLine,
+      issueName: t.issueType.name,
+      priority: t.priority,
+      status: t.status,
+      statusLabel: ENGINEER_STATUS_LABELS[t.status],
+      siteLabel: t.site.label,
+      city: t.site.city,
+      pincode: t.pincode,
+      preferredDate: isoDay(t.preferredDate),
+      preferredSlot: t.preferredSlot as PreferredSlot,
+      lastActionAt: t.lastActionAt.toISOString(),
+    };
+  }
+
+  async list(engineerId: string, query: EngineerJobListQuery): Promise<Paginated<EngineerJobSummary>> {
+    const statuses =
+      query.status === 'ACTIVE'
+        ? ENGINEER_ACTIVE_STATUSES
+        : query.status === 'DONE'
+          ? ENGINEER_DONE_STATUSES
+          : null;
+    const where: Prisma.TicketWhereInput = {
+      engineerId,
+      ...(statuses ? { status: { in: [...statuses] } } : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.ticket.count({ where }),
+      this.prisma.ticket.findMany({
+        where,
+        include: {
+          serviceCategory: { select: { code: true } },
+          issueType: { select: { name: true } },
+          site: { select: { label: true, city: true } },
+        },
+        // Active: most urgent first, then the visit date. Done: newest first.
+        orderBy:
+          query.status === 'ACTIVE'
+            ? [{ priority: 'asc' }, { preferredDate: 'asc' }, { createdAt: 'asc' }]
+            : [{ lastActionAt: 'desc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+    ]);
+    return {
+      items: rows.map((t) => this.toSummary(t)),
+      total,
+      page: query.page,
+      pageSize: query.pageSize,
+    };
+  }
+
+  private actionsFor(t: JobRow, beforeCount: number, afterCount: number): EngineerJobAction[] {
+    const a: EngineerJobAction[] = [];
+    switch (t.status) {
+      case 'ENGINEER_ASSIGNED':
+        a.push('START_TRAVEL');
+        break;
+      case 'ON_THE_WAY':
+        a.push('MARK_REACHED');
+        break;
+      case 'REACHED':
+        if (beforeCount > 0) a.push('START_WORK');
+        a.push('HOLD');
+        break;
+      case 'IN_PROGRESS':
+        if (afterCount > 0) a.push('SUBMIT_COMPLETION');
+        a.push('HOLD');
+        break;
+      case 'ON_HOLD':
+        a.push('RESUME');
+        break;
+      case 'PENDING_CONFIRMATION':
+        a.push('CONFIRM_OTP', 'RESEND_OTP');
+        break;
+      default:
+        break;
+    }
+    if (BEFORE_PHOTO_STATUSES.includes(t.status) && beforeCount < WORK_PHOTO_MAX_PER_STAGE) {
+      a.push('ADD_BEFORE_PHOTO');
+    }
+    if (AFTER_PHOTO_STATUSES.includes(t.status) && afterCount < WORK_PHOTO_MAX_PER_STAGE) {
+      a.push('ADD_AFTER_PHOTO');
+    }
+    return a;
+  }
+
+  async get(engineerId: string, ticketId: string): Promise<EngineerJobDetail> {
+    const t = await this.loadJob(engineerId, ticketId);
+    const [events, photos] = await Promise.all([
+      this.prisma.ticketEvent.findMany({
+        where: {
+          ticketId,
+          OR: [
+            { visibleToCustomer: true },
+            { eventType: { in: Object.keys(ENGINEER_EVENT_LABELS) } },
+          ],
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      }),
+      this.prisma.ticketAttachment.findMany({
+        where: {
+          ticketId,
+          stage: { in: ['ISSUE', 'BEFORE', 'AFTER'] },
+          scanStatus: DocumentScanStatus.CLEAN,
+          confirmedAt: { not: null },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ]);
+    const work = photos.filter((p) => p.stage === 'BEFORE' || p.stage === 'AFTER');
+    const beforeCount = work.filter((p) => p.stage === 'BEFORE').length;
+    const afterCount = work.length - beforeCount;
+    const now = Date.now();
+    const otpActive = t.status === 'PENDING_CONFIRMATION' && t.completionOtpSentAt && t.completionOtpExpiresAt;
+
+    return {
+      ...this.toSummary(t),
+      description: t.description,
+      priorityAnswers: t.priorityAnswers as unknown as PriorityAnswers,
+      customer: {
+        fullName: t.customer.user.fullName,
+        phone: t.customer.user.phone,
+        companyName: t.customer.companyName,
+      },
+      site: {
+        label: t.site.label,
+        addressLine: t.site.addressLine,
+        landmark: t.site.landmark,
+        city: t.site.city,
+        state: t.site.state,
+        pincode: t.site.pincode,
+        latitude: t.site.latitude,
+        longitude: t.site.longitude,
+        contacts: t.site.contacts.map(toContactDto),
+      },
+      device: t.device ? toDeviceDto(t.device) : null,
+      issuePhotos: photos
+        .filter((p) => p.stage === 'ISSUE')
+        .map((p) => ({
+          id: p.id,
+          fileName: p.originalName,
+          mimeType: p.mimeType,
+          sizeBytes: p.sizeBytes,
+          uploadedAt: (p.confirmedAt ?? p.createdAt).toISOString(),
+        })),
+      workPhotos: work.map(toWorkPhotoDto),
+      timeline: events.map((e) => ({
+        id: e.id,
+        status: e.toStatus,
+        label: e.toStatus
+          ? ENGINEER_STATUS_LABELS[e.toStatus]
+          : (ENGINEER_EVENT_LABELS[e.eventType] ?? 'Update'),
+        // Allocation notes are AnexSECURE-internal
+        note: e.eventType === 'PARTNER_ALLOCATED' ? null : e.note,
+        at: e.createdAt.toISOString(),
+      })),
+      hold:
+        t.status === 'ON_HOLD' && t.holdReason
+          ? {
+              reason: t.holdReason as HoldReason,
+              reasonLabel: HOLD_REASON_LABELS[t.holdReason as HoldReason] ?? t.holdReason,
+              note: t.holdNote,
+            }
+          : null,
+      workNotes: t.workNotes,
+      reachedDistanceM: t.reachedDistanceM,
+      completionOtp: otpActive
+        ? {
+            sentAt: t.completionOtpSentAt!.toISOString(),
+            expiresAt: t.completionOtpExpiresAt!.toISOString(),
+            attemptsLeft: Math.max(0, COMPLETION_OTP_MAX_ATTEMPTS - t.completionOtpAttempts),
+            resendInSeconds: Math.max(
+              0,
+              Math.ceil(
+                (t.completionOtpSentAt!.getTime() + COMPLETION_OTP_RESEND_SECONDS * 1000 - now) / 1000,
+              ),
+            ),
+          }
+        : null,
+      version: t.version,
+      actions: this.actionsFor(t, beforeCount, afterCount),
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Status moves
+  // ---------------------------------------------------------------------------
+
+  /**
+   * One status move: optimistic lock on version + status, timeline row,
+   * outbox event (live updates + notifications) and partner capacity release
+   * when the ticket leaves the partner-held statuses. All in one transaction.
+   */
+  private async move(params: {
+    ticket: JobRow;
+    to: TicketStatus;
+    actorUserId: string;
+    actorType: ActorType;
+    eventType: string;
+    note: string | null;
+    expectedVersion?: number;
+    data?: Prisma.TicketUpdateManyMutationInput;
+  }): Promise<Date> {
+    const { ticket } = params;
+    if (params.expectedVersion !== undefined && params.expectedVersion !== ticket.version) {
+      throw concurrent();
+    }
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.ticket.updateMany({
+        where: { id: ticket.id, version: ticket.version, status: ticket.status },
+        data: {
+          ...params.data,
+          status: params.to,
+          version: { increment: 1 },
+          lastActionAt: now,
+        },
+      });
+      if (updated.count !== 1) throw concurrent();
+      if (
+        ticket.partnerId &&
+        PARTNER_CAPACITY_STATUSES.includes(ticket.status) &&
+        !PARTNER_CAPACITY_STATUSES.includes(params.to)
+      ) {
+        await tx.$executeRaw`
+          UPDATE partners SET open_ticket_count = GREATEST(open_ticket_count - 1, 0), updated_at = now()
+           WHERE id = ${ticket.partnerId}::uuid`;
+      }
+      await appendTicketEvent(tx, {
+        ticketId: ticket.id,
+        fromStatus: ticket.status,
+        toStatus: params.to,
+        eventType: 'STATUS_CHANGED',
+        actorUserId: params.actorUserId,
+        actorType: params.actorType,
+        note: params.note,
+        at: now,
+      });
+      await writeTicketOutbox(tx, TICKET_OUTBOX_TYPES.statusChanged, {
+        ticketId: ticket.id,
+        ticketNo: ticket.ticketNo,
+        customerUserId: ticket.customer.userId,
+        partnerId: ticket.partnerId,
+        engineerUserId: ticket.engineer?.userId ?? null,
+        fromStatus: ticket.status,
+        status: params.to,
+        priority: ticket.priority,
+        productLine: ticket.serviceCategory.code,
+        eventType: params.eventType,
+        note: params.note,
+        at: now.toISOString(),
+      });
+    });
+    return now;
+  }
+
+  private requireStatus(t: JobRow, allowed: readonly TicketStatus[], action: string): void {
+    if (!allowed.includes(t.status)) {
+      throw new AppException(
+        'INVALID_STATUS',
+        `You cannot ${action} now (job is ${ENGINEER_STATUS_LABELS[t.status].toLowerCase()})`,
+        HttpStatus.CONFLICT,
+      );
+    }
+  }
+
+  private async recordAudit(
+    actorUserId: string,
+    action: string,
+    ticketId: string,
+    meta: RequestMeta,
+    extra: { before?: Record<string, unknown>; after?: Record<string, unknown>; reason?: string } = {},
+  ): Promise<void> {
+    await this.audit.record({
+      actorUserId,
+      action,
+      entity: 'ticket',
+      entityId: ticketId,
+      ...extra,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+  }
+
+  async startTravel(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    expectedVersion: number | undefined,
+    meta: RequestMeta,
+  ): Promise<EngineerJobDetail> {
+    const t = await this.loadJob(engineerId, ticketId);
+    this.requireStatus(t, ['ENGINEER_ASSIGNED'], 'start travel');
+    await this.move({
+      ticket: t,
+      to: TicketStatus.ON_THE_WAY,
+      actorUserId: userId,
+      actorType: 'ENGINEER',
+      eventType: 'ENGINEER_ON_THE_WAY',
+      note: `${firstName(t.engineer!.fullName)} (AnexSECURE ID ${t.engineer!.anexEngineerId}) is on the way`,
+      expectedVersion,
+      data: { onTheWayAt: new Date() },
+    });
+    await this.recordAudit(userId, 'TICKET_ENGINEER_ON_THE_WAY', t.id, meta);
+    return this.get(engineerId, ticketId);
+  }
+
+  async markReached(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    input: MarkReachedInput,
+    meta: RequestMeta,
+  ): Promise<EngineerJobDetail> {
+    const t = await this.loadJob(engineerId, ticketId);
+    this.requireStatus(t, ['ON_THE_WAY'], 'check in');
+    if (input.accuracyM !== undefined && input.accuracyM > REACH_MAX_ACCURACY_M) {
+      throw new AppException(
+        'GPS_INACCURATE',
+        `Location is too rough (±${Math.round(input.accuracyM)} m). Step outside or turn on precise location and retry.`,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        [{ field: 'accuracyM', message: `Must be within ${REACH_MAX_ACCURACY_M} m` }],
+      );
+    }
+    const distance = Math.round(
+      distanceMeters(input, { latitude: t.site.latitude, longitude: t.site.longitude }),
+    );
+    if (distance > REACH_MAX_DISTANCE_M) {
+      throw new AppException(
+        'GPS_TOO_FAR',
+        `You are ${distance} m from the site. Check in within ${REACH_MAX_DISTANCE_M} m of the site pin.`,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        [{ field: 'location', message: `distanceM=${distance}` }],
+      );
+    }
+    await this.move({
+      ticket: t,
+      to: TicketStatus.REACHED,
+      actorUserId: userId,
+      actorType: 'ENGINEER',
+      eventType: 'ENGINEER_REACHED',
+      note: null,
+      expectedVersion: input.expectedVersion,
+      data: {
+        reachedAt: new Date(),
+        reachedLatitude: input.latitude,
+        reachedLongitude: input.longitude,
+        reachedDistanceM: distance,
+      },
+    });
+    await this.recordAudit(userId, 'TICKET_ENGINEER_REACHED', t.id, meta, {
+      after: { distanceM: distance, accuracyM: input.accuracyM ?? null },
+    });
+    return this.get(engineerId, ticketId);
+  }
+
+  async startWork(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    expectedVersion: number | undefined,
+    meta: RequestMeta,
+  ): Promise<EngineerJobDetail> {
+    const t = await this.loadJob(engineerId, ticketId);
+    this.requireStatus(t, ['REACHED'], 'start work');
+    const before = await this.prisma.ticketAttachment.count({ where: cleanStageWhere(t.id, 'BEFORE') });
+    if (before === 0) {
+      throw new AppException(
+        'BEFORE_PHOTO_REQUIRED',
+        'Add at least one "before" photo of the site first',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    await this.move({
+      ticket: t,
+      to: TicketStatus.IN_PROGRESS,
+      actorUserId: userId,
+      actorType: 'ENGINEER',
+      eventType: 'WORK_STARTED',
+      note: null,
+      expectedVersion,
+      data: { workStartedAt: new Date() },
+    });
+    await this.recordAudit(userId, 'TICKET_WORK_STARTED', t.id, meta);
+    return this.get(engineerId, ticketId);
+  }
+
+  async hold(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    input: HoldJobInput,
+    meta: RequestMeta,
+  ): Promise<EngineerJobDetail> {
+    const t = await this.loadJob(engineerId, ticketId);
+    this.requireStatus(t, ['REACHED', 'IN_PROGRESS'], 'put the job on hold');
+    await this.move({
+      ticket: t,
+      to: TicketStatus.ON_HOLD,
+      actorUserId: userId,
+      actorType: 'ENGINEER',
+      eventType: 'JOB_ON_HOLD',
+      note: `${HOLD_REASON_LABELS[input.reason]}: ${input.note}`,
+      expectedVersion: input.expectedVersion,
+      data: { holdReason: input.reason, holdNote: input.note, heldAt: new Date() },
+    });
+    await this.recordAudit(userId, 'TICKET_ON_HOLD', t.id, meta, {
+      before: { status: t.status },
+      reason: `${input.reason}: ${input.note}`,
+    });
+    return this.get(engineerId, ticketId);
+  }
+
+  /** Resuming sends the engineer back ON_THE_WAY: the next visit is checked in by GPS again. */
+  async resume(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    expectedVersion: number | undefined,
+    meta: RequestMeta,
+  ): Promise<EngineerJobDetail> {
+    const t = await this.loadJob(engineerId, ticketId);
+    this.requireStatus(t, ['ON_HOLD'], 'resume');
+    await this.move({
+      ticket: t,
+      to: TicketStatus.ON_THE_WAY,
+      actorUserId: userId,
+      actorType: 'ENGINEER',
+      eventType: 'JOB_RESUMED',
+      note: `${firstName(t.engineer!.fullName)} is on the way for the follow-up visit`,
+      expectedVersion,
+      data: { holdReason: null, holdNote: null, onTheWayAt: new Date() },
+    });
+    await this.recordAudit(userId, 'TICKET_RESUMED', t.id, meta, {
+      before: { holdReason: t.holdReason },
+    });
+    return this.get(engineerId, ticketId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Completion OTP
+  // ---------------------------------------------------------------------------
+
+  private newOtp(ticketId: string, now: Date) {
+    const otp = generateNumericOtp(COMPLETION_OTP_DIGITS);
+    return {
+      otp,
+      data: {
+        completionOtpHash: completionOtpHash(ticketId, otp),
+        completionOtpSentAt: now,
+        completionOtpExpiresAt: new Date(now.getTime() + COMPLETION_OTP_TTL_HOURS * 3600 * 1000),
+      },
+    };
+  }
+
+  private otpPreview(otp: string): { devPreviewOtp?: string } {
+    const env = loadEnv();
+    return env.NODE_ENV !== 'production' && env.DEV_EXPOSE_OTP_PREVIEW ? { devPreviewOtp: otp } : {};
+  }
+
+  async submitCompletion(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    input: SubmitCompletionInput,
+    meta: RequestMeta,
+  ): Promise<CompletionOtpSentResponse> {
+    const t = await this.loadJob(engineerId, ticketId);
+    this.requireStatus(t, ['IN_PROGRESS'], 'submit for completion');
+    const after = await this.prisma.ticketAttachment.count({ where: cleanStageWhere(t.id, 'AFTER') });
+    if (after === 0) {
+      throw new AppException(
+        'AFTER_PHOTO_REQUIRED',
+        'Add at least one "after" photo of the finished work first',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    const now = new Date();
+    const { otp, data } = this.newOtp(t.id, now);
+    await this.move({
+      ticket: t,
+      to: TicketStatus.PENDING_CONFIRMATION,
+      actorUserId: userId,
+      actorType: 'ENGINEER',
+      eventType: 'COMPLETION_REQUESTED',
+      note: `Work done: ${input.workNotes}`,
+      expectedVersion: input.expectedVersion,
+      data: { ...data, completionOtpAttempts: 0, workNotes: input.workNotes },
+    });
+    const maskedPhone = await this.notifications.sendCompletionOtp(t.id, otp);
+    await this.recordAudit(userId, 'TICKET_COMPLETION_REQUESTED', t.id, meta, {
+      after: { afterPhotos: after },
+    });
+    return { job: await this.get(engineerId, ticketId), maskedPhone, ...this.otpPreview(otp) };
+  }
+
+  /** New code, same attempt counter (a resend never buys extra guesses). */
+  async resendOtp(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    meta: RequestMeta,
+  ): Promise<CompletionOtpSentResponse> {
+    const t = await this.loadJob(engineerId, ticketId);
+    this.requireStatus(t, ['PENDING_CONFIRMATION'], 'resend the OTP');
+    const now = new Date();
+    if (
+      t.completionOtpSentAt &&
+      now.getTime() - t.completionOtpSentAt.getTime() < COMPLETION_OTP_RESEND_SECONDS * 1000
+    ) {
+      throw new AppException(
+        'OTP_RESEND_TOO_SOON',
+        `Wait ${COMPLETION_OTP_RESEND_SECONDS} seconds between OTP sends`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    if (t.completionOtpAttempts >= COMPLETION_OTP_MAX_ATTEMPTS) {
+      throw new AppException(
+        'OTP_LOCKED',
+        'Too many wrong codes. AnexSECURE support must confirm this job.',
+        HttpStatus.LOCKED,
+      );
+    }
+    const { otp, data } = this.newOtp(t.id, now);
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.ticket.updateMany({
+        where: { id: t.id, version: t.version, status: t.status },
+        data: { ...data, version: { increment: 1 }, lastActionAt: now },
+      });
+      if (updated.count !== 1) throw concurrent();
+      await appendTicketEvent(tx, {
+        ticketId: t.id,
+        fromStatus: null,
+        toStatus: null,
+        eventType: 'COMPLETION_OTP_RESENT',
+        actorUserId: userId,
+        actorType: 'ENGINEER',
+        visibleToCustomer: false,
+        at: now,
+      });
+    });
+    const maskedPhone = await this.notifications.sendCompletionOtp(t.id, otp);
+    await this.recordAudit(userId, 'TICKET_COMPLETION_OTP_RESENT', t.id, meta);
+    return { job: await this.get(engineerId, ticketId), maskedPhone, ...this.otpPreview(otp) };
+  }
+
+  /**
+   * Checks the completion OTP and moves PENDING_CONFIRMATION -> COMPLETED.
+   * A wrong code burns one attempt (committed even though the call fails);
+   * after COMPLETION_OTP_MAX_ATTEMPTS only an admin override can complete.
+   */
+  private async verifyOtpAndComplete(
+    t: JobRow,
+    otp: string,
+    actorUserId: string,
+    actorType: 'ENGINEER' | 'CUSTOMER',
+    meta: RequestMeta,
+  ): Promise<void> {
+    if (t.status !== 'PENDING_CONFIRMATION' || !t.completionOtpHash || !t.completionOtpExpiresAt) {
+      throw new AppException(
+        'INVALID_STATUS',
+        'This request is not waiting for a completion code',
+        HttpStatus.CONFLICT,
+      );
+    }
+    if (t.completionOtpAttempts >= COMPLETION_OTP_MAX_ATTEMPTS) {
+      throw new AppException(
+        'OTP_LOCKED',
+        'Too many wrong codes. AnexSECURE support will confirm this request.',
+        HttpStatus.LOCKED,
+      );
+    }
+    if (t.completionOtpExpiresAt.getTime() < Date.now()) {
+      throw new AppException(
+        'OTP_EXPIRED',
+        'This code has expired. Ask the engineer to send a new one.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    if (!timingSafeEqualHex(completionOtpHash(t.id, otp), t.completionOtpHash)) {
+      // Count the attempt atomically; never above the limit
+      await this.prisma.$transaction(async (tx) => {
+        await tx.ticket.updateMany({
+          where: {
+            id: t.id,
+            status: 'PENDING_CONFIRMATION',
+            completionOtpAttempts: { lt: COMPLETION_OTP_MAX_ATTEMPTS },
+          },
+          data: { completionOtpAttempts: { increment: 1 } },
+        });
+        await appendTicketEvent(tx, {
+          ticketId: t.id,
+          fromStatus: null,
+          toStatus: null,
+          eventType: 'COMPLETION_OTP_FAILED',
+          actorUserId,
+          actorType,
+          visibleToCustomer: false,
+        });
+      });
+      const left = Math.max(0, COMPLETION_OTP_MAX_ATTEMPTS - t.completionOtpAttempts - 1);
+      await this.recordAudit(actorUserId, 'TICKET_COMPLETION_OTP_FAILED', t.id, meta, {
+        after: { attemptsLeft: left },
+      });
+      throw new AppException(
+        left > 0 ? 'OTP_INVALID' : 'OTP_LOCKED',
+        left > 0
+          ? `Wrong code. ${left} attempt${left === 1 ? '' : 's'} left.`
+          : 'Too many wrong codes. AnexSECURE support will confirm this request.',
+        left > 0 ? HttpStatus.UNPROCESSABLE_ENTITY : HttpStatus.LOCKED,
+      );
+    }
+    const now = new Date();
+    await this.move({
+      ticket: t,
+      to: TicketStatus.COMPLETED,
+      actorUserId,
+      actorType,
+      eventType: 'TICKET_COMPLETED',
+      note: 'Service completion confirmed',
+      data: {
+        completedAt: now,
+        completionConfirmedBy: 'CUSTOMER_OTP',
+        completionOtpHash: null,
+      },
+    });
+    await this.recordAudit(actorUserId, 'TICKET_COMPLETED', t.id, meta, {
+      after: { confirmedBy: 'CUSTOMER_OTP', enteredBy: actorType },
+    });
+  }
+
+  /** On site: the customer tells the engineer the code. */
+  async confirmOtpByEngineer(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    otp: string,
+    meta: RequestMeta,
+  ): Promise<EngineerJobDetail> {
+    const t = await this.loadJob(engineerId, ticketId);
+    await this.verifyOtpAndComplete(t, otp, userId, 'ENGINEER', meta);
+    return this.get(engineerId, ticketId);
+  }
+
+  /** The customer enters the code in the portal. Caller checks ownership. */
+  async confirmOtpByCustomer(
+    customerId: string,
+    userId: string,
+    ticketId: string,
+    otp: string,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const t = await this.prisma.ticket.findFirst({
+      where: { id: ticketId, customerId },
+      include: jobInclude,
+    });
+    if (!t) throw new AppException('TICKET_NOT_FOUND', 'Request not found', HttpStatus.NOT_FOUND);
+    await this.verifyOtpAndComplete(t, otp, userId, 'CUSTOMER', meta);
+  }
+
+  /** AnexSECURE support completes without the OTP (customer unreachable, OTP locked). Always audited. */
+  async overrideCompletion(
+    adminUserId: string,
+    ticketId: string,
+    reason: string,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const t = await this.prisma.ticket.findUnique({ where: { id: ticketId }, include: jobInclude });
+    if (!t) throw new AppException('TICKET_NOT_FOUND', 'Request not found', HttpStatus.NOT_FOUND);
+    if (t.status !== 'PENDING_CONFIRMATION') {
+      throw new AppException(
+        'INVALID_STATUS',
+        `Only a request awaiting the customer's OTP can be completed by override (this one is ${CUSTOMER_STATUS_LABELS[t.status].toLowerCase()})`,
+        HttpStatus.CONFLICT,
+      );
+    }
+    const now = new Date();
+    await this.move({
+      ticket: t,
+      to: TicketStatus.COMPLETED,
+      actorUserId: adminUserId,
+      actorType: 'ADMIN',
+      eventType: 'TICKET_COMPLETED',
+      note: 'Service completion confirmed by AnexSECURE support',
+      data: {
+        completedAt: now,
+        completionConfirmedBy: 'ADMIN_OVERRIDE',
+        completionOverrideReason: reason,
+        completionOtpHash: null,
+      },
+    });
+    await this.recordAudit(adminUserId, 'TICKET_COMPLETION_OVERRIDE', t.id, meta, {
+      before: { status: t.status, otpAttempts: t.completionOtpAttempts },
+      after: { status: 'COMPLETED', confirmedBy: 'ADMIN_OVERRIDE' },
+      reason,
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Work photos (BEFORE / AFTER)
+  // ---------------------------------------------------------------------------
+
+  private requirePhotoStage(t: JobRow, stage: WorkPhotoStage): void {
+    const allowed = stage === 'BEFORE' ? BEFORE_PHOTO_STATUSES : AFTER_PHOTO_STATUSES;
+    if (!allowed.includes(t.status)) {
+      throw new AppException(
+        'INVALID_STATUS',
+        stage === 'BEFORE'
+          ? '"Before" photos are added on site, before or during the work'
+          : '"After" photos are added while the work is in progress',
+        HttpStatus.CONFLICT,
+      );
+    }
+  }
+
+  async presignWorkPhoto(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    input: PresignWorkPhotoInput,
+  ): Promise<TicketPhotoUploadTicket> {
+    const t = await this.loadJob(engineerId, ticketId);
+    this.requirePhotoStage(t, input.stage);
+    const inUse = await this.prisma.ticketAttachment.count({
+      where: {
+        ticketId,
+        stage: input.stage,
+        OR: [
+          { scanStatus: DocumentScanStatus.CLEAN, confirmedAt: { not: null } },
+          { confirmedAt: null, createdAt: { gt: new Date(Date.now() - STALE_UPLOAD_MS) } },
+        ],
+      },
+    });
+    if (inUse >= WORK_PHOTO_MAX_PER_STAGE) {
+      throw new AppException(
+        'PHOTO_LIMIT',
+        `Up to ${WORK_PHOTO_MAX_PER_STAGE} ${input.stage.toLowerCase()} photos per job`,
+        HttpStatus.CONFLICT,
+      );
+    }
+    const env = loadEnv();
+    const photoId = newId();
+    const s3Key = `tickets/${ticketId}/${input.stage.toLowerCase()}/${photoId}-${sanitizeFileName(input.fileName)}`;
+    const upload = await this.storage.createPresignedUploadPost({
+      bucket: env.S3_BUCKET_TICKET_MEDIA,
+      s3Key,
+      mimeType: input.mimeType,
+      maxBytes: input.sizeBytes,
+    });
+    await this.prisma.ticketAttachment.create({
+      data: {
+        id: photoId,
+        ticketId,
+        stage: input.stage,
+        bucket: env.S3_BUCKET_TICKET_MEDIA,
+        s3Key,
+        originalName: input.fileName.slice(0, 255),
+        mimeType: input.mimeType,
+        uploadedById: userId,
+      },
+    });
+    return { photoId, ...upload };
+  }
+
+  async confirmWorkPhoto(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    photoId: string,
+    meta: RequestMeta,
+  ): Promise<EngineerJobDetail> {
+    const t = await this.loadJob(engineerId, ticketId);
+    const photo = await this.prisma.ticketAttachment.findFirst({
+      where: { id: photoId, ticketId, stage: { in: ['BEFORE', 'AFTER'] } },
+    });
+    if (!photo) throw new AppException('PHOTO_NOT_FOUND', 'Photo not found', HttpStatus.NOT_FOUND);
+    if (photo.confirmedAt) return this.get(engineerId, ticketId);
+    const stage = photo.stage as WorkPhotoStage;
+    this.requirePhotoStage(t, stage);
+    const confirmed = await this.prisma.ticketAttachment.count({ where: cleanStageWhere(ticketId, stage) });
+    if (confirmed >= WORK_PHOTO_MAX_PER_STAGE) {
+      await this.storage.deleteObjectQuietly(photo.bucket, photo.s3Key);
+      throw new AppException(
+        'PHOTO_LIMIT',
+        `Up to ${WORK_PHOTO_MAX_PER_STAGE} ${stage.toLowerCase()} photos per job`,
+        HttpStatus.CONFLICT,
+      );
+    }
+    const result = await this.storage.verifyUploadedObject({
+      bucket: photo.bucket,
+      s3Key: photo.s3Key,
+      declaredMime: photo.mimeType,
+    });
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.ticketAttachment.update({
+        where: { id: photoId },
+        data: {
+          scanStatus: result.scanStatus,
+          sha256: result.sha256,
+          sizeBytes: result.sizeBytes,
+          confirmedAt: now,
+        },
+      });
+      if (result.scanStatus === 'CLEAN') {
+        await appendTicketEvent(tx, {
+          ticketId,
+          fromStatus: null,
+          toStatus: null,
+          eventType: 'WORK_PHOTO_ADDED',
+          actorUserId: userId,
+          actorType: 'ENGINEER',
+          note: stage === 'BEFORE' ? 'Before photo' : 'After photo',
+          visibleToCustomer: false,
+          at: now,
+        });
+        await tx.ticket.update({ where: { id: ticketId }, data: { lastActionAt: now } });
+        await writeTicketOutbox(tx, TICKET_OUTBOX_TYPES.photoAdded, {
+          ticketId,
+          ticketNo: t.ticketNo,
+          customerUserId: t.customer.userId,
+          partnerId: t.partnerId,
+          engineerUserId: t.engineer?.userId ?? null,
+          fromStatus: null,
+          status: t.status,
+          priority: t.priority,
+          productLine: t.serviceCategory.code,
+          eventType: 'WORK_PHOTO_ADDED',
+          note: null,
+          at: now.toISOString(),
+        });
+      }
+    });
+    await this.recordAudit(
+      userId,
+      result.scanStatus === 'CLEAN' ? 'TICKET_WORK_PHOTO_ADDED' : 'TICKET_PHOTO_QUARANTINED',
+      ticketId,
+      meta,
+      { after: { photoId, stage, sha256: result.sha256, sizeBytes: result.sizeBytes } },
+    );
+    if (result.scanStatus === 'QUARANTINED') {
+      throw new AppException(
+        'FILE_QUARANTINED',
+        'This file failed the security scan and was removed',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    return this.get(engineerId, ticketId);
+  }
+}

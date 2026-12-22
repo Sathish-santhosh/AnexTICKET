@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest, connectRealtime, type RealtimeStatus } from '@anexticket/api-client';
 import {
   REALTIME_EVENTS,
+  type AdminCompletionOverrideInput,
   type AdminTicketDetail,
   type AdminTicketRealtimeEvent,
   type AdminTicketSummary,
@@ -78,6 +79,24 @@ export function useAdminCancelTicket(ticketId: string) {
     mutationFn: async (input: CancelTicketInput) =>
       (await apiRequest<AdminTicketDetail>(`/admin/tickets/${ticketId}/cancel`, { method: 'POST', body: JSON.stringify(input) }))
         .data,
+    onSuccess: (ticket) => {
+      qc.setQueryData(adminTicketKeys.detail(ticketId), ticket);
+      void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'list'] });
+    },
+  });
+}
+
+/** Completes a request awaiting the customer OTP without it (Phase 4c; reason audited). */
+export function useCompleteOverride(ticketId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: AdminCompletionOverrideInput) =>
+      (
+        await apiRequest<AdminTicketDetail>(`/admin/tickets/${ticketId}/complete-override`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        })
+      ).data,
     onSuccess: (ticket) => {
       qc.setQueryData(adminTicketKeys.detail(ticketId), ticket);
       void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'list'] });

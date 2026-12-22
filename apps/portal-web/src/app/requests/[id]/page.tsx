@@ -24,6 +24,7 @@ import {
   type CustomerTicketDetail,
   type TicketStatus,
 } from '@anexticket/shared';
+import { CompletionCard } from '@/components/completion-card';
 import { PhotoPicker } from '@/components/photo-picker';
 import { PortalShell } from '@/components/portal-shell';
 import {
@@ -193,6 +194,8 @@ function RequestDetail() {
         )}
       </section>
 
+      <CompletionCard ticket={t} />
+
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Timeline */}
         <section className="glass-panel p-5 sm:p-6 lg:col-span-7" aria-labelledby="timeline-title">
@@ -280,6 +283,7 @@ function RequestDetail() {
           </section>
 
           <PhotosSection ticket={t} />
+          <WorkPhotosSection ticket={t} />
 
           {t.rateCard.length > 0 && (
             <section className="glass-panel p-5">
@@ -399,6 +403,32 @@ function PhotosSection({ ticket }: { ticket: CustomerTicketDetail }) {
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+/** The engineer's before / after photos (Phase 4c). */
+function WorkPhotosSection({ ticket }: { ticket: CustomerTicketDetail }) {
+  if (ticket.workPhotos.length === 0) return null;
+  return (
+    <section className="glass-panel p-5">
+      <h2 className="text-base font-bold text-ink-950">Engineer&apos;s photos</h2>
+      {(['BEFORE', 'AFTER'] as const).map((stage) => {
+        const list = ticket.workPhotos.filter((p) => p.stage === stage);
+        if (list.length === 0) return null;
+        return (
+          <div key={stage} className="mt-3">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-ink-500">
+              {stage === 'BEFORE' ? 'Before the work' : 'After the work'}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2.5">
+              {list.map((p) => (
+                <PhotoThumb key={p.id} ticketId={ticket.id} photoId={p.id} name={p.fileName} />
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </section>
   );
 }

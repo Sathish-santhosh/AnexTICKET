@@ -86,6 +86,8 @@ export class NotificationsService {
 
     const user = ticket.customer.user;
     if (user.status !== 'ACTIVE') return;
+    // The completion OTP message (sendCompletionOtp) already tells the customer
+    if (payload.eventType === 'COMPLETION_REQUESTED') return;
 
     const status = payload.status as TicketStatus;
     const vars: Record<string, string> = {
@@ -117,6 +119,55 @@ export class NotificationsService {
         this.sendEmail(user.email as string, renderTemplate(email.subject ?? 'AnexSECURE update', vars), renderTemplate(email.body, vars)),
       );
     }
+  }
+
+  /**
+   * Sends the customer's completion OTP (SMS + email) right away. Deliberately NOT
+   * via the outbox: the code must never be stored in plain text. Each send gets
+   * its own delivery rows (fresh key), so a resend is a new message.
+   * Returns the masked phone it was sent to, or null.
+   */
+  async sendCompletionOtp(ticketId: string, otp: string): Promise<string | null> {
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id: ticketId },
+      include: {
+        issueType: { select: { name: true } },
+        customer: { include: { user: { select: { id: true, fullName: true, phone: true, email: true, status: true } } } },
+      },
+    });
+    if (!ticket || ticket.customer.user.status !== 'ACTIVE') return null;
+    const user = ticket.customer.user;
+    const code = 'TICKET_COMPLETION_OTP_CUSTOMER';
+    const vars = {
+      ticketNo: ticket.ticketNo,
+      issueName: ticket.issueType.name,
+      customerName: user.fullName.split(/\s+/)[0],
+      otp,
+    };
+    const templates = await this.prisma.notificationTemplate.findMany({
+      where: { code, isActive: true, language: 'en' },
+      orderBy: { version: 'desc' },
+    });
+    const sms = templates.find((t) => t.channel === 'SMS');
+    const email = templates.find((t) => t.channel === 'EMAIL');
+    const sendKey = newId();
+    if (loadEnv().NOTIFY_SMS_PROVIDER === 'console') {
+      // Dev only: the console SMS log must not print the code; say where to find it instead
+      this.logger.log(`[SMS console] completion OTP for ${ticket.ticketNo} sent to ${maskPhone(user.phone)} (code hidden)`);
+    }
+    if (sms && user.phone) {
+      await this.deliverOnce(sendKey, user.id, NotificationChannel.SMS, code, maskPhone(user.phone), () =>
+        loadEnv().NOTIFY_SMS_PROVIDER === 'console'
+          ? Promise.resolve({ status: NotificationDeliveryStatus.SKIPPED, error: 'Console SMS provider: not sent' })
+          : this.sendSms(user.phone as string, renderTemplate(sms.body, vars), sms.dltTemplateId, vars),
+      );
+    }
+    if (email && user.email) {
+      await this.deliverOnce(sendKey, user.id, NotificationChannel.EMAIL, code, maskEmail(user.email), () =>
+        this.sendEmail(user.email as string, renderTemplate(email.subject ?? 'AnexSECURE completion code', vars), renderTemplate(email.body, vars)),
+      );
+    }
+    return user.phone ? maskPhone(user.phone) : null;
   }
 
   /** Sends one template to every active user of a partner company (owner and managers). */

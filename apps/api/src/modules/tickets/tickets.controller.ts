@@ -1,16 +1,26 @@
 import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  adminCompletionOverrideSchema,
   adminTicketListQuerySchema,
   allocateTicketSchema,
   assignEngineerSchema,
   cancelTicketSchema,
+  completionOtpSchema,
   createTicketSchema,
+  engineerJobListQuerySchema,
+  engineerStepSchema,
+  holdJobSchema,
+  markReachedSchema,
   partnerCandidatesQuerySchema,
   partnerTicketListQuerySchema,
   presignTicketPhotoSchema,
+  presignWorkPhotoSchema,
+  submitCompletionSchema,
   ticketListQuerySchema,
 } from '@anexticket/shared';
+import { CustomersService } from '../customers/customers.service';
+import { FieldVisitService } from './field-visit.service';
 import { z } from 'zod';
 import { CurrentUser, RequirePermissions } from '../../common/decorators/auth.decorators';
 import { ReqMeta } from '../../common/decorators/request-meta.decorator';
@@ -27,7 +37,26 @@ const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 @ApiBearerAuth()
 @Controller('tickets')
 export class TicketsController {
-  constructor(private readonly tickets: TicketsService) {}
+  constructor(
+    private readonly tickets: TicketsService,
+    private readonly fieldVisit: FieldVisitService,
+    private readonly customers: CustomersService,
+  ) {}
+
+  @Post(':ticketId/confirm-completion')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:read_own')
+  @ApiOperation({ summary: 'Confirm the work is done with the completion OTP (PENDING_CONFIRMATION -> COMPLETED)' })
+  async confirmCompletion(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(completionOtpSchema)) body: z.output<typeof completionOtpSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const customerId = await this.customers.requireCustomerId(user.userId);
+    await this.fieldVisit.confirmOtpByCustomer(customerId, user.userId, ticketId, body.otp, meta);
+    return this.tickets.getForCustomer(user.userId, ticketId);
+  }
 
   @Post()
   @RequirePermissions('ticket:create')
@@ -121,7 +150,22 @@ export class AdminTicketsController {
   constructor(
     private readonly tickets: TicketsService,
     private readonly allocation: TicketAllocationService,
+    private readonly fieldVisit: FieldVisitService,
   ) {}
+
+  @Post(':ticketId/complete-override')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:complete_override')
+  @ApiOperation({ summary: 'Complete a request awaiting the customer OTP without it (reason audited)' })
+  async completeOverride(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(adminCompletionOverrideSchema)) body: z.output<typeof adminCompletionOverrideSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.fieldVisit.overrideCompletion(user.userId, ticketId, body.reason, meta);
+    return this.tickets.getForAdmin(ticketId);
+  }
 
   @Get()
   @RequirePermissions('ticket:read_all')
@@ -241,5 +285,176 @@ export class PartnerTicketsController {
     const partnerId = this.requirePartnerId(user);
     await this.partnerTickets.assignEngineer(partnerId, user.userId, ticketId, body, meta);
     return this.partnerTickets.get(partnerId, ticketId);
+  }
+}
+
+@ApiTags('Engineer Jobs')
+@ApiBearerAuth()
+@Controller('engineer/me/jobs')
+export class EngineerJobsController {
+  constructor(
+    private readonly fieldVisit: FieldVisitService,
+    private readonly tickets: TicketsService,
+  ) {}
+
+  private async engineerId(user: AuthenticatedPrincipal): Promise<string> {
+    if (user.userType !== 'ENGINEER') {
+      throw new AppException('FORBIDDEN', 'Engineer account context required', HttpStatus.FORBIDDEN);
+    }
+    return (await this.fieldVisit.requireEngineer(user.userId)).id;
+  }
+
+  @Get()
+  @RequirePermissions('ticket:read_assigned')
+  @ApiOperation({ summary: 'Your jobs; active ones most urgent first' })
+  async list(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Query(new ZodValidationPipe(engineerJobListQuerySchema)) query: z.output<typeof engineerJobListQuerySchema>,
+  ) {
+    return this.fieldVisit.list(await this.engineerId(user), query);
+  }
+
+  @Get(':ticketId')
+  @RequirePermissions('ticket:read_assigned')
+  @ApiOperation({ summary: 'One job with site, customer contact, photos and the next allowed actions' })
+  async get(@CurrentUser() user: AuthenticatedPrincipal, @Param('ticketId', ParseUUIDPipe) ticketId: string) {
+    return this.fieldVisit.get(await this.engineerId(user), ticketId);
+  }
+
+  @Get(':ticketId/photos/:photoId/url')
+  @RequirePermissions('ticket:read_assigned')
+  async photoUrl(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Param('photoId', ParseUUIDPipe) photoId: string,
+  ) {
+    return this.tickets.photoUrlForEngineer(await this.engineerId(user), ticketId, photoId);
+  }
+
+  @Post(':ticketId/start-travel')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:execute_field')
+  @ApiOperation({ summary: 'ENGINEER_ASSIGNED -> ON_THE_WAY' })
+  async startTravel(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(engineerStepSchema)) body: z.output<typeof engineerStepSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.fieldVisit.startTravel(await this.engineerId(user), user.userId, ticketId, body.expectedVersion, meta);
+  }
+
+  @Post(':ticketId/reached')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:execute_field')
+  @ApiOperation({ summary: 'ON_THE_WAY -> REACHED; GPS must be within 300 m of the site (else 422)' })
+  async reached(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(markReachedSchema)) body: z.output<typeof markReachedSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.fieldVisit.markReached(await this.engineerId(user), user.userId, ticketId, body, meta);
+  }
+
+  @Post(':ticketId/start-work')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:execute_field')
+  @ApiOperation({ summary: 'REACHED -> IN_PROGRESS; needs at least one BEFORE photo' })
+  async startWork(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(engineerStepSchema)) body: z.output<typeof engineerStepSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.fieldVisit.startWork(await this.engineerId(user), user.userId, ticketId, body.expectedVersion, meta);
+  }
+
+  @Post(':ticketId/hold')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:execute_field')
+  @ApiOperation({ summary: 'REACHED / IN_PROGRESS -> ON_HOLD with a reason' })
+  async hold(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(holdJobSchema)) body: z.output<typeof holdJobSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.fieldVisit.hold(await this.engineerId(user), user.userId, ticketId, body, meta);
+  }
+
+  @Post(':ticketId/resume')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:execute_field')
+  @ApiOperation({ summary: 'ON_HOLD -> ON_THE_WAY (the next visit is GPS checked in again)' })
+  async resume(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(engineerStepSchema)) body: z.output<typeof engineerStepSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.fieldVisit.resume(await this.engineerId(user), user.userId, ticketId, body.expectedVersion, meta);
+  }
+
+  @Post(':ticketId/submit-completion')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:execute_field')
+  @ApiOperation({ summary: 'IN_PROGRESS -> PENDING_CONFIRMATION; needs an AFTER photo + notes; sends the customer an OTP' })
+  async submitCompletion(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(submitCompletionSchema)) body: z.output<typeof submitCompletionSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.fieldVisit.submitCompletion(await this.engineerId(user), user.userId, ticketId, body, meta);
+  }
+
+  @Post(':ticketId/resend-otp')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:execute_field')
+  @ApiOperation({ summary: 'Send the customer a new completion OTP (60 s apart; attempts are not reset)' })
+  async resendOtp(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.fieldVisit.resendOtp(await this.engineerId(user), user.userId, ticketId, meta);
+  }
+
+  @Post(':ticketId/confirm-otp')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:execute_field')
+  @ApiOperation({ summary: 'Enter the OTP the customer gives on site (PENDING_CONFIRMATION -> COMPLETED)' })
+  async confirmOtp(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(completionOtpSchema)) body: z.output<typeof completionOtpSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.fieldVisit.confirmOtpByEngineer(await this.engineerId(user), user.userId, ticketId, body.otp, meta);
+  }
+
+  @Post(':ticketId/photos/presign')
+  @RequirePermissions('ticket:execute_field')
+  @ApiOperation({ summary: 'One-time upload URL for a BEFORE / AFTER work photo (JPEG/PNG/WebP, 10 MB, 10 per stage)' })
+  async presignPhoto(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(presignWorkPhotoSchema)) body: z.output<typeof presignWorkPhotoSchema>,
+  ) {
+    return this.fieldVisit.presignWorkPhoto(await this.engineerId(user), user.userId, ticketId, body);
+  }
+
+  @Post(':ticketId/photos/:photoId/confirm')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:execute_field')
+  @ApiOperation({ summary: 'Confirm an uploaded work photo (file type check + malware scan)' })
+  async confirmPhoto(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Param('photoId', ParseUUIDPipe) photoId: string,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.fieldVisit.confirmWorkPhoto(await this.engineerId(user), user.userId, ticketId, photoId, meta);
   }
 }
