@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@anexticket/api-client';
 import type {
+  RateTicketInput,
   CancelTicketInput,
   CreateTicketInput,
   CustomerCatalog,
@@ -278,6 +279,44 @@ export function useConfirmCompletion(ticketId: string) {
     // A wrong code uses up an attempt: refresh the counter
     onError: () => void qc.invalidateQueries({ queryKey: customerKeys.ticket(ticketId) }),
   });
+}
+
+function useTicketMutation<TVars>(ticketId: string, request: (vars: TVars) => Promise<CustomerTicketDetail>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: request,
+    onSuccess: (ticket) => {
+      qc.setQueryData(customerKeys.ticket(ticketId), ticket);
+      void qc.invalidateQueries({ queryKey: customerKeys.tickets() });
+    },
+    // A quote may have been answered or withdrawn meanwhile
+    onError: () => void qc.invalidateQueries({ queryKey: customerKeys.ticket(ticketId) }),
+  });
+}
+
+/** Approves the engineer's quote for extra work. */
+export function useApproveQuote(ticketId: string) {
+  return useTicketMutation(ticketId, async (quoteId: string) =>
+    (await apiRequest<CustomerTicketDetail>(`/tickets/${ticketId}/quotes/${quoteId}/approve`, { method: 'POST' })).data,
+  );
+}
+
+export function useRejectQuote(ticketId: string) {
+  return useTicketMutation(ticketId, async ({ quoteId, reason }: { quoteId: string; reason: string }) =>
+    (
+      await apiRequest<CustomerTicketDetail>(`/tickets/${ticketId}/quotes/${quoteId}/reject`, {
+        method: 'POST',
+        ...json({ reason }),
+      })
+    ).data,
+  );
+}
+
+/** Rates the service 1–5, which closes the request. */
+export function useRateTicket(ticketId: string) {
+  return useTicketMutation(ticketId, async (input: RateTicketInput) =>
+    (await apiRequest<CustomerTicketDetail>(`/tickets/${ticketId}/rate`, { method: 'POST', ...json(input) })).data,
+  );
 }
 
 export async function fetchTicketPhotoUrl(ticketId: string, photoId: string): Promise<string> {

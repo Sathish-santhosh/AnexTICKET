@@ -24,6 +24,7 @@ import {
   Paginated,
   PreferredSlot,
   PresignWorkPhotoInput,
+  RateCardSnapshotLine,
   PriorityAnswers,
   ProductLine,
   REACH_MAX_ACCURACY_M,
@@ -31,7 +32,6 @@ import {
   SubmitCompletionInput,
   TicketPhotoUploadTicket,
   WORK_PHOTO_MAX_PER_STAGE,
-  WorkPhotoDto,
   WorkPhotoStage,
   distanceMeters,
 } from '@anexticket/shared';
@@ -52,6 +52,9 @@ import { sanitizeFileName } from '../storage/file-magic.util';
 import { StorageService } from '../storage/storage.service';
 import { firstName } from './partner-tickets.service';
 import { TICKET_OUTBOX_TYPES, appendTicketEvent, writeTicketOutbox } from './ticket-events';
+import { toWorkPhotoDto } from './work-photos';
+import { ServiceCloseService, toRatingDto } from './service-close.service';
+import { SlaFields, SlaService, stampIfLate, toSlaDto } from './sla.service';
 
 /** Pending work-photo uploads older than this no longer count against the limit. */
 const STALE_UPLOAD_MS = 15 * 60 * 1000;
@@ -62,6 +65,10 @@ const ENGINEER_EVENT_LABELS: Record<string, string> = {
   WORK_PHOTO_ADDED: 'Work photo added',
   COMPLETION_OTP_RESENT: 'Completion OTP sent again',
   COMPLETION_OTP_FAILED: 'Wrong completion OTP entered',
+  QUOTE_SENT: 'Quote sent to the customer',
+  QUOTE_APPROVED: 'Customer approved the quote',
+  QUOTE_REJECTED: 'Customer declined the quote',
+  QUOTE_WITHDRAWN: 'Quote withdrawn',
 };
 
 type ActorType = 'ENGINEER' | 'CUSTOMER' | 'ADMIN';
@@ -97,25 +104,6 @@ function cleanStageWhere(
   return { ticketId, stage, scanStatus: DocumentScanStatus.CLEAN, confirmedAt: { not: null } };
 }
 
-export function toWorkPhotoDto(a: {
-  id: string;
-  stage: string;
-  originalName: string;
-  mimeType: string;
-  sizeBytes: number | null;
-  confirmedAt: Date | null;
-  createdAt: Date;
-}): WorkPhotoDto {
-  return {
-    id: a.id,
-    stage: a.stage as WorkPhotoStage,
-    fileName: a.originalName,
-    mimeType: a.mimeType,
-    sizeBytes: a.sizeBytes,
-    uploadedAt: (a.confirmedAt ?? a.createdAt).toISOString(),
-  };
-}
-
 /** The completion OTP is bound to the ticket: the same digits never verify another request. */
 function completionOtpHash(ticketId: string, otp: string): string {
   return hmacSha256Hex(`${ticketId}:COMPLETION:${otp}`, loadEnv().OTP_HMAC_PEPPER);
@@ -143,6 +131,8 @@ export class FieldVisitService {
     private readonly audit: AuditService,
     private readonly storage: StorageService,
     private readonly notifications: NotificationsService,
+    private readonly sla: SlaService,
+    private readonly close: ServiceCloseService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -181,7 +171,7 @@ export class FieldVisitService {
   // Read
   // ---------------------------------------------------------------------------
 
-  private toSummary(t: {
+  private toSummary(t: SlaFields & {
     id: string;
     ticketNo: string;
     priority: EngineerJobSummary['priority'];
@@ -208,6 +198,7 @@ export class FieldVisitService {
       preferredDate: isoDay(t.preferredDate),
       preferredSlot: t.preferredSlot as PreferredSlot,
       lastActionAt: t.lastActionAt.toISOString(),
+      sla: toSlaDto(t),
     };
   }
 
@@ -248,7 +239,7 @@ export class FieldVisitService {
     };
   }
 
-  private actionsFor(t: JobRow, beforeCount: number, afterCount: number): EngineerJobAction[] {
+  private actionsFor(t: JobRow, beforeCount: number, afterCount: number, pendingQuote: boolean): EngineerJobAction[] {
     const a: EngineerJobAction[] = [];
     switch (t.status) {
       case 'ENGINEER_ASSIGNED':
@@ -262,11 +253,13 @@ export class FieldVisitService {
         a.push('HOLD');
         break;
       case 'IN_PROGRESS':
-        if (afterCount > 0) a.push('SUBMIT_COMPLETION');
-        a.push('HOLD');
+        // A quote waiting for the customer must be answered (or withdrawn) first
+        if (afterCount > 0 && !pendingQuote) a.push('SUBMIT_COMPLETION');
+        a.push(pendingQuote ? 'WITHDRAW_QUOTE' : 'CREATE_QUOTE', 'HOLD');
         break;
       case 'ON_HOLD':
         a.push('RESUME');
+        if (pendingQuote) a.push('WITHDRAW_QUOTE');
         break;
       case 'PENDING_CONFIRMATION':
         a.push('CONFIRM_OTP', 'RESEND_OTP');
@@ -285,7 +278,7 @@ export class FieldVisitService {
 
   async get(engineerId: string, ticketId: string): Promise<EngineerJobDetail> {
     const t = await this.loadJob(engineerId, ticketId);
-    const [events, photos] = await Promise.all([
+    const [events, photos, quotes] = await Promise.all([
       this.prisma.ticketEvent.findMany({
         where: {
           ticketId,
@@ -305,6 +298,7 @@ export class FieldVisitService {
         },
         orderBy: { createdAt: 'asc' },
       }),
+      this.close.quotesFor(ticketId),
     ]);
     const work = photos.filter((p) => p.stage === 'BEFORE' || p.stage === 'AFTER');
     const beforeCount = work.filter((p) => p.stage === 'BEFORE').length;
@@ -377,7 +371,10 @@ export class FieldVisitService {
           }
         : null,
       version: t.version,
-      actions: this.actionsFor(t, beforeCount, afterCount),
+      actions: this.actionsFor(t, beforeCount, afterCount, quotes.some((q) => q.status === 'PENDING')),
+      rateCard: (t.rateCardSnapshot as unknown as RateCardSnapshotLine[] | null) ?? [],
+      quotes,
+      rating: toRatingDto(t),
     };
   }
 
@@ -542,6 +539,7 @@ export class FieldVisitService {
       note: null,
       expectedVersion: input.expectedVersion,
       data: {
+        ...stampIfLate('REACH', t, new Date()),
         reachedAt: new Date(),
         reachedLatitude: input.latitude,
         reachedLongitude: input.longitude,
@@ -621,6 +619,7 @@ export class FieldVisitService {
   ): Promise<EngineerJobDetail> {
     const t = await this.loadJob(engineerId, ticketId);
     this.requireStatus(t, ['ON_HOLD'], 'resume');
+    const slaShift = await this.sla.resumeShift(t, new Date());
     await this.move({
       ticket: t,
       to: TicketStatus.ON_THE_WAY,
@@ -629,7 +628,7 @@ export class FieldVisitService {
       eventType: 'JOB_RESUMED',
       note: `${firstName(t.engineer!.fullName)} is on the way for the follow-up visit`,
       expectedVersion,
-      data: { holdReason: null, holdNote: null, onTheWayAt: new Date() },
+      data: { ...slaShift, holdReason: null, holdNote: null, onTheWayAt: new Date() },
     });
     await this.recordAudit(userId, 'TICKET_RESUMED', t.id, meta, {
       before: { holdReason: t.holdReason },
@@ -675,6 +674,13 @@ export class FieldVisitService {
         HttpStatus.UNPROCESSABLE_ENTITY,
       );
     }
+    if (await this.close.hasPendingQuote(t.id)) {
+      throw new AppException(
+        'QUOTE_PENDING',
+        'The customer has not answered your quote yet. Wait for it or withdraw it first.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
     const now = new Date();
     const { otp, data } = this.newOtp(t.id, now);
     await this.move({
@@ -685,7 +691,7 @@ export class FieldVisitService {
       eventType: 'COMPLETION_REQUESTED',
       note: `Work done: ${input.workNotes}`,
       expectedVersion: input.expectedVersion,
-      data: { ...data, completionOtpAttempts: 0, workNotes: input.workNotes },
+      data: { ...data, ...stampIfLate('COMPLETE', t, now), completionOtpAttempts: 0, workNotes: input.workNotes },
     });
     const maskedPhone = await this.notifications.sendCompletionOtp(t.id, otp);
     await this.recordAudit(userId, 'TICKET_COMPLETION_REQUESTED', t.id, meta, {

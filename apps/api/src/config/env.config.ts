@@ -35,6 +35,8 @@ const envSchema = z.object({
   NOTIFY_SMS_PROVIDER: z.enum(['console', 'msg91']).default('console'),
   /** Outbox poll interval for live updates and notifications; 0 turns the dispatcher off. */
   OUTBOX_POLL_MS: z.coerce.number().int().min(0).max(60000).default(1000),
+  /** SLA breach / reminder / escalation and 72 h auto-close sweep interval; 0 turns it off. */
+  SLA_SWEEP_MS: z.coerce.number().int().min(0).max(3600000).default(60000),
   DEV_EXPOSE_OTP_PREVIEW: z
     .string()
     .optional()

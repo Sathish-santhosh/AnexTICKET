@@ -6,7 +6,13 @@ import {
   allocateTicketSchema,
   assignEngineerSchema,
   cancelTicketSchema,
+  changeEngineerSchema,
   completionOtpSchema,
+  reallocateTicketSchema,
+  returnToAdminSchema,
+  createQuoteSchema,
+  rateTicketSchema,
+  rejectQuoteSchema,
   createTicketSchema,
   engineerJobListQuerySchema,
   engineerStepSchema,
@@ -21,6 +27,7 @@ import {
 } from '@anexticket/shared';
 import { CustomersService } from '../customers/customers.service';
 import { FieldVisitService } from './field-visit.service';
+import { ServiceCloseService } from './service-close.service';
 import { z } from 'zod';
 import { CurrentUser, RequirePermissions } from '../../common/decorators/auth.decorators';
 import { ReqMeta } from '../../common/decorators/request-meta.decorator';
@@ -41,7 +48,51 @@ export class TicketsController {
     private readonly tickets: TicketsService,
     private readonly fieldVisit: FieldVisitService,
     private readonly customers: CustomersService,
+    private readonly close: ServiceCloseService,
   ) {}
+
+  @Post(':ticketId/quotes/:quoteId/approve')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:read_own')
+  @ApiOperation({ summary: 'Approve the engineer’s quote for extra work' })
+  async approveQuote(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Param('quoteId', ParseUUIDPipe) quoteId: string,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.close.approveQuote(user.userId, ticketId, quoteId, meta);
+    return this.tickets.getForCustomer(user.userId, ticketId);
+  }
+
+  @Post(':ticketId/quotes/:quoteId/reject')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:read_own')
+  @ApiOperation({ summary: 'Decline the engineer’s quote (reason required)' })
+  async rejectQuote(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Param('quoteId', ParseUUIDPipe) quoteId: string,
+    @Body(new ZodValidationPipe(rejectQuoteSchema)) body: z.output<typeof rejectQuoteSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.close.rejectQuote(user.userId, ticketId, quoteId, body, meta);
+    return this.tickets.getForCustomer(user.userId, ticketId);
+  }
+
+  @Post(':ticketId/rate')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:read_own')
+  @ApiOperation({ summary: 'Rate the service 1–5 (COMPLETED -> CLOSED)' })
+  async rate(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(rateTicketSchema)) body: z.output<typeof rateTicketSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.close.rate(user.userId, ticketId, body, meta);
+    return this.tickets.getForCustomer(user.userId, ticketId);
+  }
 
   @Post(':ticketId/confirm-completion')
   @HttpCode(HttpStatus.OK)
@@ -227,6 +278,20 @@ export class AdminTicketsController {
     await this.allocation.allocate(user.userId, ticketId, body, meta);
     return this.tickets.getForAdmin(ticketId);
   }
+
+  @Post(':ticketId/reallocate')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:allocate_partner')
+  @ApiOperation({ summary: 'Move an allocated request to another eligible partner (reason required; not while on site)' })
+  async reallocate(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(reallocateTicketSchema)) body: z.output<typeof reallocateTicketSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.allocation.reallocate(user.userId, ticketId, body, meta);
+    return this.tickets.getForAdmin(ticketId);
+  }
 }
 
 @ApiTags('Partner Desk')
@@ -286,6 +351,37 @@ export class PartnerTicketsController {
     await this.partnerTickets.assignEngineer(partnerId, user.userId, ticketId, body, meta);
     return this.partnerTickets.get(partnerId, ticketId);
   }
+
+  @Post(':ticketId/change-engineer')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:assign_engineer')
+  @ApiOperation({ summary: 'Hand the job to another engineer (before on-site work, or while on hold; reason required)' })
+  async changeEngineer(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(changeEngineerSchema)) body: z.output<typeof changeEngineerSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const partnerId = this.requirePartnerId(user);
+    await this.partnerTickets.changeEngineer(partnerId, user.userId, ticketId, body, meta);
+    return this.partnerTickets.get(partnerId, ticketId);
+  }
+
+  @Post(':ticketId/return')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:assign_engineer')
+  @ApiOperation({ summary: 'Return a request to AnexSECURE before the visit begins (reason required)' })
+  async returnToAdmin(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(returnToAdminSchema)) body: z.output<typeof returnToAdminSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const partnerId = this.requirePartnerId(user);
+    await this.partnerTickets.returnToAdmin(partnerId, user.userId, ticketId, body, meta);
+    // The request is no longer this partner's to read
+    return { ticketId, returned: true };
+  }
 }
 
 @ApiTags('Engineer Jobs')
@@ -295,6 +391,7 @@ export class EngineerJobsController {
   constructor(
     private readonly fieldVisit: FieldVisitService,
     private readonly tickets: TicketsService,
+    private readonly close: ServiceCloseService,
   ) {}
 
   private async engineerId(user: AuthenticatedPrincipal): Promise<string> {
@@ -407,6 +504,36 @@ export class EngineerJobsController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.fieldVisit.submitCompletion(await this.engineerId(user), user.userId, ticketId, body, meta);
+  }
+
+  @Post(':ticketId/quotes')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:execute_field')
+  @ApiOperation({ summary: 'Send the customer a quote for extra work (IN_PROGRESS; one pending at a time)' })
+  async createQuote(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(createQuoteSchema)) body: z.output<typeof createQuoteSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const engineerId = await this.engineerId(user);
+    await this.close.createQuote(engineerId, user.userId, ticketId, body, meta);
+    return this.fieldVisit.get(engineerId, ticketId);
+  }
+
+  @Post(':ticketId/quotes/:quoteId/withdraw')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:execute_field')
+  @ApiOperation({ summary: 'Withdraw a quote the customer has not answered yet' })
+  async withdrawQuote(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Param('quoteId', ParseUUIDPipe) quoteId: string,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const engineerId = await this.engineerId(user);
+    await this.close.withdrawQuote(engineerId, user.userId, ticketId, quoteId, meta);
+    return this.fieldVisit.get(engineerId, ticketId);
   }
 
   @Post(':ticketId/resend-otp')

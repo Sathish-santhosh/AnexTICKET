@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { CalendarDays, ChevronRight, MapPin, Wrench } from 'lucide-react';
 import { ENGINEER_STATUS_LABELS, PREFERRED_SLOT_LABELS } from '@anexticket/shared';
 import { PortalShell } from '@/components/portal-shell';
-import { EmptyState, ErrorNote, formatDate, PriorityChip, ProductIcon, StatusChip, timeAgo } from '@/components/portal-ui';
+import { EmptyState, ErrorNote, formatDate, PriorityChip, ProductIcon, SlaChip, StatusChip, timeAgo } from '@/components/portal-ui';
 import { Skeleton } from '@/components/skeleton';
 import { useAuth } from '@/lib/auth-context';
 import { type JobListFilter, useMyJobs } from '@/lib/engineer-api';
@@ -88,6 +88,7 @@ function JobList() {
                     <span className="font-mono text-xs font-semibold text-ink-500">{j.ticketNo}</span>
                     <StatusChip status={j.status} label={ENGINEER_STATUS_LABELS[j.status]} />
                     <PriorityChip priority={j.priority} />
+                    <SlaChip sla={j.sla} />
                   </div>
                   <div className="mt-1 truncate text-base font-bold text-ink-950">{j.issueName}</div>
                   <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-500">

@@ -12,6 +12,8 @@ import type {
   TicketPhotoDto,
 } from './customer-requests';
 import { Priority, ProductLine, TicketStatus } from './enums';
+import type { HoldReason, WorkPhotoDto } from './field-flow';
+import type { TicketQuoteDto, TicketRatingDto, TicketSlaDto } from './service-close';
 
 /** Statuses in which the partner may (re)pick the engineer. Change after assignment comes in Phase 4e. */
 export const ENGINEER_ASSIGNABLE_STATUSES: readonly TicketStatus[] = ['ALLOCATED'];
@@ -106,6 +108,7 @@ export interface PartnerTicketSummary {
   /** Minutes since AnexSECURE allocated it to you. */
   minutesSinceAllocation: number | null;
   engineer: PartnerTicketEngineer | null;
+  sla: TicketSlaDto;
 }
 
 export interface PartnerTicketTimelineEntry {
@@ -148,6 +151,26 @@ export interface PartnerTicketDetail extends PartnerTicketSummary {
   allocationNote: string | null;
   version: number;
   canAssignEngineer: boolean;
-  /** Filled while the engineer can be (re)picked. */
+  /** Phase 4e: swap the engineer (before on-site work, or while on hold). */
+  canChangeEngineer: boolean;
+  /** Phase 4e: hand the request back to AnexSECURE (before the visit begins). */
+  canReturnToAdmin: boolean;
+  /** Filled while the engineer can be (re)picked; the current engineer is left out. */
   assignableEngineers: AssignableEngineer[];
+  /** What the engineer did on site (Phase 4c). */
+  field: PartnerFieldVisitDto;
+  quotes: TicketQuoteDto[];
+  rating: TicketRatingDto | null;
+}
+
+export interface PartnerFieldVisitDto {
+  workPhotos: WorkPhotoDto[];
+  hold: { reason: HoldReason; reasonLabel: string; note: string | null } | null;
+  workNotes: string | null;
+  reachedAt: string | null;
+  reachedDistanceM: number | null;
+  completionOtpSentAt: string | null;
+  completedAt: string | null;
+  /** CUSTOMER_OTP, or ADMIN_OVERRIDE when AnexSECURE support confirmed it. */
+  confirmedBy: 'CUSTOMER_OTP' | 'ADMIN_OVERRIDE' | null;
 }

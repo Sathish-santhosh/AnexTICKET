@@ -7,6 +7,7 @@ import { CUSTOMER_STATUS_LABELS, PRODUCT_LINES, Priority, ProductLine, TicketSta
 import { emailSchema, indianPhoneSchema, optionalGstinSchema, pincodeSchema } from './schemas';
 import type { TicketAllocationDto } from './allocation';
 import type { CustomerCompletionDto, HoldReason, WorkPhotoDto } from './field-flow';
+import type { CloseReason, TicketQuoteDto, TicketRatingDto, TicketSlaDto } from './service-close';
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -234,6 +235,8 @@ export const adminTicketListQuerySchema = z.object({
   priority: z.enum(['CRITICAL', 'HIGH', 'NORMAL', 'LOW']).optional(),
   productLine: z.enum(PRODUCT_LINES).optional(),
   q: z.string().trim().max(100).optional(),
+  /** BREACHED: the running SLA clock is past due. */
+  sla: z.enum(['BREACHED']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
@@ -407,6 +410,13 @@ export interface CustomerTicketDetail extends CustomerTicketSummary {
   workPhotos: WorkPhotoDto[];
   /** Filled from PENDING_CONFIRMATION on. */
   completion: CustomerCompletionDto | null;
+  /** Quotes for extra work (Phase 4d), newest first; withdrawn ones are left out. */
+  quotes: TicketQuoteDto[];
+  /** COMPLETED and not yet rated. */
+  canRate: boolean;
+  rating: TicketRatingDto | null;
+  /** When the system closes the request if it is not rated. */
+  autoCloseAt: string | null;
 }
 
 export interface AdminTicketSummary {
@@ -428,6 +438,7 @@ export interface AdminTicketSummary {
   ageMinutes: number;
   /** Allocated partner's display name (admin only), null while in triage. */
   partnerName: string | null;
+  sla: TicketSlaDto;
 }
 
 export interface AdminTicketTimelineEntry {
@@ -477,10 +488,15 @@ export interface AdminTicketDetail extends AdminTicketSummary {
   version: number;
   allocation: TicketAllocationDto | null;
   canAllocate: boolean;
+  /** Phase 4e: move to another partner (ALLOCATED … ON_HOLD, not on site). */
+  canReallocate: boolean;
   /** Engineer the partner assigned (admin sees full name and phone). */
   engineer: { id: string; fullName: string; anexEngineerId: string; phone: string } | null;
   /** Field visit (Phase 4c). */
   field: AdminFieldVisitDto;
+  quotes: TicketQuoteDto[];
+  rating: TicketRatingDto | null;
+  closeReason: CloseReason | null;
 }
 
 export interface AdminFieldVisitDto {

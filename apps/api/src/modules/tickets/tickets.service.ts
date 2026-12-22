@@ -28,6 +28,9 @@ import {
   TicketPhotoUploadTicket,
   computeTicketPriority,
   createTicketSchema,
+  AUTO_CLOSE_HOURS,
+  CloseReason,
+  REALLOCATABLE_STATUSES,
 } from '@anexticket/shared';
 import { z } from 'zod';
 import { sha256Hex } from '../../common/crypto/crypto.util';
@@ -40,7 +43,9 @@ import { AuditService } from '../audit/audit.service';
 import { CustomersService, toContactDto, toDeviceDto } from '../customers/customers.service';
 import { sanitizeFileName } from '../storage/file-magic.util';
 import { StorageService } from '../storage/storage.service';
-import { toWorkPhotoDto } from './field-visit.service';
+import { toWorkPhotoDto } from './work-photos';
+import { ServiceCloseService, toRatingDto } from './service-close.service';
+import { SlaService, slaBreachedWhere, toSlaDto } from './sla.service';
 import {
   TICKET_OUTBOX_TYPES,
   TicketOutboxPayload,
@@ -57,6 +62,10 @@ const ADMIN_FINAL_STATUSES: TicketStatus[] = ['COMPLETED', 'CLOSED', 'CANCELLED'
 
 const NON_STATUS_EVENT_LABELS: Record<string, string> = {
   PHOTO_ADDED: 'Photo added to your request',
+  QUOTE_SENT: 'Quote for extra work',
+  QUOTE_APPROVED: 'You approved the quote',
+  QUOTE_REJECTED: 'You declined the quote',
+  QUOTE_WITHDRAWN: 'Quote withdrawn',
 };
 
 const ticketBaseInclude = {
@@ -110,6 +119,8 @@ export class TicketsService {
     private readonly audit: AuditService,
     private readonly customers: CustomersService,
     private readonly storage: StorageService,
+    private readonly sla: SlaService,
+    private readonly close: ServiceCloseService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -181,6 +192,7 @@ export class TicketsService {
     const ticketId = newId();
     const now = new Date();
     const triageAt = new Date(now.getTime() + 1);
+    const slaDue = await this.sla.dueTimes(priority, now);
 
     try {
       await this.prisma.$transaction(async (tx) => {
@@ -209,6 +221,7 @@ export class TicketsService {
             rateCardAcceptedAt: now,
             lastActionAt: triageAt,
             createdAt: now,
+            ...slaDue,
           },
         });
         await appendTicketEvent(tx, {
@@ -399,6 +412,13 @@ export class TicketsService {
               completedAt: t.completedAt?.toISOString() ?? null,
               confirmedBy: (t.completionConfirmedBy as 'CUSTOMER_OTP' | 'ADMIN_OVERRIDE' | null) ?? null,
             }
+          : null,
+      quotes: await this.close.quotesFor(t.id, false),
+      canRate: t.status === 'COMPLETED' && t.ratingStars === null,
+      rating: toRatingDto(t),
+      autoCloseAt:
+        t.status === 'COMPLETED' && t.completedAt
+          ? new Date(t.completedAt.getTime() + AUTO_CLOSE_HOURS * 3600 * 1000).toISOString()
           : null,
     };
   }
@@ -727,6 +747,7 @@ export class TicketsService {
       ...statusFilter,
       ...(query.priority ? { priority: query.priority } : {}),
       ...(query.productLine ? { serviceCategory: { code: query.productLine } } : {}),
+      ...(query.sla === 'BREACHED' ? { AND: [slaBreachedWhere(new Date())] } : {}),
       ...(q
         ? {
             OR: [
@@ -776,6 +797,7 @@ export class TicketsService {
         createdAt: t.createdAt.toISOString(),
         ageMinutes: Math.max(0, Math.floor((now - t.createdAt.getTime()) / 60000)),
         partnerName: t.partner ? t.partner.tradeName || t.partner.legalName : null,
+        sla: toSlaDto(t),
       })),
       total,
       page: query.page,
@@ -883,6 +905,7 @@ export class TicketsService {
             }
           : null,
       canAllocate: ALLOCATABLE_STATUSES.includes(t.status),
+      canReallocate: Boolean(t.partnerId) && REALLOCATABLE_STATUSES.includes(t.status),
       engineer: t.engineer,
       field: {
         workPhotos: await this.workPhotos(t.id),
@@ -899,6 +922,10 @@ export class TicketsService {
         completionOverrideReason: t.completionOverrideReason,
         canOverrideCompletion: t.status === 'PENDING_CONFIRMATION',
       },
+      sla: toSlaDto(t),
+      quotes: await this.close.quotesFor(t.id),
+      rating: toRatingDto(t),
+      closeReason: (t.closeReason as CloseReason | null) ?? null,
     };
   }
 }

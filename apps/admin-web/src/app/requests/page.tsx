@@ -22,7 +22,7 @@ import {
   type AdminTicketFilters,
 } from '@/lib/ticket-hooks';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
-import { PriorityBadge, PRODUCT_LABEL, StatusBadge, formatAge } from '@/components/ticket-ui';
+import { PriorityBadge, PRODUCT_LABEL, SlaBadge, StatusBadge, formatAge } from '@/components/ticket-ui';
 
 const STATUS_TABS: Array<{ value: string; label: string }> = [
   { value: 'OPEN', label: 'Open' },
@@ -40,6 +40,7 @@ export default function AdminRequestsPage() {
     status: 'OPEN',
     priority: '',
     productLine: '',
+    sla: '',
     q: '',
     page: 1,
     pageSize: 25,
@@ -106,6 +107,12 @@ export default function AdminRequestsPage() {
         header: 'Priority',
         sortValue: (t) => PRIORITIES.indexOf(t.priority),
         render: (t) => <PriorityBadge priority={t.priority} />,
+      },
+      {
+        key: 'sla',
+        header: 'SLA',
+        sortValue: (t) => (t.sla.minutesLeft === null ? Number.MAX_SAFE_INTEGER : t.sla.minutesLeft),
+        render: (t) => <SlaBadge sla={t.sla} compact />,
       },
       {
         key: 'status',
@@ -215,6 +222,18 @@ export default function AdminRequestsPage() {
               {t.label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => setFilter('sla', filters.sla === 'BREACHED' ? '' : 'BREACHED')}
+            aria-pressed={filters.sla === 'BREACHED'}
+            className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all duration-200 ease-out active:scale-[0.97] ${
+              filters.sla === 'BREACHED'
+                ? 'bg-signalRed-600 text-white'
+                : 'border border-signalRed-500/30 bg-canvas-card text-signalRed-700 hover:bg-signalRed-50'
+            }`}
+          >
+            SLA breached
+          </button>
         </div>
 
         <DataTable

@@ -13,7 +13,9 @@ import type {
   SiteContactDto,
   TicketPhotoDto,
 } from './customer-requests';
+import type { RateCardSnapshotLine } from './customer-requests';
 import { TICKET_PHOTO_MAX_BYTES, TICKET_PHOTO_MIME_TYPES } from './customer-requests';
+import type { TicketQuoteDto, TicketRatingDto, TicketSlaDto } from './service-close';
 import { Priority, ProductLine, TicketStatus } from './enums';
 
 // -----------------------------------------------------------------------------
@@ -93,6 +95,8 @@ export const ENGINEER_JOB_ACTIONS = [
   'SUBMIT_COMPLETION',
   'RESEND_OTP',
   'CONFIRM_OTP',
+  'CREATE_QUOTE',
+  'WITHDRAW_QUOTE',
   'ADD_BEFORE_PHOTO',
   'ADD_AFTER_PHOTO',
 ] as const;
@@ -194,6 +198,7 @@ export interface EngineerJobSummary {
   preferredDate: string;
   preferredSlot: PreferredSlot;
   lastActionAt: string;
+  sla: TicketSlaDto;
 }
 
 export interface EngineerJobTimelineEntry {
@@ -235,6 +240,10 @@ export interface EngineerJobDetail extends EngineerJobSummary {
   } | null;
   version: number;
   actions: EngineerJobAction[];
+  /** Rate card the customer accepted: the only prices a RATE_CARD quote line may use. */
+  rateCard: RateCardSnapshotLine[];
+  quotes: TicketQuoteDto[];
+  rating: TicketRatingDto | null;
 }
 
 /** Returned by submit-completion / resend-otp. devPreviewOtp only outside production. */

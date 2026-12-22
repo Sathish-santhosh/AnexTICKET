@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useEffect, useId, useRef } from 'react';
-import { AlertTriangle, Camera, Cpu, Flame, Loader2, Router, X } from 'lucide-react';
-import type { Priority, ProductLine, TicketStatus } from '@anexticket/shared';
+import { AlertTriangle, Camera, Clock3, Cpu, Flame, Loader2, Router, X } from 'lucide-react';
+import type { Priority, ProductLine, TicketSlaDto, TicketStatus } from '@anexticket/shared';
 
 /* ---------------------------------------------------------------------------
    Status, priority and product-line presentation (customer wording only)
@@ -291,5 +291,38 @@ export function Modal({
         <div className="custom-scrollbar overflow-y-auto px-5 py-4">{children}</div>
       </div>
     </div>
+  );
+}
+
+/** "2h 05m" / "45m" from minutes. */
+export function formatMinutes(m: number): string {
+  const abs = Math.abs(m);
+  const d = Math.floor(abs / 1440);
+  const h = Math.floor((abs % 1440) / 60);
+  const min = abs % 60;
+  if (d > 0) return `${d}d ${h}h`;
+  return h > 0 ? `${h}h ${String(min).padStart(2, '0')}m` : `${min}m`;
+}
+
+/** Internal SLA clock (engineer app only; customers never see SLA). */
+export function SlaChip({ sla }: { sla: TicketSlaDto }) {
+  if (!sla.stage || sla.minutesLeft === null) {
+    if (sla.breachedStages.length === 0) return null;
+    return <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${TONE_CLASS.grey}`}>SLA missed</span>;
+  }
+  const tone: Tone = sla.paused ? 'grey' : sla.breached ? 'red' : sla.minutesLeft < 60 ? 'orange' : 'navy';
+  const text = sla.paused
+    ? `SLA paused · ${formatMinutes(sla.minutesLeft)} left`
+    : sla.breached
+      ? `${sla.stageLabel}: late ${formatMinutes(sla.minutesLeft)}`
+      : `${sla.stageLabel} in ${formatMinutes(sla.minutesLeft)}`;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${TONE_CLASS[tone]}`}
+      title={sla.dueAt ? `Due ${new Date(sla.dueAt).toLocaleString('en-IN')}` : undefined}
+    >
+      <Clock3 className="h-3 w-3" aria-hidden="true" />
+      {text}
+    </span>
   );
 }

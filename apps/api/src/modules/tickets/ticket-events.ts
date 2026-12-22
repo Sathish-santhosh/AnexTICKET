@@ -6,6 +6,8 @@ export const TICKET_OUTBOX_TYPES = {
   created: 'ticket.created',
   statusChanged: 'ticket.status_changed',
   photoAdded: 'ticket.photo_added',
+  /** No status change (quote, SLA): live update only. */
+  updated: 'ticket.updated',
 } as const;
 export type TicketOutboxType = (typeof TICKET_OUTBOX_TYPES)[keyof typeof TICKET_OUTBOX_TYPES];
 
@@ -18,6 +20,9 @@ export interface TicketOutboxPayload {
   partnerId?: string | null;
   /** Assigned engineer's user (internal routing only: never forwarded to customers). */
   engineerUserId?: string | null;
+  /** Phase 4e: partner / engineer the request was just taken from (they get a live update too). */
+  previousPartnerId?: string | null;
+  previousEngineerUserId?: string | null;
   fromStatus: TicketStatus | null;
   status: TicketStatus;
   priority: string;
@@ -26,6 +31,8 @@ export interface TicketOutboxPayload {
   /** Customer-visible note (e.g. cancel reason), or null. */
   note: string | null;
   at: string;
+  /** AnexSECURE / partner-only event (SLA): never pushed to the customer. */
+  internal?: boolean;
 }
 
 export interface AppendTicketEventInput {
@@ -39,6 +46,8 @@ export interface AppendTicketEventInput {
   visibleToCustomer?: boolean;
   at?: Date;
 }
+
+export type ActorType = AppendTicketEventInput['actorType'];
 
 /** Appends one timeline row. Must run inside the same transaction as the ticket change. */
 export async function appendTicketEvent(

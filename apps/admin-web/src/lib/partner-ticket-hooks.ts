@@ -6,6 +6,8 @@ import { apiRequest, connectRealtime, type RealtimeStatus } from '@anexticket/ap
 import {
   REALTIME_EVENTS,
   type AssignEngineerInput,
+  type ChangeEngineerInput,
+  type ReturnToAdminInput,
   type Paginated,
   type PartnerTicketDetail,
   type PartnerTicketFilter,
@@ -78,6 +80,43 @@ export function useAssignEngineer(ticketId: string) {
   });
 }
 
+/** Phase 4e: hand the job to another engineer of your company. */
+export function useChangeEngineer(ticketId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: ChangeEngineerInput) =>
+      (
+        await apiRequest<PartnerTicketDetail>(`/partner/me/tickets/${ticketId}/change-engineer`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        })
+      ).data,
+    onSuccess: (ticket) => {
+      qc.setQueryData(partnerTicketKeys.detail(ticketId), ticket);
+      void qc.invalidateQueries({ queryKey: ['partner', 'tickets', 'list'] });
+    },
+    onError: () => void qc.invalidateQueries({ queryKey: partnerTicketKeys.detail(ticketId) }),
+  });
+}
+
+/** Phase 4e: give the request back to AnexSECURE (you lose access to it). */
+export function useReturnToAdmin(ticketId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: ReturnToAdminInput) =>
+      (
+        await apiRequest<{ ticketId: string; returned: boolean }>(`/partner/me/tickets/${ticketId}/return`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        })
+      ).data,
+    onSuccess: () => {
+      qc.removeQueries({ queryKey: partnerTicketKeys.detail(ticketId) });
+      void qc.invalidateQueries({ queryKey: ['partner', 'tickets', 'list'] });
+    },
+  });
+}
+
 /** Live desk: refetches when AnexSECURE allocates a request to you or one of yours changes. */
 export function useLivePartnerTickets(enabled: boolean) {
   const qc = useQueryClient();
@@ -92,7 +131,7 @@ export function useLivePartnerTickets(enabled: boolean) {
       events: {
         [REALTIME_EVENTS.partnerTicketUpdated]: (payload) => {
           const e = payload as PartnerTicketRealtimeEvent;
-          setRecentIds((m) => ({ ...m, [e.ticketId]: Date.now() }));
+          if (e.eventType !== 'TICKET_REMOVED') setRecentIds((m) => ({ ...m, [e.ticketId]: Date.now() }));
           void qc.invalidateQueries({ queryKey: ['partner', 'tickets', 'list'] });
           void qc.invalidateQueries({ queryKey: partnerTicketKeys.detail(e.ticketId) });
         },

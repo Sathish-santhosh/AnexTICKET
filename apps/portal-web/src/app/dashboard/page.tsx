@@ -23,13 +23,14 @@ import { useRootBackGuard } from '@/lib/use-root-back-guard';
 
 const ROADMAP_CUSTOMER = [
   { phase: 'Phase 4', status: 'Live', title: 'Live engineer status, before/after photos & completion OTP' },
-  { phase: 'Phase 4', status: 'Next', title: 'Approve quotes, rate your visit & SLA tracking' },
-  { phase: 'Phase 5', status: 'Planned', title: 'Service history, ratings, reopen & 30-day workmanship warranty' },
+  { phase: 'Phase 4', status: 'Live', title: 'Approve extra-work quotes & rate your visit' },
+  { phase: 'Phase 5', status: 'Planned', title: 'Service history, reopen & 30-day workmanship warranty' },
 ];
 
 const ROADMAP_ENGINEER = [
   { phase: 'Phase 4', status: 'Live', title: 'My jobs: GPS check-in, before/after photos & completion OTP' },
-  { phase: 'Phase 4', status: 'Next', title: 'Quote capture, SLA timers & job reassignment' },
+  { phase: 'Phase 4', status: 'Live', title: 'Extra-work quotes & SLA timers' },
+  { phase: 'Phase 4', status: 'Live', title: 'Job hand-over between engineers by your service desk' },
   { phase: 'Phase 5', status: 'Planned', title: 'Offline-ready visit sync & job history' },
 ];
 

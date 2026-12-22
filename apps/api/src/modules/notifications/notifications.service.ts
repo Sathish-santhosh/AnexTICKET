@@ -61,7 +61,7 @@ export class NotificationsService {
     if (!ticket) return;
 
     // Partner desk: told when a request is allocated to them (internal, not white-labelled)
-    if (payload.eventType === 'PARTNER_ALLOCATED' && payload.partnerId) {
+    if ((payload.eventType === 'PARTNER_ALLOCATED' || payload.eventType === 'PARTNER_REALLOCATED') && payload.partnerId) {
       await this.notifyPartnerUsers(outboxEventId, payload.partnerId, 'TICKET_ALLOCATED_PARTNER', {
         ticketNo: payload.ticketNo,
         productLine: payload.productLine.replace('_', ' '),
@@ -73,7 +73,9 @@ export class NotificationsService {
     }
 
     // Field engineer: told about the new job (address details live in the engineer app, Phase 4c)
-    if (payload.eventType === 'ENGINEER_ASSIGNED' && ticket.engineer && ticket.engineer.user.status === 'ACTIVE') {
+    // Only while that engineer still has the job: an alert drained after a later swap (Phase 4e) is stale
+    const stillAssigned = !payload.engineerUserId || ticket.engineer?.user.id === payload.engineerUserId;
+    if (payload.eventType === 'ENGINEER_ASSIGNED' && ticket.engineer && stillAssigned && ticket.engineer.user.status === 'ACTIVE') {
       await this.notifyUsers(outboxEventId, [ticket.engineer.user], 'TICKET_ASSIGNED_ENGINEER', {
         ticketNo: payload.ticketNo,
         productLine: payload.productLine.replace('_', ' '),
@@ -88,6 +90,10 @@ export class NotificationsService {
     if (user.status !== 'ACTIVE') return;
     // The completion OTP message (sendCompletionOtp) already tells the customer
     if (payload.eventType === 'COMPLETION_REQUESTED') return;
+    // The customer closed it themselves by rating: no message needed
+    if (payload.eventType === 'RATED') return;
+    // Moving the request between partners is internal: the customer is not texted about it
+    if (payload.eventType === 'PARTNER_RETURNED' || payload.eventType === 'PARTNER_REALLOCATED') return;
 
     const status = payload.status as TicketStatus;
     const vars: Record<string, string> = {

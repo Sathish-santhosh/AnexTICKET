@@ -342,9 +342,11 @@ describe('AnexTicket Phase 4b partner desk and engineer assignment E2E', () => {
     expect(t.statusLabel).toBe('Engineer assigned');
     expect(t.engineer).toMatchObject({ id: E.ravi, fullName: 'Ravi Shankar Iyer' });
     expect(t.canAssignEngineer).toBe(false);
-    expect(t.assignableEngineers).toEqual([]);
+    // Phase 4e: the desk may swap the engineer; the current one is not offered again
+    expect(t.canChangeEngineer).toBe(true);
+    expect(t.assignableEngineers.map((e) => e.id)).not.toContain(E.ravi);
 
-    // Changing the engineer comes in Phase 4e
+    // Assign is only for a new allocation; a swap goes through change-engineer (Phase 4e)
     await assign(desk.Alpha, T.a1, E.mani).expect(409);
 
     const admin = await http().get(`/api/v1/admin/tickets/${T.a1}`).set(auth(opsToken)).expect(200);

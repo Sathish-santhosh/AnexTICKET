@@ -15,6 +15,7 @@ import {
   type Paginated,
   type Priority,
   type ProductLine,
+  type ReallocateTicketInput,
 } from '@anexticket/shared';
 
 /** Admin service-request queue: triage, partner allocation (Phase 4a) and cancel. */
@@ -23,6 +24,8 @@ export interface AdminTicketFilters {
   status: string; // 'OPEN' | 'ALL' | a TicketStatus
   priority: Priority | '';
   productLine: ProductLine | '';
+  /** BREACHED: only requests whose running SLA clock is past due. */
+  sla?: '' | 'BREACHED';
   q: string;
   page: number;
   pageSize: number;
@@ -42,6 +45,7 @@ function toQuery(f: AdminTicketFilters): string {
   if (f.status && f.status !== 'ALL') p.set('status', f.status);
   if (f.priority) p.set('priority', f.priority);
   if (f.productLine) p.set('productLine', f.productLine);
+  if (f.sla) p.set('sla', f.sla);
   if (f.q.trim()) p.set('q', f.q.trim());
   return p.toString();
 }
@@ -117,6 +121,29 @@ export function usePartnerCandidates(ticketId: string, includeIneligible: boolea
     enabled: enabled && Boolean(ticketId),
     // Capacity changes as other admins allocate: keep it fresh
     staleTime: 15_000,
+  });
+}
+
+/** Phase 4e: move an allocated request to another partner. */
+export function useReallocateTicket(ticketId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: ReallocateTicketInput) =>
+      (
+        await apiRequest<AdminTicketDetail>(`/admin/tickets/${ticketId}/reallocate`, {
+          method: 'POST',
+          body: JSON.stringify(input),
+        })
+      ).data,
+    onSuccess: (ticket) => {
+      qc.setQueryData(adminTicketKeys.detail(ticketId), ticket);
+      void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'list'] });
+      void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'candidates'] });
+    },
+    onError: () => {
+      void qc.invalidateQueries({ queryKey: adminTicketKeys.detail(ticketId) });
+      void qc.invalidateQueries({ queryKey: ['admin', 'tickets', 'candidates', ticketId] });
+    },
   });
 }
 

@@ -12,3 +12,5 @@ export * from './customer-requests';
 export * from './allocation';
 export * from './partner-desk';
 export * from './field-flow';
+export * from './service-close';
+export * from './reassign';

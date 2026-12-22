@@ -43,11 +43,15 @@ export class RealtimePublisher {
     };
     // White-label: the customer event is built field by field and never carries partnerId
     await Promise.all([
-      this.publish({
-        room: realtimeRooms.customer(payload.customerUserId),
-        event: REALTIME_EVENTS.customerTicketUpdated,
-        payload: customerEvent,
-      }),
+      ...(payload.internal
+        ? []
+        : [
+            this.publish({
+              room: realtimeRooms.customer(payload.customerUserId),
+              event: REALTIME_EVENTS.customerTicketUpdated,
+              payload: customerEvent,
+            }),
+          ]),
       this.publish({
         room: realtimeRooms.adminTickets,
         event: REALTIME_EVENTS.adminTicketUpdated,
@@ -59,6 +63,25 @@ export class RealtimePublisher {
               room: realtimeRooms.partner(payload.partnerId),
               event: REALTIME_EVENTS.partnerTicketUpdated,
               payload: adminEvent satisfies PartnerTicketRealtimeEvent,
+            }),
+          ]
+        : []),
+      ...(payload.previousPartnerId && payload.previousPartnerId !== payload.partnerId
+        ? [
+            this.publish({
+              room: realtimeRooms.partner(payload.previousPartnerId),
+              event: REALTIME_EVENTS.partnerTicketUpdated,
+              // The request left this partner: clients drop it instead of refetching it
+              payload: { ...adminEvent, eventType: 'TICKET_REMOVED' } satisfies PartnerTicketRealtimeEvent,
+            }),
+          ]
+        : []),
+      ...(payload.previousEngineerUserId && payload.previousEngineerUserId !== payload.engineerUserId
+        ? [
+            this.publish({
+              room: realtimeRooms.engineer(payload.previousEngineerUserId),
+              event: REALTIME_EVENTS.engineerJobUpdated,
+              payload: { ...adminEvent, eventType: 'JOB_REMOVED' } satisfies EngineerJobRealtimeEvent,
             }),
           ]
         : []),

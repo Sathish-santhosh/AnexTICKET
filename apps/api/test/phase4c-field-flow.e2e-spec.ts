@@ -377,7 +377,10 @@ describe('AnexTicket Phase 4c engineer field flow E2E', () => {
     const row = await prisma.ticket.findUniqueOrThrow({ where: { id: T.j1 } });
     expect(row.completionOtpHash).toMatch(/^[0-9a-f]{64}$/);
     expect(row.completionOtpHash).not.toContain(otp.j1);
-    const outbox = await prisma.outboxEvent.findMany({ where: { aggregate: 'ticket', aggregateId: T.j1 } });
+    const outbox = await prisma.outboxEvent.findMany({
+      where: { aggregate: 'ticket', aggregateId: T.j1 },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
     expect(JSON.stringify(outbox.map((o) => o.payload))).not.toContain(otp.j1);
     expect(outbox.at(-1)?.payload).toMatchObject({
       status: 'PENDING_CONFIRMATION',
@@ -447,6 +450,28 @@ describe('AnexTicket Phase 4c engineer field flow E2E', () => {
     await http().post(jobs(T.j1, '/confirm-otp')).set(auth(E.ravi.token)).send({ otp: otp.j1 }).expect(409);
     const cust1 = await http().get(`/api/v1/tickets/${T.j1}`).set(auth(cust.token)).expect(200);
     expect(cust1.body.data.completion).toMatchObject({ awaitingOtp: false, confirmedBy: 'CUSTOMER_OTP' });
+  });
+
+  it('shows the partner desk the field visit, never the AnexSECURE override reason', async () => {
+    const res = await http().get(`/api/v1/partner/me/tickets/${T.j1}`).set(auth(deskToken)).expect(200);
+    const t = res.body.data;
+    expect(t.field).toMatchObject({
+      workNotes: 'Replaced the faulty PoE switch and re-terminated two cables.',
+      confirmedBy: 'CUSTOMER_OTP',
+    });
+    expect(t.field.reachedDistanceM).toBeGreaterThan(80);
+    expect(t.field.completedAt).toBeTruthy();
+    expect(t.field.workPhotos.map((p: { stage: string }) => p.stage).sort()).toEqual(['AFTER', 'BEFORE']);
+    // Issue photos stay separate from work photos
+    expect(t.photos).toEqual([]);
+    expect(t.timeline.map((e: { label: string }) => e.label)).toEqual(
+      expect.arrayContaining(['Engineer added a work photo', 'Wrong completion OTP entered', 'Completed']),
+    );
+    const photo = await http()
+      .get(`/api/v1/partner/me/tickets/${T.j1}/photos/${t.field.workPhotos[0].id}/url`)
+      .set(auth(deskToken))
+      .expect(200);
+    expect(photo.body.data.url).toBeTruthy();
   });
 
   it('locks the OTP after too many wrong codes; only an audited admin override completes', async () => {

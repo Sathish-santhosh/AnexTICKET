@@ -43,3 +43,6 @@ if (!process.env.CI && !dbName.endsWith('_test')) {
     `e2e refused: DATABASE_URL points at "${dbName}". Use a *_test database (see test/setup-e2e-env.ts).`,
   );
 }
+
+// The SLA / auto-close sweep runs only when a spec calls SlaSweeper.sweepOnce() itself
+process.env.SLA_SWEEP_MS = '0';

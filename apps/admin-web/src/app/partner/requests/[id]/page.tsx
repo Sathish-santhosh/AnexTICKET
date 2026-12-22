@@ -2,9 +2,11 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft,
+  ArrowLeftRight,
+  Undo2,
   CalendarDays,
   HardDrive,
   ImageIcon,
@@ -18,14 +20,26 @@ import {
 import {
   PREFERRED_SLOT_LABELS,
   assignEngineerSchema,
+  changeEngineerSchema,
+  returnToAdminSchema,
   type AssignableEngineer,
   type PartnerTicketDetail,
 } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
-import { PriorityBadge, PRODUCT_LABEL, StatusBadge, formatAge } from '@/components/ticket-ui';
+import {
+  PriorityBadge,
+  PRODUCT_LABEL,
+  QuotesSection,
+  RatingSection,
+  SlaBadge,
+  StatusBadge,
+  formatAge,
+} from '@/components/ticket-ui';
 import { useAuth } from '@/lib/auth-context';
 import {
   useAssignEngineer,
+  useChangeEngineer,
+  useReturnToAdmin,
   useLivePartnerTickets,
   usePartnerTicketPhotoUrl,
   usePartnerTicketQuery,
@@ -80,6 +94,7 @@ function Detail({ t }: { t: PartnerTicketDetail }) {
           <span className="font-mono text-sm font-bold text-navy-700">{t.ticketNo}</span>
           <StatusBadge status={t.status} label={t.statusLabel} />
           <PriorityBadge priority={t.priority} />
+          <SlaBadge sla={t.sla} />
         </div>
         <h1 className="mt-1.5 text-xl font-bold text-ink-950 sm:text-2xl">{t.issueName}</h1>
         <p className="mt-0.5 text-xs text-ink-500">
@@ -108,6 +123,9 @@ function Detail({ t }: { t: PartnerTicketDetail }) {
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="space-y-5 xl:col-span-7">
           <EngineerSection t={t} />
+          <FieldVisitSection t={t} />
+          <QuotesSection quotes={t.quotes} />
+          <RatingSection rating={t.rating} />
 
           <section className="at-card rounded-2xl p-5">
             <h2 className="text-sm font-bold text-ink-950">Problem reported</h2>
@@ -269,11 +287,256 @@ function EngineerSection({ t }: { t: PartnerTicketDetail }) {
         <p className="mt-2 text-[11px] text-ink-500">
           The customer sees only the engineer’s first name and AnexSECURE ID.
         </p>
+        <HandOverActions t={t} />
       </section>
     );
   }
   if (!t.canAssignEngineer) return null;
   return <AssignEngineerForm t={t} />;
+}
+
+/** Phase 4e: change engineer / return to AnexSECURE. */
+function HandOverActions({ t }: { t: PartnerTicketDetail }) {
+  const [dialog, setDialog] = useState<'change' | 'return' | null>(null);
+  const onSite = t.status === 'REACHED' || t.status === 'IN_PROGRESS';
+  if (!t.canChangeEngineer && !t.canReturnToAdmin && !onSite) return null;
+  return (
+    <div className="mt-3 border-t border-line pt-3">
+      {onSite && (
+        <p className="text-[11px] text-ink-500">To change the engineer while they are on site, ask them to put the job on hold first.</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {t.canChangeEngineer && (
+          <button
+            type="button"
+            onClick={() => setDialog('change')}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-line px-3 text-xs font-bold text-navy-700 hover:bg-navy-50"
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" /> Change engineer
+          </button>
+        )}
+        {t.canReturnToAdmin && (
+          <button
+            type="button"
+            onClick={() => setDialog('return')}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-line px-3 text-xs font-bold text-ink-700 hover:bg-canvas-muted"
+          >
+            <Undo2 className="h-3.5 w-3.5" /> Return to AnexSECURE
+          </button>
+        )}
+      </div>
+      {dialog === 'change' && <ChangeEngineerDialog t={t} onClose={() => setDialog(null)} />}
+      {dialog === 'return' && <ReturnDialog t={t} onClose={() => setDialog(null)} />}
+    </div>
+  );
+}
+
+function DialogFrame({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={title}>
+      <div className="absolute inset-0 bg-scrim/55 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      <div className="at-card relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl p-5">{children}</div>
+    </div>
+  );
+}
+
+const textareaClass =
+  'mt-1.5 w-full resize-none rounded-xl border border-line bg-canvas-muted px-3 py-2 text-sm font-normal text-ink-950 focus:border-navy-500 focus:outline-none';
+
+function ChangeEngineerDialog({ t, onClose }: { t: PartnerTicketDetail; onClose: () => void }) {
+  const change = useChangeEngineer(t.id);
+  const skilled = t.assignableEngineers.filter((e) => e.hasSkill);
+  const [engineerId, setEngineerId] = useState(skilled[0]?.id ?? '');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = changeEngineerSchema.safeParse({ engineerId, reason, expectedVersion: t.version });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'Check the form');
+      return;
+    }
+    setError(null);
+    const done = await change.mutateAsync(parsed.data).catch(() => null);
+    if (done) onClose();
+  };
+
+  return (
+    <DialogFrame title="Change engineer" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        <div>
+          <h2 className="text-base font-bold text-ink-950">Change engineer for {t.ticketNo}</h2>
+          <p className="mt-0.5 text-xs text-ink-500">
+            {t.engineer?.fullName} loses the job. The new engineer starts from “assigned” and checks in by GPS again;
+            photos stay with the request and a pending quote is withdrawn.
+          </p>
+        </div>
+        {skilled.length === 0 ? (
+          <p className="rounded-xl bg-canvas-muted p-3 text-xs text-ink-700">No other verified engineer with this skill.</p>
+        ) : (
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-bold text-ink-900">New engineer</legend>
+            {t.assignableEngineers.map((e) => (
+              <EngineerOption key={e.id} e={e} checked={engineerId === e.id} onChange={() => setEngineerId(e.id)} />
+            ))}
+          </fieldset>
+        )}
+        <label className="block text-xs font-bold text-ink-900">
+          Reason <span className="font-normal text-ink-500">(AnexSECURE sees it; the customer does not)</span>
+          <textarea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Ravi is unwell today" className={textareaClass} />
+        </label>
+        {(error || change.isError) && (
+          <p className="text-[11px] font-semibold text-signalRed-700" role="alert">
+            {error ?? change.error?.message}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="rounded-xl border border-line px-4 py-2 text-xs font-bold text-ink-700 hover:bg-canvas-muted">
+            Back
+          </button>
+          <button
+            type="submit"
+            disabled={change.isPending || !engineerId}
+            className="btn-royal inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-50"
+          >
+            {change.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Change engineer
+          </button>
+        </div>
+      </form>
+    </DialogFrame>
+  );
+}
+
+function ReturnDialog({ t, onClose }: { t: PartnerTicketDetail; onClose: () => void }) {
+  const ret = useReturnToAdmin(t.id);
+  const router = useRouter();
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = returnToAdminSchema.safeParse({ reason, expectedVersion: t.version });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'Check the form');
+      return;
+    }
+    setError(null);
+    const done = await ret.mutateAsync(parsed.data).catch(() => null);
+    if (done) router.replace('/partner/requests');
+  };
+
+  return (
+    <DialogFrame title="Return to AnexSECURE" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        <div>
+          <h2 className="text-base font-bold text-ink-950">Return {t.ticketNo} to AnexSECURE?</h2>
+          <p className="mt-0.5 text-xs text-ink-500">
+            AnexSECURE allocates it to another service desk. You will no longer see this request
+            {t.engineer ? ' and your engineer loses the job' : ''}.
+          </p>
+        </div>
+        <label className="block text-xs font-bold text-ink-900">
+          Reason
+          <textarea
+            autoFocus
+            rows={3}
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="e.g. No engineer free in this area this week"
+            className={textareaClass}
+          />
+        </label>
+        {(error || ret.isError) && (
+          <p className="text-[11px] font-semibold text-signalRed-700" role="alert">
+            {error ?? ret.error?.message}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="rounded-xl border border-line px-4 py-2 text-xs font-bold text-ink-700 hover:bg-canvas-muted">
+            Back
+          </button>
+          <button type="submit" disabled={ret.isPending} className="btn-royal inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold">
+            {ret.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Return request
+          </button>
+        </div>
+      </form>
+    </DialogFrame>
+  );
+}
+
+/** Phase 4c: what the engineer did on site. */
+function FieldVisitSection({ t }: { t: PartnerTicketDetail }) {
+  const f = t.field;
+  if (!f.reachedAt && f.workPhotos.length === 0 && !f.hold && !f.workNotes && !f.completedAt) return null;
+  const groups = [
+    { label: 'Before', list: f.workPhotos.filter((p) => p.stage === 'BEFORE') },
+    { label: 'After', list: f.workPhotos.filter((p) => p.stage === 'AFTER') },
+  ];
+  return (
+    <section className="at-card rounded-2xl p-5">
+      <h2 className="flex items-center gap-2 text-sm font-bold text-ink-950">
+        <Wrench className="h-4 w-4 text-tealBrand-600" aria-hidden="true" /> Field visit
+      </h2>
+      <dl className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+        {f.reachedAt && (
+          <div>
+            <dt className="font-bold text-ink-500">GPS check-in</dt>
+            <dd className="mt-0.5 text-ink-950">
+              {new Date(f.reachedAt).toLocaleString('en-IN')}
+              {f.reachedDistanceM !== null && <span className="text-ink-500"> · {f.reachedDistanceM} m from pin</span>}
+            </dd>
+          </div>
+        )}
+        {f.completionOtpSentAt && !f.completedAt && (
+          <div>
+            <dt className="font-bold text-ink-500">Completion OTP</dt>
+            <dd className="mt-0.5 text-ink-950">Sent {new Date(f.completionOtpSentAt).toLocaleString('en-IN')}</dd>
+          </div>
+        )}
+        {f.hold && (
+          <div className="sm:col-span-2">
+            <dt className="font-bold text-ink-500">On hold</dt>
+            <dd className="mt-0.5 text-ink-950">
+              {f.hold.reasonLabel}
+              {f.hold.note ? ` — ${f.hold.note}` : ''}
+            </dd>
+          </div>
+        )}
+        {f.workNotes && (
+          <div className="sm:col-span-2">
+            <dt className="font-bold text-ink-500">Work notes</dt>
+            <dd className="mt-0.5 whitespace-pre-line text-ink-950">{f.workNotes}</dd>
+          </div>
+        )}
+        {f.completedAt && (
+          <div className="sm:col-span-2">
+            <dt className="font-bold text-ink-500">Completed</dt>
+            <dd className="mt-0.5 text-ink-950">
+              {new Date(f.completedAt).toLocaleString('en-IN')} ·{' '}
+              {f.confirmedBy === 'ADMIN_OVERRIDE' ? 'confirmed by AnexSECURE support' : 'customer OTP'}
+            </dd>
+          </div>
+        )}
+      </dl>
+      {groups.map(
+        (g) =>
+          g.list.length > 0 && (
+            <div key={g.label} className="mt-4">
+              <h3 className="text-xs font-bold text-ink-900">
+                {g.label} photos ({g.list.length})
+              </h3>
+              <div className="mt-2 flex flex-wrap gap-2.5">
+                {g.list.map((p) => (
+                  <Thumb key={p.id} ticketId={t.id} photoId={p.id} name={p.fileName} />
+                ))}
+              </div>
+            </div>
+          ),
+      )}
+    </section>
+  );
 }
 
 function AssignEngineerForm({ t }: { t: PartnerTicketDetail }) {
@@ -340,6 +603,7 @@ function AssignEngineerForm({ t }: { t: PartnerTicketDetail }) {
           </button>
         </form>
       )}
+      <HandOverActions t={t} />
     </section>
   );
 }

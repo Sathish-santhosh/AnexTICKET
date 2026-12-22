@@ -6,6 +6,7 @@ import { apiRequest, connectRealtime, type RealtimeStatus } from '@anexticket/ap
 import {
   REALTIME_EVENTS,
   type CompletionOtpSentResponse,
+  type CreateQuoteInput,
   type EngineerJobDetail,
   type EngineerJobRealtimeEvent,
   type EngineerJobSummary,
@@ -86,6 +87,25 @@ export function useHoldJob(id: string) {
   return useMutation({
     mutationFn: async (input: HoldJobInput) =>
       (await apiRequest<EngineerJobDetail>(`${base(id)}/hold`, { method: 'POST', ...json(input) })).data,
+    onSuccess: store,
+  });
+}
+
+/** Sends the customer a quote for extra work (IN_PROGRESS, one pending at a time). */
+export function useCreateQuote(id: string) {
+  const store = useJobCache(id);
+  return useMutation({
+    mutationFn: async (input: CreateQuoteInput) =>
+      (await apiRequest<EngineerJobDetail>(`${base(id)}/quotes`, { method: 'POST', ...json(input) })).data,
+    onSuccess: store,
+  });
+}
+
+export function useWithdrawQuote(id: string) {
+  const store = useJobCache(id);
+  return useMutation({
+    mutationFn: async (quoteId: string) =>
+      (await apiRequest<EngineerJobDetail>(`${base(id)}/quotes/${quoteId}/withdraw`, { method: 'POST' })).data,
     onSuccess: store,
   });
 }

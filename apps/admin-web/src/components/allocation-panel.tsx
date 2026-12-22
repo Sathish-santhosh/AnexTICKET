@@ -14,11 +14,14 @@ import {
 import {
   INELIGIBLE_REASON_LABELS,
   allocateTicketSchema,
+  reallocateTicketSchema,
   type AdminTicketDetail,
   type AllocationRingKm,
   type PartnerCandidate,
 } from '@anexticket/shared';
-import { useAllocateTicket, usePartnerCandidates } from '@/lib/ticket-hooks';
+import { useAllocateTicket, usePartnerCandidates, useReallocateTicket } from '@/lib/ticket-hooks';
+
+type PanelMode = 'allocate' | 'reallocate';
 
 /** Allocated partner summary (admin only; customers never see partner identity). */
 export function AllocatedPartnerCard({ t }: { t: AdminTicketDetail }) {
@@ -64,14 +67,20 @@ export function AllocatedPartnerCard({ t }: { t: AdminTicketDetail }) {
 
 type RingFilter = AllocationRingKm;
 
-/** Nearby partner search + allocate (ADMIN_TRIAGE -> ALLOCATED). */
-export function AllocationPanel({ t }: { t: AdminTicketDetail }) {
+/**
+ * Nearby partner search + allocate (ADMIN_TRIAGE -> ALLOCATED), or, with
+ * mode="reallocate", moving an allocated request to another partner (Phase 4e).
+ */
+export function AllocationPanel({ t, mode = 'allocate' }: { t: AdminTicketDetail; mode?: PanelMode }) {
   const [includeIneligible, setIncludeIneligible] = useState(false);
   const [ring, setRing] = useState<RingFilter | null>(null);
   const [selected, setSelected] = useState<PartnerCandidate | null>(null);
-  const query = usePartnerCandidates(t.id, includeIneligible, t.canAllocate);
+  const reallocating = mode === 'reallocate';
+  const query = usePartnerCandidates(t.id, includeIneligible, reallocating ? t.canReallocate : t.canAllocate);
 
-  const candidates = query.data?.candidates ?? [];
+  // The current partner is not a choice when moving the request
+  const currentPartnerId = t.allocation?.partnerId;
+  const candidates = (query.data?.candidates ?? []).filter((c) => !reallocating || c.partnerId !== currentPartnerId);
   const rings = query.data?.rings ?? ([10, 25, 50] as const);
   const eligibleCount = (r: RingFilter) =>
     candidates.filter((c) => c.eligible && c.ringKm <= r).length;
@@ -85,7 +94,7 @@ export function AllocationPanel({ t }: { t: AdminTicketDetail }) {
 
   return (
     <section
-      id="allocate"
+      id={reallocating ? 'reallocate' : 'allocate'}
       className="at-card scroll-mt-24 rounded-2xl p-5"
       aria-labelledby="allocate-title"
     >
@@ -95,7 +104,8 @@ export function AllocationPanel({ t }: { t: AdminTicketDetail }) {
             id="allocate-title"
             className="flex items-center gap-2 text-sm font-bold text-ink-950"
           >
-            <Share2 className="h-4 w-4 text-navy-700" aria-hidden="true" /> Allocate partner
+            <Share2 className="h-4 w-4 text-navy-700" aria-hidden="true" />{' '}
+            {reallocating ? 'Move to another partner' : 'Allocate partner'}
           </h2>
           <p className="mt-0.5 text-[11px] text-ink-500">
             Verified partners near pincode <span className="font-mono">{t.pincode}</span> with{' '}
@@ -169,16 +179,21 @@ export function AllocationPanel({ t }: { t: AdminTicketDetail }) {
           </p>
         )}
         {visible.map((c) => (
-          <CandidateRow key={c.partnerId} c={c} onAllocate={() => setSelected(c)} />
+          <CandidateRow key={c.partnerId} c={c} action={reallocating ? 'Move here' : 'Allocate'} onAllocate={() => setSelected(c)} />
         ))}
       </div>
 
-      {selected && <AllocateDialog t={t} partner={selected} onClose={() => setSelected(null)} />}
+      {selected &&
+        (reallocating ? (
+          <ReallocateDialog t={t} partner={selected} onClose={() => setSelected(null)} />
+        ) : (
+          <AllocateDialog t={t} partner={selected} onClose={() => setSelected(null)} />
+        ))}
     </section>
   );
 }
 
-function CandidateRow({ c, onAllocate }: { c: PartnerCandidate; onAllocate: () => void }) {
+function CandidateRow({ c, action, onAllocate }: { c: PartnerCandidate; action: string; onAllocate: () => void }) {
   const loadPct = Math.min(
     100,
     Math.round((c.openTicketCount / Math.max(1, c.maxOpenTickets)) * 100),
@@ -262,7 +277,7 @@ function CandidateRow({ c, onAllocate }: { c: PartnerCandidate; onAllocate: () =
             onClick={onAllocate}
             className="btn-royal inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-bold"
           >
-            <Share2 className="h-3.5 w-3.5" /> Allocate
+            <Share2 className="h-3.5 w-3.5" /> {action}
           </button>
         )}
       </div>
@@ -357,4 +372,106 @@ function AllocateDialog({
       </form>
     </div>
   );
+}
+
+/** Phase 4e: reason (internal, audited) + optional note for the new partner. */
+function ReallocateDialog({
+  t,
+  partner,
+  onClose,
+}: {
+  t: AdminTicketDetail;
+  partner: PartnerCandidate;
+  onClose: () => void;
+}) {
+  const reallocate = useReallocateTicket(t.id);
+  const [reason, setReason] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = reallocateTicketSchema.safeParse({
+      partnerId: partner.partnerId,
+      reason,
+      note: note.trim() || undefined,
+      expectedVersion: t.version,
+    });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'Check the form');
+      return;
+    }
+    setError(null);
+    const done = await reallocate.mutateAsync(parsed.data).catch(() => null);
+    if (done) onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="reallocate-dialog-title">
+      <div className="absolute inset-0 bg-scrim/55 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      <form onSubmit={submit} className="at-card relative z-10 w-full max-w-md space-y-4 rounded-2xl p-5" noValidate>
+        <div>
+          <h2 id="reallocate-dialog-title" className="text-base font-bold text-ink-950">
+            Move {t.ticketNo} to {partner.displayName}?
+          </h2>
+          <p className="mt-0.5 text-xs text-ink-500">
+            {t.allocation?.partnerName ?? 'The current partner'} loses the request and its engineer the job; a pending
+            quote is withdrawn. SLA clocks keep running. The customer is not texted.
+          </p>
+        </div>
+        <label className="block text-xs font-bold text-ink-900">
+          Reason <span className="font-normal text-ink-500">(internal, audited)</span>
+          <textarea
+            autoFocus
+            rows={3}
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="e.g. Partner has not assigned an engineer for 3 hours"
+            className="mt-1.5 w-full resize-none rounded-xl border border-line bg-canvas-muted px-3 py-2 text-sm font-normal text-ink-950 focus:border-navy-500 focus:outline-none"
+          />
+        </label>
+        <label className="block text-xs font-bold text-ink-900">
+          Note for {partner.displayName} <span className="font-normal text-ink-500">(optional)</span>
+          <textarea
+            rows={2}
+            maxLength={500}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            className="mt-1.5 w-full resize-none rounded-xl border border-line bg-canvas-muted px-3 py-2 text-sm font-normal text-ink-950 focus:border-navy-500 focus:outline-none"
+          />
+        </label>
+        {(error || reallocate.isError) && (
+          <p className="text-[11px] font-semibold text-signalRed-700" role="alert">
+            {error ?? reallocate.error?.message}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="rounded-xl border border-line px-4 py-2 text-xs font-bold text-ink-700 hover:bg-canvas-muted">
+            Back
+          </button>
+          <button type="submit" disabled={reallocate.isPending} className="btn-royal inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold">
+            {reallocate.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Move request
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/** Collapsed "Move to another partner" for an allocated request (Phase 4e). */
+export function ReallocateSection({ t }: { t: AdminTicketDetail }) {
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-canvas-card px-3.5 py-2 text-xs font-bold text-navy-700 hover:bg-navy-50"
+      >
+        <Share2 className="h-3.5 w-3.5" /> Move to another partner
+      </button>
+    );
+  }
+  return <AllocationPanel t={t} mode="reallocate" />;
 }

@@ -12,12 +12,16 @@ import {
   PartnerTier,
   Priority,
   ProductLine,
+  REALLOCATABLE_STATUSES,
+  ReallocateTicketInput,
   ringForDistanceKm,
 } from '@anexticket/shared';
 import { AppException } from '../../common/exceptions/app-exception';
 import { RequestMeta } from '../../common/types/auth-principal';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { withdrawPendingQuote } from './service-close.service';
+import { SlaService } from './sla.service';
 import { TICKET_OUTBOX_TYPES, appendTicketEvent, writeTicketOutbox } from './ticket-events';
 
 interface CandidateRow {
@@ -94,6 +98,7 @@ export class TicketAllocationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly sla: SlaService,
   ) {}
 
   private async loadTicket(ticketId: string) {
@@ -102,6 +107,8 @@ export class TicketAllocationService {
       include: {
         serviceCategory: { select: { code: true } },
         customer: { select: { userId: true } },
+        engineer: { select: { userId: true } },
+        partner: { select: { legalName: true, tradeName: true } },
       },
     });
     if (!ticket)
@@ -182,32 +189,15 @@ export class TicketAllocationService {
     };
   }
 
-  async allocate(
-    adminUserId: string,
-    ticketId: string,
-    input: AllocateTicketInput,
-    meta: RequestMeta,
-  ): Promise<void> {
-    const ticket = await this.loadTicket(ticketId);
-    if (!ALLOCATABLE_STATUSES.includes(ticket.status)) {
-      throw new AppException(
-        'INVALID_STATUS',
-        `Only requests awaiting review can be allocated (this one is ${ticket.status})`,
-        HttpStatus.CONFLICT,
-      );
-    }
-    if (input.expectedVersion !== undefined && input.expectedVersion !== ticket.version) {
-      throw new AppException(
-        'CONCURRENT_UPDATE',
-        'The request changed meanwhile. Please reload.',
-        HttpStatus.CONFLICT,
-      );
-    }
-
+  /** One partner's eligibility for this ticket, or the same errors the allocation UI explains. */
+  private async requireEligiblePartner(
+    ticket: { id: string; serviceCategory: { code: string } },
+    partnerId: string,
+  ): Promise<PartnerCandidate> {
     const [row] = await this.queryCandidates(
       ticket.id,
       ticket.serviceCategory.code,
-      input.partnerId,
+      partnerId,
     );
     if (!row) {
       throw new AppException(
@@ -239,6 +229,33 @@ export class TicketAllocationService {
         })),
       );
     }
+
+    return candidate;
+  }
+
+  async allocate(
+    adminUserId: string,
+    ticketId: string,
+    input: AllocateTicketInput,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const ticket = await this.loadTicket(ticketId);
+    if (!ALLOCATABLE_STATUSES.includes(ticket.status)) {
+      throw new AppException(
+        'INVALID_STATUS',
+        `Only requests awaiting review can be allocated (this one is ${ticket.status})`,
+        HttpStatus.CONFLICT,
+      );
+    }
+    if (input.expectedVersion !== undefined && input.expectedVersion !== ticket.version) {
+      throw new AppException(
+        'CONCURRENT_UPDATE',
+        'The request changed meanwhile. Please reload.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const candidate = await this.requireEligiblePartner(ticket, input.partnerId);
 
     const note = input.note?.trim() || null;
     const now = new Date();
@@ -325,6 +342,140 @@ export class TicketAllocationService {
         distanceKm: candidate.distanceKm,
       },
       reason: note,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+  }
+
+  /**
+   * Phase 4e: moves an allocated request to another partner (ALLOCATED … ON_HOLD,
+   * never while the engineer is on site). The old partner's capacity is released
+   * and its engineer loses the job; the new partner must pass the usual rules.
+   * SLA clocks keep running; a pending quote is withdrawn.
+   */
+  async reallocate(adminUserId: string, ticketId: string, input: ReallocateTicketInput, meta: RequestMeta): Promise<void> {
+    const ticket = await this.loadTicket(ticketId);
+    if (!REALLOCATABLE_STATUSES.includes(ticket.status) || !ticket.partnerId) {
+      throw new AppException(
+        'INVALID_STATUS',
+        ticket.status === 'REACHED' || ticket.status === 'IN_PROGRESS'
+          ? 'The engineer is working on site. Ask the partner to put the job on hold first.'
+          : `Only an allocated request can be moved to another partner (this one is ${ticket.status})`,
+        HttpStatus.CONFLICT,
+      );
+    }
+    if (input.expectedVersion !== undefined && input.expectedVersion !== ticket.version) {
+      throw new AppException('CONCURRENT_UPDATE', 'The request changed meanwhile. Please reload.', HttpStatus.CONFLICT);
+    }
+    if (input.partnerId === ticket.partnerId) {
+      throw new AppException('SAME_PARTNER', 'The request is already with this partner', HttpStatus.UNPROCESSABLE_ENTITY, [
+        { field: 'partnerId', message: 'Choose a different partner' },
+      ]);
+    }
+    const candidate = await this.requireEligiblePartner(ticket, input.partnerId);
+    const fromPartnerId = ticket.partnerId;
+    const fromName = ticket.partner?.tradeName || ticket.partner?.legalName || 'previous partner';
+    const note = input.note?.trim() || null;
+    const now = new Date();
+    const slaShift = ticket.status === 'ON_HOLD' ? await this.sla.resumeShift(ticket, now) : {};
+    const customerNote = "We're arranging the right engineer for your visit";
+
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.ticket.updateMany({
+        where: { id: ticket.id, version: ticket.version, status: ticket.status, partnerId: fromPartnerId },
+        data: {
+          ...slaShift,
+          status: TicketStatus.ALLOCATED,
+          partnerId: candidate.partnerId,
+          engineerId: null,
+          holdReason: null,
+          holdNote: null,
+          allocatedAt: now,
+          allocatedByUserId: adminUserId,
+          allocationNote: note,
+          version: { increment: 1 },
+          lastActionAt: now,
+        },
+      });
+      if (updated.count !== 1) {
+        throw new AppException('CONCURRENT_UPDATE', 'The request changed meanwhile. Please reload.', HttpStatus.CONFLICT);
+      }
+      await tx.$executeRaw`
+        UPDATE partners SET open_ticket_count = GREATEST(open_ticket_count - 1, 0), updated_at = now()
+         WHERE id = ${fromPartnerId}::uuid`;
+      const claimed = await tx.$executeRaw`
+        UPDATE partners
+           SET open_ticket_count = open_ticket_count + 1, updated_at = now()
+         WHERE id = ${candidate.partnerId}::uuid
+           AND open_ticket_count < max_open_tickets
+           AND status = 'ACTIVE' AND approval_status = 'APPROVED' AND documents_valid`;
+      if (claimed !== 1) {
+        throw new AppException(
+          'PARTNER_AT_CAPACITY',
+          `${candidate.displayName} just reached capacity or changed status. Choose another partner.`,
+          HttpStatus.CONFLICT,
+        );
+      }
+      await withdrawPendingQuote(tx, ticket.id, adminUserId, 'ADMIN', now);
+      await appendTicketEvent(tx, {
+        ticketId: ticket.id,
+        fromStatus: null,
+        toStatus: null,
+        eventType: 'PARTNER_REALLOCATED',
+        actorUserId: adminUserId,
+        actorType: 'ADMIN',
+        note: `Moved from ${fromName} to ${candidate.displayName}: ${input.reason}`,
+        visibleToCustomer: false,
+        at: now,
+      });
+      await appendTicketEvent(tx, {
+        ticketId: ticket.id,
+        fromStatus: ticket.status,
+        toStatus: TicketStatus.ALLOCATED,
+        eventType: 'STATUS_CHANGED',
+        actorUserId: adminUserId,
+        actorType: 'ADMIN',
+        note: customerNote,
+        at: new Date(now.getTime() + 1),
+      });
+      await appendTicketEvent(tx, {
+        ticketId: ticket.id,
+        fromStatus: null,
+        toStatus: null,
+        eventType: 'PARTNER_ALLOCATED',
+        actorUserId: adminUserId,
+        actorType: 'ADMIN',
+        note: `Allocated to ${candidate.displayName} (${candidate.distanceKm} km, Tier ${candidate.tier})${note ? `: ${note}` : ''}`,
+        visibleToCustomer: false,
+        at: new Date(now.getTime() + 2),
+      });
+      await writeTicketOutbox(tx, TICKET_OUTBOX_TYPES.statusChanged, {
+        ticketId: ticket.id,
+        ticketNo: ticket.ticketNo,
+        customerUserId: ticket.customer.userId,
+        partnerId: candidate.partnerId,
+        engineerUserId: null,
+        previousPartnerId: fromPartnerId,
+        previousEngineerUserId: ticket.engineer?.userId ?? null,
+        fromStatus: ticket.status,
+        status: TicketStatus.ALLOCATED,
+        priority: ticket.priority,
+        productLine: ticket.serviceCategory.code,
+        eventType: 'PARTNER_REALLOCATED',
+        note: customerNote,
+        at: now.toISOString(),
+      });
+    });
+
+    await this.audit.record({
+      actorUserId: adminUserId,
+      action: 'TICKET_REALLOCATED',
+      entity: 'ticket',
+      entityId: ticket.id,
+      before: { status: ticket.status, partnerId: fromPartnerId, engineerId: ticket.engineerId },
+      after: { status: TicketStatus.ALLOCATED, partnerId: candidate.partnerId, distanceKm: candidate.distanceKm },
+      reason: input.reason,
       ipAddress: meta.ipAddress,
       userAgent: meta.userAgent,
       requestId: meta.requestId,

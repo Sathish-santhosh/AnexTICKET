@@ -75,12 +75,16 @@ export function PortalShell({
   );
   const onJobUpdate = useCallback(
     (e: EngineerJobRealtimeEvent) =>
-      setToast({
-        ticketNo: e.ticketNo,
-        title: ENGINEER_STATUS_LABELS[e.status],
-        body: e.eventType === 'ENGINEER_ASSIGNED' ? 'New job assigned to you' : 'Job updated',
-        href: `/jobs/${e.ticketId}`,
-      }),
+      setToast(
+        e.eventType === 'JOB_REMOVED'
+          ? { ticketNo: e.ticketNo, title: 'Job moved', body: 'Your service desk gave this job to another engineer', href: '/jobs' }
+          : {
+              ticketNo: e.ticketNo,
+              title: ENGINEER_STATUS_LABELS[e.status],
+              body: e.eventType === 'ENGINEER_ASSIGNED' ? 'New job assigned to you' : 'Job updated',
+              href: `/jobs/${e.ticketId}`,
+            },
+      ),
     [],
   );
   const customerLive = useLiveTickets(Boolean(user && user.userType === 'CUSTOMER'), onCustomerUpdate);

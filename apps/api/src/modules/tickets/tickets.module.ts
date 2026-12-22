@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { ServiceCloseService } from './service-close.service';
+import { SlaService, SlaSweeper } from './sla.service';
 import { CustomersModule } from '../customers/customers.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { FieldVisitService } from './field-visit.service';
@@ -20,7 +22,15 @@ import { TicketsService } from './tickets.service';
     PartnerTicketsController,
     EngineerJobsController,
   ],
-  providers: [TicketsService, TicketAllocationService, PartnerTicketsService, FieldVisitService],
+  providers: [
+    TicketsService,
+    TicketAllocationService,
+    PartnerTicketsService,
+    FieldVisitService,
+    SlaService,
+    SlaSweeper,
+    ServiceCloseService,
+  ],
   exports: [TicketsService],
 })
 export class TicketsModule {}

@@ -37,6 +37,7 @@ import {
   type HoldReason,
   type WorkPhotoStage,
 } from '@anexticket/shared';
+import { EngineerQuotes } from '@/components/engineer-quote';
 import { PortalShell } from '@/components/portal-shell';
 import {
   ErrorNote,
@@ -45,6 +46,7 @@ import {
   Modal,
   PriorityChip,
   ProductIcon,
+  SlaChip,
   Spinner,
   StatusChip,
 } from '@/components/portal-ui';
@@ -94,7 +96,7 @@ function JobDetail() {
     return (
       <div className="space-y-3">
         <BackLink />
-        <ErrorNote message={job.error.message.includes('not found') ? 'This job is not assigned to you.' : job.error.message} />
+        <ErrorNote message={job.error.message.includes('not found') ? 'This job is not assigned to you. Your service desk may have moved it to another engineer.' : job.error.message} />
       </div>
     );
   }
@@ -113,6 +115,7 @@ function JobDetail() {
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               <StatusChip status={j.status} label={ENGINEER_STATUS_LABELS[j.status]} />
               <PriorityChip priority={j.priority} />
+              <SlaChip sla={j.sla} />
             </div>
           </div>
         </div>
@@ -121,6 +124,7 @@ function JobDetail() {
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="space-y-5 lg:col-span-7">
           <NextStep job={j} />
+          <EngineerQuotes job={j} />
           <WorkPhotos job={j} />
           <Timeline job={j} />
         </div>
@@ -261,7 +265,13 @@ function NextStep({ job }: { job: EngineerJobDetail }) {
                 disabled={!has('SUBMIT_COMPLETION')}
                 onClick={() => setFinishOpen(true)}
                 className="btn-royal min-h-[48px] justify-center"
-                title={has('SUBMIT_COMPLETION') ? undefined : 'Add an after photo first'}
+                title={
+                  has('SUBMIT_COMPLETION')
+                    ? undefined
+                    : has('WITHDRAW_QUOTE')
+                      ? 'Wait for the customer to answer your quote'
+                      : 'Add an after photo first'
+                }
               >
                 <CheckCircle2 className="h-4 w-4" /> Finish work
               </button>
@@ -297,7 +307,15 @@ function NextStep({ job }: { job: EngineerJobDetail }) {
         {(job.status === 'COMPLETED' || job.status === 'CLOSED') && (
           <div className="flex items-start gap-3 rounded-2xl bg-tealBrand-50 p-4 ring-1 ring-tealBrand-100">
             <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-tealBrand-700" aria-hidden="true" />
-            <p className="text-sm text-ink-700">The customer confirmed the work. Nothing more to do on this job.</p>
+            <p className="text-sm text-ink-700">
+              The customer confirmed the work. Nothing more to do on this job.
+              {job.rating && (
+                <span className="mt-1 block font-semibold text-ink-950">
+                  Customer rating: {'★'.repeat(job.rating.stars)}
+                  {'☆'.repeat(5 - job.rating.stars)}
+                </span>
+              )}
+            </p>
           </div>
         )}
 

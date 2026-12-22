@@ -30,11 +30,15 @@ import {
   type AdminTicketDetail,
 } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
-import { AllocatedPartnerCard, AllocationPanel } from '@/components/allocation-panel';
+import { AllocatedPartnerCard, AllocationPanel, ReallocateSection } from '@/components/allocation-panel';
 import {
   PriorityBadge,
   PRODUCT_LABEL,
+  QuotesSection,
+  RatingSection,
+  SlaBadge,
   StatusBadge,
+  eventLabel,
   formatAge,
   statusLabel,
 } from '@/components/ticket-ui';
@@ -86,6 +90,7 @@ export default function AdminRequestDetailPage() {
             t={ticket.data}
             canCancel={ticket.data.canCancel && hasPermission('ticket:cancel')}
             canAllocate={ticket.data.canAllocate && hasPermission('ticket:allocate_partner')}
+            canReallocate={ticket.data.canReallocate && hasPermission('ticket:allocate_partner')}
             canOverride={ticket.data.field.canOverrideCompletion && hasPermission('ticket:complete_override')}
             onCancel={() => setCancelOpen(true)}
           />
@@ -102,12 +107,14 @@ function Detail({
   t,
   canCancel,
   canAllocate,
+  canReallocate,
   canOverride,
   onCancel,
 }: {
   t: AdminTicketDetail;
   canCancel: boolean;
   canAllocate: boolean;
+  canReallocate: boolean;
   canOverride: boolean;
   onCancel: () => void;
 }) {
@@ -122,6 +129,7 @@ function Detail({
               <span className="font-mono text-sm font-bold text-navy-700">{t.ticketNo}</span>
               <StatusBadge status={t.status} />
               <PriorityBadge priority={t.priority} />
+              <SlaBadge sla={t.sla} />
             </div>
             <h1 className="mt-1.5 text-xl font-bold text-ink-950 sm:text-2xl">{t.issueName}</h1>
             <p className="mt-0.5 text-xs text-ink-500">
@@ -159,7 +167,10 @@ function Detail({
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="space-y-5 xl:col-span-7">
           {canAllocate && <AllocationPanel t={t} />}
+          {canReallocate && <ReallocateSection t={t} />}
           <FieldVisitCard t={t} canOverride={canOverride} />
+          <QuotesSection quotes={t.quotes} />
+          <RatingSection rating={t.rating} closeReason={t.closeReason} />
 
           {/* Problem */}
           <section className="at-card rounded-2xl p-5">
@@ -231,7 +242,7 @@ function Detail({
                   <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-ink-950">
                     {e.toStatus
                       ? statusLabel(e.toStatus)
-                      : e.eventType.replace(/_/g, ' ').toLowerCase()}
+                      : eventLabel(e.eventType)}
                     {!e.visibleToCustomer && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-canvas-muted px-2 py-0.5 text-[10px] font-bold text-ink-500">
                         <EyeOff className="h-3 w-3" /> Internal
