@@ -216,7 +216,7 @@ export function useSettingsControllerGetMasterDataV1<TData = Awaited<ReturnType<
 
 
 /**
- * @summary Phase 1 admin overview counts and latest audit events
+ * @summary Admin overview counts and latest audit events
  */
 export const settingsControllerGetAdminOverviewV1 = (
     
@@ -287,7 +287,7 @@ export function useSettingsControllerGetAdminOverviewV1<TData = Awaited<ReturnTy
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Phase 1 admin overview counts and latest audit events
+ * @summary Admin overview counts and latest audit events
  */
 
 export function useSettingsControllerGetAdminOverviewV1<TData = Awaited<ReturnType<typeof settingsControllerGetAdminOverviewV1>>, TError = unknown>(
@@ -296,6 +296,98 @@ export function useSettingsControllerGetAdminOverviewV1<TData = Awaited<ReturnTy
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getSettingsControllerGetAdminOverviewV1QueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+/**
+ * @summary Geo coordinates for Partner & Customer India maps and analytics breakdown
+ */
+export const settingsControllerGetAdminGeoOverviewV1 = (
+    
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/overview/maps`, method: 'GET', signal
+    },
+      options);
+    }
+  
+
+
+
+export const getSettingsControllerGetAdminGeoOverviewV1QueryKey = () => {
+    return [
+    `/api/v1/admin/overview/maps`
+    ] as const;
+    }
+
+    
+export const getSettingsControllerGetAdminGeoOverviewV1QueryOptions = <TData = Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getSettingsControllerGetAdminGeoOverviewV1QueryKey();
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>> = ({ signal }) => settingsControllerGetAdminGeoOverviewV1(requestOptions, signal);
+
+      
+
+      
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type SettingsControllerGetAdminGeoOverviewV1QueryResult = NonNullable<Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>>
+export type SettingsControllerGetAdminGeoOverviewV1QueryError = unknown
+
+
+export function useSettingsControllerGetAdminGeoOverviewV1<TData = Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>,
+          TError,
+          Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useSettingsControllerGetAdminGeoOverviewV1<TData = Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>,
+          TError,
+          Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useSettingsControllerGetAdminGeoOverviewV1<TData = Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Geo coordinates for Partner & Customer India maps and analytics breakdown
+ */
+
+export function useSettingsControllerGetAdminGeoOverviewV1<TData = Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof settingsControllerGetAdminGeoOverviewV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getSettingsControllerGetAdminGeoOverviewV1QueryOptions(options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -365,6 +457,159 @@ export const useSettingsControllerUpdateSettingV1 = <TError = unknown,
       > => {
 
       const mutationOptions = getSettingsControllerUpdateSettingV1MutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    /**
+ * @summary Full rate card incl. inactive lines (admin)
+ */
+export const rateCardControllerListV1 = (
+    
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/rate-card`, method: 'GET', signal
+    },
+      options);
+    }
+  
+
+
+
+export const getRateCardControllerListV1QueryKey = () => {
+    return [
+    `/api/v1/admin/rate-card`
+    ] as const;
+    }
+
+    
+export const getRateCardControllerListV1QueryOptions = <TData = Awaited<ReturnType<typeof rateCardControllerListV1>>, TError = unknown>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof rateCardControllerListV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getRateCardControllerListV1QueryKey();
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof rateCardControllerListV1>>> = ({ signal }) => rateCardControllerListV1(requestOptions, signal);
+
+      
+
+      
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof rateCardControllerListV1>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type RateCardControllerListV1QueryResult = NonNullable<Awaited<ReturnType<typeof rateCardControllerListV1>>>
+export type RateCardControllerListV1QueryError = unknown
+
+
+export function useRateCardControllerListV1<TData = Awaited<ReturnType<typeof rateCardControllerListV1>>, TError = unknown>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof rateCardControllerListV1>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof rateCardControllerListV1>>,
+          TError,
+          Awaited<ReturnType<typeof rateCardControllerListV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useRateCardControllerListV1<TData = Awaited<ReturnType<typeof rateCardControllerListV1>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof rateCardControllerListV1>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof rateCardControllerListV1>>,
+          TError,
+          Awaited<ReturnType<typeof rateCardControllerListV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useRateCardControllerListV1<TData = Awaited<ReturnType<typeof rateCardControllerListV1>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof rateCardControllerListV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Full rate card incl. inactive lines (admin)
+ */
+
+export function useRateCardControllerListV1<TData = Awaited<ReturnType<typeof rateCardControllerListV1>>, TError = unknown>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof rateCardControllerListV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getRateCardControllerListV1QueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+/**
+ * @summary Replace the rate card; omitted lines are deactivated (audited)
+ */
+export const rateCardControllerReplaceV1 = (
+    
+ options?: SecondParameter<typeof orvalMutator>,) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/admin/rate-card`, method: 'PUT'
+    },
+      options);
+    }
+  
+
+
+export const getRateCardControllerReplaceV1MutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rateCardControllerReplaceV1>>, TError,void, TContext>, request?: SecondParameter<typeof orvalMutator>}
+): UseMutationOptions<Awaited<ReturnType<typeof rateCardControllerReplaceV1>>, TError,void, TContext> => {
+
+const mutationKey = ['rateCardControllerReplaceV1'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof rateCardControllerReplaceV1>>, void> = () => {
+          
+
+          return  rateCardControllerReplaceV1(requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RateCardControllerReplaceV1MutationResult = NonNullable<Awaited<ReturnType<typeof rateCardControllerReplaceV1>>>
+    
+    export type RateCardControllerReplaceV1MutationError = unknown
+
+    /**
+ * @summary Replace the rate card; omitted lines are deactivated (audited)
+ */
+export const useRateCardControllerReplaceV1 = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rateCardControllerReplaceV1>>, TError,void, TContext>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof rateCardControllerReplaceV1>>,
+        TError,
+        void,
+        TContext
+      > => {
+
+      const mutationOptions = getRateCardControllerReplaceV1MutationOptions(options);
 
       return useMutation(mutationOptions, queryClient);
     }

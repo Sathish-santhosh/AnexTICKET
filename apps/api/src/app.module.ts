@@ -10,6 +10,7 @@ import { ResponseEnvelopeInterceptor } from './common/interceptors/response-enve
 import { RequestIdMiddleware } from './common/middleware/request-id.middleware';
 import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { CustomersModule } from './modules/customers/customers.module';
 import { GeoModule } from './modules/geo/geo.module';
 import { HealthModule } from './modules/health/health.module';
 import { KybModule } from './modules/kyb/kyb.module';
@@ -18,6 +19,10 @@ import { PartnersModule } from './modules/partners/partners.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { UsersModule } from './modules/users/users.module';
+import { RateCardModule } from './modules/rate-card/rate-card.module';
+import { TicketsModule } from './modules/tickets/tickets.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { RealtimeModule } from './modules/realtime/realtime.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
 import { RedisService } from './redis/redis.service';
@@ -45,6 +50,11 @@ import { RedisService } from './redis/redis.service';
     PartnersModule,
     SettingsModule,
     GeoModule,
+    CustomersModule,
+    RateCardModule,
+    TicketsModule,
+    RealtimeModule,
+    NotificationsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

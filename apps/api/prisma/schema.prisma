@@ -272,32 +272,32 @@ model Session {
 }
 
 model OtpRequest {
-  id         String     @id @db.Uuid
-  phone      String     @db.VarChar(20)
-  purpose    OtpPurpose
-  otpHash    String     @map("otp_hash") @db.VarChar(128)
-  attempts   Int        @default(0)
-  maxAttempts Int       @default(5) @map("max_attempts")
-  ipAddress  String?    @map("ip_address") @db.VarChar(64)
-  deviceId   String?    @map("device_id") @db.VarChar(128)
-  expiresAt  DateTime   @map("expires_at") @db.Timestamptz(6)
-  verifiedAt DateTime?  @map("verified_at") @db.Timestamptz(6)
-  createdAt  DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  id          String     @id @db.Uuid
+  phone       String     @db.VarChar(20)
+  purpose     OtpPurpose
+  otpHash     String     @map("otp_hash") @db.VarChar(128)
+  attempts    Int        @default(0)
+  maxAttempts Int        @default(5) @map("max_attempts")
+  ipAddress   String?    @map("ip_address") @db.VarChar(64)
+  deviceId    String?    @map("device_id") @db.VarChar(128)
+  expiresAt   DateTime   @map("expires_at") @db.Timestamptz(6)
+  verifiedAt  DateTime?  @map("verified_at") @db.Timestamptz(6)
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@index([phone, purpose, createdAt])
   @@map("otp_requests")
 }
 
 model LoginAttempt {
-  id          String   @id @db.Uuid
-  userId      String?  @map("user_id") @db.Uuid
-  identifier  String   @db.VarChar(255)
-  method      String   @db.VarChar(30)
-  success     Boolean
-  reason      String?  @db.VarChar(120)
-  ipAddress   String?  @map("ip_address") @db.VarChar(64)
-  userAgent   String?  @map("user_agent") @db.VarChar(512)
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id         String   @id @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  identifier String   @db.VarChar(255)
+  method     String   @db.VarChar(30)
+  success    Boolean
+  reason     String?  @db.VarChar(120)
+  ipAddress  String?  @map("ip_address") @db.VarChar(64)
+  userAgent  String?  @map("user_agent") @db.VarChar(512)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
@@ -319,7 +319,10 @@ model CustomerProfile {
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sites   CustomerSite[]
+  devices CustomerDevice[]
+  tickets Ticket[]
 
   @@index([pincode])
   @@map("customer_profiles")
@@ -359,15 +362,16 @@ model Partner {
   createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  partnerUsers   PartnerUser[]
-  documents      PartnerDocument[]
-  services       PartnerService[]
-  statusHistory  PartnerStatusHistory[]
-  financials     PartnerFinancial?
-  kybChecks      VerificationCheck[]
-  coverages      PartnerCoverage[]
-  engineers      Engineer[]
-  infoMessages   PartnerInfoMessage[]
+  partnerUsers  PartnerUser[]
+  documents     PartnerDocument[]
+  services      PartnerService[]
+  tickets       Ticket[]
+  statusHistory PartnerStatusHistory[]
+  financials    PartnerFinancial?
+  kybChecks     VerificationCheck[]
+  coverages     PartnerCoverage[]
+  engineers     Engineer[]
+  infoMessages  PartnerInfoMessage[]
 
   @@index([approvalStatus, status])
   @@index([pincode])
@@ -375,14 +379,14 @@ model Partner {
 }
 
 model PartnerTier {
-  code                 PartnerTierCode @id
-  name                 String          @db.VarChar(80)
-  defaultMaxOpenTickets Int            @map("default_max_open_tickets")
-  defaultMaxRadiusKm   Int             @map("default_max_radius_km")
-  priorityWeight       Int             @map("priority_weight")
-  minVerifiedEngineers Int             @default(1) @map("min_verified_engineers")
-  description          String?         @db.VarChar(300)
-  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  code                  PartnerTierCode @id
+  name                  String          @db.VarChar(80)
+  defaultMaxOpenTickets Int             @map("default_max_open_tickets")
+  defaultMaxRadiusKm    Int             @map("default_max_radius_km")
+  priorityWeight        Int             @map("priority_weight")
+  minVerifiedEngineers  Int             @default(1) @map("min_verified_engineers")
+  description           String?         @db.VarChar(300)
+  updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("partner_tiers")
 }
@@ -448,27 +452,27 @@ model PartnerStatusHistory {
 }
 
 model PartnerFinancial {
-  id                     String    @id @db.Uuid
-  partnerId              String    @unique @map("partner_id") @db.Uuid
-  bankName               String    @map("bank_name") @db.VarChar(120)
-  accountHolderName      String    @map("account_holder_name") @db.VarChar(150)
-  bankAccountEnc         String    @map("bank_account_enc") @db.Text
-  bankAccountLast4       String    @map("bank_account_last4") @db.VarChar(8)
-  ifscEnc                String    @map("ifsc_enc") @db.Text
-  ifscPrefix             String    @map("ifsc_prefix") @db.VarChar(6)
-  annualTurnoverPaiseEnc String    @map("annual_turnover_paise_enc") @db.Text
-  netWorthPaiseEnc       String?   @map("net_worth_paise_enc") @db.Text
-  turnoverBand           String    @map("turnover_band") @db.VarChar(60)
-  financialYear          String    @map("financial_year") @db.VarChar(12)
-  extractedFiguresJson   Json?     @map("extracted_figures_json") @db.JsonB
-  consentGivenAt         DateTime  @map("consent_given_at") @db.Timestamptz(6)
-  consentVersion         String    @default("v1.0") @map("consent_version") @db.VarChar(20)
+  id                     String               @id @db.Uuid
+  partnerId              String               @unique @map("partner_id") @db.Uuid
+  bankName               String               @map("bank_name") @db.VarChar(120)
+  accountHolderName      String               @map("account_holder_name") @db.VarChar(150)
+  bankAccountEnc         String               @map("bank_account_enc") @db.Text
+  bankAccountLast4       String               @map("bank_account_last4") @db.VarChar(8)
+  ifscEnc                String               @map("ifsc_enc") @db.Text
+  ifscPrefix             String               @map("ifsc_prefix") @db.VarChar(6)
+  annualTurnoverPaiseEnc String               @map("annual_turnover_paise_enc") @db.Text
+  netWorthPaiseEnc       String?              @map("net_worth_paise_enc") @db.Text
+  turnoverBand           String               @map("turnover_band") @db.VarChar(60)
+  financialYear          String               @map("financial_year") @db.VarChar(12)
+  extractedFiguresJson   Json?                @map("extracted_figures_json") @db.JsonB
+  consentGivenAt         DateTime             @map("consent_given_at") @db.Timestamptz(6)
+  consentVersion         String               @default("v1.0") @map("consent_version") @db.VarChar(20)
   reviewStatus           DocumentReviewStatus @default(PENDING) @map("review_status")
-  reviewNotes            String?   @map("review_notes") @db.VarChar(500)
-  reviewedById           String?   @map("reviewed_by_id") @db.Uuid
-  reviewedAt             DateTime? @map("reviewed_at") @db.Timestamptz(6)
-  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  reviewNotes            String?              @map("review_notes") @db.VarChar(500)
+  reviewedById           String?              @map("reviewed_by_id") @db.Uuid
+  reviewedAt             DateTime?            @map("reviewed_at") @db.Timestamptz(6)
+  createdAt              DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
 
@@ -495,16 +499,16 @@ model VerificationCheck {
 }
 
 model PartnerCoverage {
-  id           String   @id @db.Uuid
-  partnerId    String   @map("partner_id") @db.Uuid
-  pincode      String   @db.Char(6)
-  label        String?  @db.VarChar(120)
-  radiusKm     Int      @default(10) @map("radius_km")
-  latitude     Float
-  longitude    Float
-  isActive     Boolean  @default(true) @map("is_active")
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id        String   @id @db.Uuid
+  partnerId String   @map("partner_id") @db.Uuid
+  pincode   String   @db.Char(6)
+  label     String?  @db.VarChar(120)
+  radiusKm  Int      @default(10) @map("radius_km")
+  latitude  Float
+  longitude Float
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
 
@@ -550,26 +554,27 @@ model Engineer {
   user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   documents EngineerDocument[]
   skills    EngineerSkill[]
+  tickets   Ticket[]
 
   @@index([partnerId, verificationStatus])
   @@map("engineers")
 }
 
 model EngineerDocument {
-  id              String               @id @db.Uuid
-  partnerId       String               @map("partner_id") @db.Uuid
-  engineerId      String               @map("engineer_id") @db.Uuid
-  docType         EngineerDocumentType @map("doc_type")
-  bucket          String               @db.VarChar(120)
-  s3Key           String               @unique @map("s3_key") @db.VarChar(400)
-  originalName    String               @map("original_name") @db.VarChar(255)
-  mimeType        String               @map("mime_type") @db.VarChar(100)
-  sizeBytes       Int                  @map("size_bytes")
-  numberLast4     String?              @map("number_last4") @db.VarChar(8)
-  scanStatus      DocumentScanStatus   @default(PENDING) @map("scan_status")
-  reviewStatus    DocumentReviewStatus @default(PENDING) @map("review_status")
-  expiresAt       DateTime?            @map("expires_at") @db.Date
-  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  id           String               @id @db.Uuid
+  partnerId    String               @map("partner_id") @db.Uuid
+  engineerId   String               @map("engineer_id") @db.Uuid
+  docType      EngineerDocumentType @map("doc_type")
+  bucket       String               @db.VarChar(120)
+  s3Key        String               @unique @map("s3_key") @db.VarChar(400)
+  originalName String               @map("original_name") @db.VarChar(255)
+  mimeType     String               @map("mime_type") @db.VarChar(100)
+  sizeBytes    Int                  @map("size_bytes")
+  numberLast4  String?              @map("number_last4") @db.VarChar(8)
+  scanStatus   DocumentScanStatus   @default(PENDING) @map("scan_status")
+  reviewStatus DocumentReviewStatus @default(PENDING) @map("review_status")
+  expiresAt    DateTime?            @map("expires_at") @db.Date
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
 
   engineer Engineer @relation(fields: [engineerId], references: [id], onDelete: Cascade)
 
@@ -696,7 +701,9 @@ model ServiceCategory {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  issueTypes IssueType[]
+  issueTypes    IssueType[]
+  rateCardItems RateCardItem[]
+  tickets       Ticket[]
 
   @@map("service_categories")
 }
@@ -712,6 +719,7 @@ model IssueType {
   updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   serviceCategory ServiceCategory @relation(fields: [serviceCategoryId], references: [id], onDelete: Restrict)
+  tickets         Ticket[]
 
   @@index([serviceCategoryId])
   @@map("issue_types")
@@ -724,6 +732,8 @@ model DeviceType {
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  devices CustomerDevice[]
+
   @@map("device_types")
 }
 
@@ -734,21 +744,23 @@ model Brand {
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  devices CustomerDevice[]
+
   @@map("brands")
 }
 
 model SlaPolicy {
-  id                   String          @id @db.Uuid
-  priority             PriorityLevel   @unique
-  assignWithinMinutes  Int             @map("assign_within_minutes")
-  reachWithinMinutes   Int             @map("reach_within_minutes")
-  completeWithinMinutes Int            @map("complete_within_minutes")
-  reminderAfterMinutes Int             @map("reminder_after_minutes")
-  escalateAfterMinutes Int             @map("escalate_after_minutes")
-  calendar             SlaCalendarType
-  isActive             Boolean         @default(true) @map("is_active")
-  version              Int             @default(1)
-  updatedAt            DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                    String          @id @db.Uuid
+  priority              PriorityLevel   @unique
+  assignWithinMinutes   Int             @map("assign_within_minutes")
+  reachWithinMinutes    Int             @map("reach_within_minutes")
+  completeWithinMinutes Int             @map("complete_within_minutes")
+  reminderAfterMinutes  Int             @map("reminder_after_minutes")
+  escalateAfterMinutes  Int             @map("escalate_after_minutes")
+  calendar              SlaCalendarType
+  isActive              Boolean         @default(true) @map("is_active")
+  version               Int             @default(1)
+  updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("sla_policies")
 }
@@ -804,4 +816,265 @@ model AppSetting {
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("app_settings")
+}
+
+// =============================================================================
+// Phase 3: Customer Sites, Devices, Rate Card, Tickets, Timeline, Notifications
+// =============================================================================
+
+enum TicketStatus {
+  CREATED
+  ADMIN_TRIAGE
+  ALLOCATED
+  ENGINEER_ASSIGNED
+  ON_THE_WAY
+  REACHED
+  IN_PROGRESS
+  ON_HOLD
+  PENDING_CONFIRMATION
+  COMPLETED
+  CLOSED
+  CANCELLED
+  REOPENED
+
+  @@map("ticket_status")
+}
+
+enum PreferredSlot {
+  MORNING
+  AFTERNOON
+  EVENING
+  ANYTIME
+
+  @@map("preferred_slot")
+}
+
+enum TicketAttachmentStage {
+  ISSUE
+  BEFORE
+  AFTER
+  DOCUMENT
+
+  @@map("ticket_attachment_stage")
+}
+
+enum RateCardUnit {
+  VISIT
+  HOUR
+  ITEM
+
+  @@map("rate_card_unit")
+}
+
+enum NotificationChannel {
+  SMS
+  EMAIL
+  PUSH
+
+  @@map("notification_channel")
+}
+
+enum NotificationDeliveryStatus {
+  SENT
+  SKIPPED
+  FAILED
+
+  @@map("notification_delivery_status")
+}
+
+/// Customer service location. `location geography(Point,4326)` is kept in SQL by a trigger.
+model CustomerSite {
+  id          String   @id @db.Uuid
+  customerId  String   @map("customer_id") @db.Uuid
+  label       String   @db.VarChar(80)
+  addressLine String   @map("address_line") @db.VarChar(300)
+  landmark    String?  @db.VarChar(150)
+  city        String   @db.VarChar(100)
+  district    String?  @db.VarChar(100)
+  state       String   @db.VarChar(100)
+  pincode     String   @db.Char(6)
+  latitude    Float
+  longitude   Float
+  isDefault   Boolean  @default(false) @map("is_default")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customer CustomerProfile  @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  contacts SiteContact[]
+  devices  CustomerDevice[]
+  tickets  Ticket[]
+
+  @@index([customerId, isActive])
+  @@index([pincode])
+  @@map("customer_sites")
+}
+
+model SiteContact {
+  id          String   @id @db.Uuid
+  siteId      String   @map("site_id") @db.Uuid
+  name        String   @db.VarChar(120)
+  phone       String   @db.VarChar(20)
+  designation String?  @db.VarChar(80)
+  isPrimary   Boolean  @default(false) @map("is_primary")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  site CustomerSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId])
+  @@map("site_contacts")
+}
+
+model CustomerDevice {
+  id           String    @id @db.Uuid
+  customerId   String    @map("customer_id") @db.Uuid
+  siteId       String    @map("site_id") @db.Uuid
+  deviceTypeId String    @map("device_type_id") @db.Uuid
+  brandId      String?   @map("brand_id") @db.Uuid
+  model        String?   @db.VarChar(120)
+  serialNo     String?   @map("serial_no") @db.VarChar(120)
+  quantity     Int       @default(1)
+  installDate  DateTime? @map("install_date") @db.Date
+  warrantyTill DateTime? @map("warranty_till") @db.Date
+  notes        String?   @db.VarChar(300)
+  isActive     Boolean   @default(true) @map("is_active")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customer   CustomerProfile @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  site       CustomerSite    @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  deviceType DeviceType      @relation(fields: [deviceTypeId], references: [id], onDelete: Restrict)
+  brand      Brand?          @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  tickets    Ticket[]
+
+  @@index([customerId, isActive])
+  @@index([siteId])
+  @@map("customer_devices")
+}
+
+/// Published price list shown to customers before booking (money in paise).
+model RateCardItem {
+  id                String       @id @db.Uuid
+  serviceCategoryId String       @map("service_category_id") @db.Uuid
+  code              String       @unique @db.VarChar(80)
+  name              String       @db.VarChar(150)
+  description       String?      @db.VarChar(400)
+  unit              RateCardUnit @default(VISIT)
+  pricePaise        Int          @map("price_paise")
+  sortOrder         Int          @default(0) @map("sort_order")
+  isActive          Boolean      @default(true) @map("is_active")
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  serviceCategory ServiceCategory @relation(fields: [serviceCategoryId], references: [id], onDelete: Restrict)
+
+  @@index([serviceCategoryId, isActive])
+  @@map("rate_card_items")
+}
+
+/// `location geography(Point,4326)` is kept in SQL by a trigger.
+model Ticket {
+  id                 String        @id @db.Uuid
+  ticketNo           String        @unique @map("ticket_no") @db.VarChar(20)
+  customerId         String        @map("customer_id") @db.Uuid
+  createdByUserId    String        @map("created_by_user_id") @db.Uuid
+  siteId             String        @map("site_id") @db.Uuid
+  deviceId           String?       @map("device_id") @db.Uuid
+  serviceCategoryId  String        @map("service_category_id") @db.Uuid
+  issueTypeId        String        @map("issue_type_id") @db.Uuid
+  priority           PriorityLevel
+  priorityAnswers    Json          @map("priority_answers") @db.JsonB
+  description        String        @db.VarChar(2000)
+  preferredDate      DateTime      @map("preferred_date") @db.Date
+  preferredSlot      PreferredSlot @default(ANYTIME) @map("preferred_slot")
+  pincode            String        @db.Char(6)
+  latitude           Float
+  longitude          Float
+  status             TicketStatus  @default(CREATED)
+  partnerId          String?       @map("partner_id") @db.Uuid
+  engineerId         String?       @map("engineer_id") @db.Uuid
+  rateCardSnapshot   Json          @map("rate_card_snapshot") @db.JsonB
+  rateCardAcceptedAt DateTime      @map("rate_card_accepted_at") @db.Timestamptz(6)
+  cancelReason       String?       @map("cancel_reason") @db.VarChar(500)
+  lastActionAt       DateTime      @default(now()) @map("last_action_at") @db.Timestamptz(6)
+  version            Int           @default(1)
+  cancelledAt        DateTime?     @map("cancelled_at") @db.Timestamptz(6)
+  closedAt           DateTime?     @map("closed_at") @db.Timestamptz(6)
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customer        CustomerProfile    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  site            CustomerSite       @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  device          CustomerDevice?    @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  serviceCategory ServiceCategory    @relation(fields: [serviceCategoryId], references: [id], onDelete: Restrict)
+  issueType       IssueType          @relation(fields: [issueTypeId], references: [id], onDelete: Restrict)
+  partner         Partner?           @relation(fields: [partnerId], references: [id], onDelete: Restrict)
+  engineer        Engineer?          @relation(fields: [engineerId], references: [id], onDelete: Restrict)
+  events          TicketEvent[]
+  attachments     TicketAttachment[]
+
+  @@index([customerId, createdAt])
+  @@index([status, priority, createdAt])
+  @@index([partnerId, status])
+  @@index([pincode])
+  @@map("tickets")
+}
+
+/// Append-only ticket timeline (UPDATE/DELETE blocked by a trigger).
+model TicketEvent {
+  id                String        @id @db.Uuid
+  ticketId          String        @map("ticket_id") @db.Uuid
+  fromStatus        TicketStatus? @map("from_status")
+  toStatus          TicketStatus? @map("to_status")
+  eventType         String        @map("event_type") @db.VarChar(60)
+  actorUserId       String?       @map("actor_user_id") @db.Uuid
+  actorType         String        @map("actor_type") @db.VarChar(20)
+  note              String?       @db.VarChar(1000)
+  visibleToCustomer Boolean       @default(true) @map("visible_to_customer")
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@map("ticket_events")
+}
+
+model TicketAttachment {
+  id           String                @id @db.Uuid
+  ticketId     String                @map("ticket_id") @db.Uuid
+  stage        TicketAttachmentStage @default(ISSUE)
+  bucket       String                @db.VarChar(120)
+  s3Key        String                @map("s3_key") @db.VarChar(400)
+  originalName String                @map("original_name") @db.VarChar(255)
+  mimeType     String                @map("mime_type") @db.VarChar(100)
+  sizeBytes    Int?                  @map("size_bytes")
+  sha256       String?               @db.VarChar(64)
+  scanStatus   DocumentScanStatus    @default(PENDING) @map("scan_status")
+  uploadedById String                @map("uploaded_by_id") @db.Uuid
+  createdAt    DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  confirmedAt  DateTime?             @map("confirmed_at") @db.Timestamptz(6)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, stage])
+  @@map("ticket_attachments")
+}
+
+/// One row per (outbox event, user, channel): makes notification sending idempotent.
+model NotificationDelivery {
+  id                String                     @id @db.Uuid
+  outboxEventId     String                     @map("outbox_event_id") @db.Uuid
+  userId            String                     @map("user_id") @db.Uuid
+  channel           NotificationChannel
+  templateCode      String                     @map("template_code") @db.VarChar(100)
+  recipientMasked   String?                    @map("recipient_masked") @db.VarChar(120)
+  status            NotificationDeliveryStatus
+  providerMessageId String?                    @map("provider_message_id") @db.VarChar(200)
+  error             String?                    @db.VarChar(500)
+  createdAt         DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([outboxEventId, userId, channel])
+  @@index([userId, createdAt])
+  @@map("notification_deliveries")
 }

@@ -1,0 +1,180 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { NotificationChannel, NotificationDeliveryStatus, Prisma } from '@prisma/client';
+import { CUSTOMER_STATUS_LABELS, TicketStatus } from '@anexticket/shared';
+import { maskPhone } from '../../common/crypto/crypto.util';
+import { newId } from '../../common/utils/uuid';
+import { loadEnv } from '../../config/env.config';
+import { PrismaService } from '../../prisma/prisma.service';
+import { sendSmtpMail } from '../auth/otp-delivery.provider';
+import { TICKET_OUTBOX_TYPES, TicketOutboxPayload } from '../tickets/ticket-events';
+
+const DLT_PENDING = 'PENDING_DLT_REGISTRATION';
+const SMS_TIMEOUT_MS = 8000;
+
+interface DeliveryResult {
+  status: NotificationDeliveryStatus;
+  providerMessageId?: string | null;
+  error?: string | null;
+}
+
+/** Replaces {{name}} placeholders; unknown names become empty strings. */
+export function renderTemplate(body: string, vars: Record<string, string>): string {
+  return body.replace(/\{\{\s*(\w+)\s*\}\}/g, (_m, key: string) => vars[key] ?? '');
+}
+
+function maskEmail(email: string): string {
+  const [user, domain] = email.split('@');
+  return `${user.slice(0, 2)}***@${domain ?? ''}`;
+}
+
+/**
+ * Sends customer notifications for ticket outbox events (SMS + email; push from Phase 6).
+ * One `notification_deliveries` row per (event, user, channel) makes retries safe:
+ * a channel that already has a row is never sent twice.
+ */
+@Injectable()
+export class NotificationsService {
+  private readonly logger = new Logger(NotificationsService.name);
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  private templateFor(type: string): string | null {
+    if (type === TICKET_OUTBOX_TYPES.created) return 'TICKET_RECEIVED_CUSTOMER';
+    if (type === TICKET_OUTBOX_TYPES.statusChanged) return 'TICKET_STATUS_CUSTOMER';
+    return null; // e.g. photo_added: live update only
+  }
+
+  async notifyForTicketEvent(outboxEventId: string, type: string, payload: TicketOutboxPayload): Promise<void> {
+    const code = this.templateFor(type);
+    if (!code) return;
+
+    const ticket = await this.prisma.ticket.findUnique({
+      where: { id: payload.ticketId },
+      include: {
+        issueType: { select: { name: true } },
+        customer: { include: { user: { select: { id: true, fullName: true, phone: true, email: true, preferredLanguage: true, status: true } } } },
+      },
+    });
+    if (!ticket) return;
+    const user = ticket.customer.user;
+    if (user.status !== 'ACTIVE') return;
+
+    const status = payload.status as TicketStatus;
+    const vars: Record<string, string> = {
+      ticketNo: payload.ticketNo,
+      productLine: payload.productLine.replace('_', ' '),
+      issueName: ticket.issueType.name,
+      customerName: user.fullName.split(/\s+/)[0],
+      statusLabel: CUSTOMER_STATUS_LABELS[status],
+      noteLine: payload.note ? `\n\n${payload.note}` : '',
+    };
+
+    const templates = await this.prisma.notificationTemplate.findMany({
+      where: { code, isActive: true, language: { in: [user.preferredLanguage, 'en'] } },
+      orderBy: { version: 'desc' },
+    });
+    const pick = (channel: string) =>
+      templates.find((t) => t.channel === channel && t.language === user.preferredLanguage) ??
+      templates.find((t) => t.channel === channel && t.language === 'en');
+
+    const sms = pick('SMS');
+    if (sms && user.phone) {
+      await this.deliverOnce(outboxEventId, user.id, NotificationChannel.SMS, code, maskPhone(user.phone), () =>
+        this.sendSms(user.phone as string, renderTemplate(sms.body, vars), sms.dltTemplateId, vars),
+      );
+    }
+    const email = pick('EMAIL');
+    if (email && user.email) {
+      await this.deliverOnce(outboxEventId, user.id, NotificationChannel.EMAIL, code, maskEmail(user.email), () =>
+        this.sendEmail(user.email as string, renderTemplate(email.subject ?? 'AnexSECURE update', vars), renderTemplate(email.body, vars)),
+      );
+    }
+  }
+
+  private async deliverOnce(
+    outboxEventId: string,
+    userId: string,
+    channel: NotificationChannel,
+    templateCode: string,
+    recipientMasked: string,
+    send: () => Promise<DeliveryResult>,
+  ): Promise<void> {
+    const done = await this.prisma.notificationDelivery.findUnique({
+      where: { outboxEventId_userId_channel: { outboxEventId, userId, channel } },
+      select: { id: true },
+    });
+    if (done) return;
+    let result: DeliveryResult;
+    try {
+      result = await send();
+    } catch (err) {
+      result = { status: NotificationDeliveryStatus.FAILED, error: (err as Error).message.slice(0, 500) };
+    }
+    try {
+      await this.prisma.notificationDelivery.create({
+        data: {
+          id: newId(),
+          outboxEventId,
+          userId,
+          channel,
+          templateCode,
+          recipientMasked,
+          status: result.status,
+          providerMessageId: result.providerMessageId ?? null,
+          error: result.error ?? null,
+        },
+      });
+    } catch (err) {
+      // Another dispatcher recorded it first
+      if (!(err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002')) throw err;
+    }
+    if (result.status === NotificationDeliveryStatus.FAILED) {
+      this.logger.warn(`${channel} ${templateCode} to ${recipientMasked} failed: ${result.error}`);
+    }
+  }
+
+  private async sendEmail(to: string, subject: string, text: string): Promise<DeliveryResult> {
+    await sendSmtpMail({ to, subject, text, strict: true });
+    return { status: NotificationDeliveryStatus.SENT };
+  }
+
+  /**
+   * SMS needs a DLT-approved template in India. Until a real DLT template ID is set
+   * (Admin settings / seed), messages are recorded as SKIPPED, never as sent.
+   */
+  private async sendSms(
+    phone: string,
+    text: string,
+    dltTemplateId: string | null,
+    vars: Record<string, string>,
+  ): Promise<DeliveryResult> {
+    const env = loadEnv();
+    if (env.NOTIFY_SMS_PROVIDER === 'console') {
+      this.logger.log(`[SMS console] to ${maskPhone(phone)}: ${text}`);
+      return { status: NotificationDeliveryStatus.SKIPPED, error: 'Console SMS provider: logged, not sent' };
+    }
+    if (!dltTemplateId || dltTemplateId === DLT_PENDING) {
+      return { status: NotificationDeliveryStatus.SKIPPED, error: 'DLT template not registered yet' };
+    }
+    const authKey = env.MSG91_AUTH_KEY?.trim();
+    if (!authKey) {
+      return { status: NotificationDeliveryStatus.SKIPPED, error: 'MSG91_AUTH_KEY is not set' };
+    }
+    // MSG91 Flow API (not yet run against a live account: needs approved DLT templates)
+    const res = await fetch(`${env.MSG91_BASE_URL.replace(/\/+$/, '')}/flow`, {
+      method: 'POST',
+      headers: { accept: 'application/json', authkey: authKey, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        template_id: dltTemplateId,
+        short_url: '0',
+        recipients: [{ mobiles: phone.replace(/\D/g, ''), ...vars }],
+      }),
+      signal: AbortSignal.timeout(SMS_TIMEOUT_MS),
+    });
+    const body = (await res.json().catch(() => ({}))) as { type?: string; message?: string };
+    if (!res.ok || body.type === 'error') {
+      return { status: NotificationDeliveryStatus.FAILED, error: `MSG91 ${res.status}: ${body.message ?? 'error'}` };
+    }
+    return { status: NotificationDeliveryStatus.SENT, providerMessageId: body.message ?? null };
+  }
+}

@@ -676,6 +676,52 @@
         ]
       }
     },
+    "/api/v1/geo/public/pincodes": {
+      "get": {
+        "operationId": "GeoController_publicSearch_v1",
+        "parameters": [
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Public all-India pincode/locality search (registration & address auto-fill)",
+        "tags": [
+          "Geo"
+        ]
+      }
+    },
+    "/api/v1/geo/public/pincodes/{pincode}": {
+      "get": {
+        "operationId": "GeoController_publicFind_v1",
+        "parameters": [
+          {
+            "name": "pincode",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "summary": "Public exact 6-digit Indian pincode lookup (India Post live + PostGIS cache)",
+        "tags": [
+          "Geo"
+        ]
+      }
+    },
     "/api/v1/geo/pincodes": {
       "get": {
         "operationId": "GeoController_search_v1",
@@ -697,7 +743,7 @@
             "bearer": []
           }
         ],
-        "summary": "Search Indian pincodes from PostGIS reference table",
+        "summary": "Search Indian pincodes (PostGIS cache + live India Post fallback)",
         "tags": [
           "Geo"
         ]
@@ -726,7 +772,7 @@
             "bearer": []
           }
         ],
-        "summary": "Lookup exact 6-digit Indian pincode with coordinates",
+        "summary": "Lookup exact 6-digit Indian pincode with coordinates (PostGIS cache + live India Post)",
         "tags": [
           "Geo"
         ]
@@ -1554,7 +1600,27 @@
             "bearer": []
           }
         ],
-        "summary": "Phase 1 admin overview counts and latest audit events",
+        "summary": "Admin overview counts and latest audit events",
+        "tags": [
+          "App & Settings"
+        ]
+      }
+    },
+    "/api/v1/admin/overview/maps": {
+      "get": {
+        "operationId": "SettingsController_getAdminGeoOverview_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Geo coordinates for Partner & Customer India maps and analytics breakdown",
         "tags": [
           "App & Settings"
         ]
@@ -1586,6 +1652,707 @@
         "summary": "Update configurable platform policy JSON (Super Admin, audited)",
         "tags": [
           "App & Settings"
+        ]
+      }
+    },
+    "/api/v1/customers/me": {
+      "get": {
+        "operationId": "CustomersController_getProfile_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Own customer profile",
+        "tags": [
+          "Customer"
+        ]
+      },
+      "patch": {
+        "operationId": "CustomersController_updateProfile_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Update own customer profile",
+        "tags": [
+          "Customer"
+        ]
+      }
+    },
+    "/api/v1/customers/me/sites": {
+      "get": {
+        "operationId": "CustomersController_listSites_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "List own sites with contacts, device and open request counts",
+        "tags": [
+          "Customer"
+        ]
+      },
+      "post": {
+        "operationId": "CustomersController_createSite_v1",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Add a site (map pin required); the first site becomes the default",
+        "tags": [
+          "Customer"
+        ]
+      }
+    },
+    "/api/v1/customers/me/sites/{siteId}": {
+      "get": {
+        "operationId": "CustomersController_getSite_v1",
+        "parameters": [
+          {
+            "name": "siteId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer"
+        ]
+      },
+      "patch": {
+        "operationId": "CustomersController_updateSite_v1",
+        "parameters": [
+          {
+            "name": "siteId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer"
+        ]
+      },
+      "delete": {
+        "operationId": "CustomersController_archiveSite_v1",
+        "parameters": [
+          {
+            "name": "siteId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Archive a site (refused while it has open requests)",
+        "tags": [
+          "Customer"
+        ]
+      }
+    },
+    "/api/v1/customers/me/sites/{siteId}/contacts": {
+      "post": {
+        "operationId": "CustomersController_addContact_v1",
+        "parameters": [
+          {
+            "name": "siteId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer"
+        ]
+      }
+    },
+    "/api/v1/customers/me/sites/{siteId}/contacts/{contactId}": {
+      "delete": {
+        "operationId": "CustomersController_removeContact_v1",
+        "parameters": [
+          {
+            "name": "siteId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "contactId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer"
+        ]
+      }
+    },
+    "/api/v1/customers/me/devices": {
+      "get": {
+        "operationId": "CustomersController_listDevices_v1",
+        "parameters": [
+          {
+            "name": "siteId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer"
+        ]
+      },
+      "post": {
+        "operationId": "CustomersController_createDevice_v1",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer"
+        ]
+      }
+    },
+    "/api/v1/customers/me/devices/{deviceId}": {
+      "patch": {
+        "operationId": "CustomersController_updateDevice_v1",
+        "parameters": [
+          {
+            "name": "deviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer"
+        ]
+      },
+      "delete": {
+        "operationId": "CustomersController_removeDevice_v1",
+        "parameters": [
+          {
+            "name": "deviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer"
+        ]
+      }
+    },
+    "/api/v1/catalog": {
+      "get": {
+        "operationId": "CatalogController_getCatalog_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Bookable product lines with issue types, rate card, device types and brands",
+        "tags": [
+          "Customer"
+        ]
+      }
+    },
+    "/api/v1/admin/rate-card": {
+      "get": {
+        "operationId": "RateCardController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Full rate card incl. inactive lines (admin)",
+        "tags": [
+          "App & Settings"
+        ]
+      },
+      "put": {
+        "operationId": "RateCardController_replace_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Replace the rate card; omitted lines are deactivated (audited)",
+        "tags": [
+          "App & Settings"
+        ]
+      }
+    },
+    "/api/v1/tickets": {
+      "post": {
+        "operationId": "TicketsController_create_v1",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "8–128 chars; a retry returns the first result",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Raise a request; it goes straight to the AnexSECURE review queue",
+        "tags": [
+          "Customer Requests"
+        ]
+      }
+    },
+    "/api/v1/tickets/my": {
+      "get": {
+        "operationId": "TicketsController_listMine_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Own requests, newest first",
+        "tags": [
+          "Customer Requests"
+        ]
+      }
+    },
+    "/api/v1/tickets/{ticketId}": {
+      "get": {
+        "operationId": "TicketsController_getMine_v1",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Own request with timeline (white-label: never partner details)",
+        "tags": [
+          "Customer Requests"
+        ]
+      }
+    },
+    "/api/v1/tickets/{ticketId}/cancel": {
+      "post": {
+        "operationId": "TicketsController_cancel_v1",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel own request while it is still being reviewed",
+        "tags": [
+          "Customer Requests"
+        ]
+      }
+    },
+    "/api/v1/tickets/{ticketId}/photos/presign": {
+      "post": {
+        "operationId": "TicketsController_presignPhoto_v1",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Get a one-time upload URL for an issue photo (JPEG/PNG/WebP, 10 MB, max 5)",
+        "tags": [
+          "Customer Requests"
+        ]
+      }
+    },
+    "/api/v1/tickets/{ticketId}/photos/{photoId}/confirm": {
+      "post": {
+        "operationId": "TicketsController_confirmPhoto_v1",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "photoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Confirm an uploaded photo (file type check + malware scan)",
+        "tags": [
+          "Customer Requests"
+        ]
+      }
+    },
+    "/api/v1/tickets/{ticketId}/photos/{photoId}/url": {
+      "get": {
+        "operationId": "TicketsController_photoUrl_v1",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "photoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Customer Requests"
+        ]
+      }
+    },
+    "/api/v1/admin/tickets": {
+      "get": {
+        "operationId": "AdminTicketsController_list_v1",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Request queue; most urgent first, then oldest first",
+        "tags": [
+          "Admin Requests"
+        ]
+      }
+    },
+    "/api/v1/admin/tickets/{ticketId}": {
+      "get": {
+        "operationId": "AdminTicketsController_get_v1",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Admin Requests"
+        ]
+      }
+    },
+    "/api/v1/admin/tickets/{ticketId}/photos/{photoId}/url": {
+      "get": {
+        "operationId": "AdminTicketsController_photoUrl_v1",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "photoId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "Admin Requests"
+        ]
+      }
+    },
+    "/api/v1/admin/tickets/{ticketId}/cancel": {
+      "post": {
+        "operationId": "AdminTicketsController_cancel_v1",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cancel a request (reason shown to the customer, audited)",
+        "tags": [
+          "Admin Requests"
         ]
       }
     }

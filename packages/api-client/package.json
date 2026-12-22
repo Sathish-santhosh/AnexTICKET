@@ -18,7 +18,8 @@
     "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@anexticket/shared": "workspace:*"
+    "@anexticket/shared": "workspace:*",
+    "socket.io-client": "^4.8.4"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.66.0"

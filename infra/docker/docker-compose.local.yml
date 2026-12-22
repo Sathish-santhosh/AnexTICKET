@@ -66,6 +66,9 @@ services:
     image: axllent/mailpit:v1.24
     container_name: anexticket-mailpit
     restart: unless-stopped
+    environment:
+      # Reverse DNS of Docker clients stalls the SMTP greeting for seconds on Windows
+      MP_SMTP_DISABLE_RDNS: 'true'
     ports:
       - '127.0.0.1:1025:1025'
       - '127.0.0.1:8025:8025'

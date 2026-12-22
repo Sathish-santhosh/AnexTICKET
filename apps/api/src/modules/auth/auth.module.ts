@@ -1,4 +1,5 @@
 import { Global, Module } from '@nestjs/common';
+import { AccessTokenVerifier } from '../../common/guards/access-token.verifier';
 import { loadEnv } from '../../config/env.config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -17,6 +18,7 @@ import { OtpService } from './otp.service';
   providers: [
     AuthService,
     JwtTokenService,
+    AccessTokenVerifier,
     OtpService,
     CaslAbilityFactory,
     ConsoleMailpitOtpProvider,
@@ -30,6 +32,6 @@ import { OtpService } from './otp.service';
       ) => (loadEnv().OTP_PROVIDER === 'msg91' ? msg91Provider : consoleProvider),
     },
   ],
-  exports: [AuthService, JwtTokenService, CaslAbilityFactory],
+  exports: [AuthService, JwtTokenService, AccessTokenVerifier, CaslAbilityFactory],
 })
 export class AuthModule {}

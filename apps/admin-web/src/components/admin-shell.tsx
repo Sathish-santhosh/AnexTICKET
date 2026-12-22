@@ -10,6 +10,7 @@ import {
   Building2,
   ChevronRight,
   FileSearch,
+  ClipboardList,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -30,11 +31,13 @@ import {
 } from 'lucide-react';
 import { useTheme } from '@/components/theme-provider';
 import { useAdminPartnersQuery, useApiHealthQuery } from '@/lib/api-hooks';
+import { useAdminTicketsQuery } from '@/lib/ticket-hooks';
 import { useAuth } from '@/lib/auth-context';
 import { useAdminUiStore } from '@/lib/ui-store';
 
 const ADMIN_NAV_ITEMS = [
   { href: '/', label: 'Command Center', shortLabel: 'Home', icon: LayoutDashboard, perm: 'dashboard:admin_read' as const },
+  { href: '/requests', label: 'Service Requests', shortLabel: 'Requests', icon: ClipboardList, perm: 'ticket:read_all' as const },
   { href: '/partners', label: 'Partners', shortLabel: 'Partners', icon: Building2, perm: 'partner:read_all' as const },
   { href: '/engineers', label: 'Engineers', shortLabel: 'Engineers', icon: Wrench, perm: 'engineer:verify' as const },
   { href: '/users', label: 'Users & Access', shortLabel: 'Users', icon: Users, perm: 'admin_users:manage' as const },
@@ -114,6 +117,17 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
 
   const pendingQuery = useAdminPartnersQuery('ALL', canReadPartners);
   const pendingCount = pendingQuery.data?.pendingCount ?? 0;
+  const canReadTickets = Boolean(
+    shouldShowChrome && user && user.userType === 'ADMIN' && hasPermission('ticket:read_all'),
+  );
+  // Requests awaiting triage/allocation; the queue page keeps this fresh via live updates
+  const newTicketsQuery = useAdminTicketsQuery(
+    { status: 'ADMIN_TRIAGE', priority: '', productLine: '', q: '', page: 1, pageSize: 1 },
+    canReadTickets,
+  );
+  const newTicketCount = newTicketsQuery.data?.total ?? 0;
+  const navBadge = (href: string) =>
+    isPartner ? 0 : href === '/partners' ? pendingCount : href === '/requests' ? newTicketCount : 0;
   const infoReqCount = pendingQuery.data?.infoRequestedCount ?? 0;
   const totalAlerts = pendingCount + infoReqCount + (apiHealthy === false ? 1 : 0);
 
@@ -188,7 +202,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
       {activeNavList.map((item) => {
         const active = isRouteActive(item.href);
         const Icon = item.icon;
-        const badge = !isPartner && item.href === '/partners' && pendingCount > 0 ? pendingCount : 0;
+        const badge = navBadge(item.href);
         return (
           <Link
             key={item.href}
@@ -592,7 +606,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
           {activeNavList.map((item) => {
             const active = isRouteActive(item.href);
             const Icon = item.icon;
-            const badge = !isPartner && item.href === '/partners' && pendingCount > 0 ? pendingCount : 0;
+            const badge = navBadge(item.href);
             return (
               <Link
                 key={item.href}

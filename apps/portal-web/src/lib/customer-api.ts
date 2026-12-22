@@ -1,0 +1,270 @@
+'use client';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { apiRequest } from '@anexticket/api-client';
+import type {
+  CancelTicketInput,
+  CreateTicketInput,
+  CustomerCatalog,
+  CustomerDeviceDto,
+  CustomerDeviceInput,
+  CustomerDeviceUpdateInput,
+  CustomerProfileDto,
+  CustomerProfileUpdateInput,
+  CustomerSiteDto,
+  CustomerSiteInput,
+  CustomerSiteUpdateInput,
+  CustomerTicketDetail,
+  CustomerTicketSummary,
+  Paginated,
+  SiteContactInput,
+  TicketPhotoUploadTicket,
+} from '@anexticket/shared';
+
+/**
+ * Phase 3 customer data layer: profile, sites, devices, catalog and service requests.
+ * Every call goes through `apiRequest` (bearer token + silent refresh on 401).
+ */
+
+export type TicketListFilter = 'OPEN' | 'CLOSED' | 'ALL';
+
+export const customerKeys = {
+  all: ['customer'] as const,
+  profile: () => ['customer', 'profile'] as const,
+  sites: () => ['customer', 'sites'] as const,
+  devices: (siteId?: string) => ['customer', 'devices', siteId ?? 'all'] as const,
+  catalog: () => ['customer', 'catalog'] as const,
+  tickets: () => ['customer', 'tickets'] as const,
+  ticketList: (status: TicketListFilter, page: number, pageSize: number) =>
+    ['customer', 'tickets', 'list', status, page, pageSize] as const,
+  ticket: (id: string) => ['customer', 'tickets', 'detail', id] as const,
+};
+
+const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
+
+// --- Profile ---------------------------------------------------------------
+
+export function useCustomerProfile(enabled = true) {
+  return useQuery({
+    queryKey: customerKeys.profile(),
+    queryFn: async () => (await apiRequest<CustomerProfileDto>('/customers/me')).data,
+    enabled,
+  });
+}
+
+export function useUpdateCustomerProfile() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: CustomerProfileUpdateInput) =>
+      (await apiRequest<CustomerProfileDto>('/customers/me', { method: 'PATCH', ...json(input) })).data,
+    onSuccess: (profile) => qc.setQueryData(customerKeys.profile(), profile),
+  });
+}
+
+// --- Sites & contacts --------------------------------------------------------
+
+export function useCustomerSites(enabled = true) {
+  return useQuery({
+    queryKey: customerKeys.sites(),
+    queryFn: async () => (await apiRequest<CustomerSiteDto[]>('/customers/me/sites')).data,
+    enabled,
+  });
+}
+
+function useSiteMutation<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: customerKeys.sites() });
+      void qc.invalidateQueries({ queryKey: ['customer', 'devices'] });
+    },
+  });
+}
+
+export function useCreateSite() {
+  return useSiteMutation(async (input: CustomerSiteInput) =>
+    (await apiRequest<CustomerSiteDto>('/customers/me/sites', { method: 'POST', ...json(input) })).data,
+  );
+}
+
+export function useUpdateSite() {
+  return useSiteMutation(async ({ siteId, input }: { siteId: string; input: CustomerSiteUpdateInput }) =>
+    (await apiRequest<CustomerSiteDto>(`/customers/me/sites/${siteId}`, { method: 'PATCH', ...json(input) })).data,
+  );
+}
+
+export function useArchiveSite() {
+  return useSiteMutation(async (siteId: string) =>
+    (await apiRequest<{ archived: true }>(`/customers/me/sites/${siteId}`, { method: 'DELETE' })).data,
+  );
+}
+
+export function useAddSiteContact() {
+  return useSiteMutation(async ({ siteId, input }: { siteId: string; input: SiteContactInput }) =>
+    (await apiRequest<CustomerSiteDto>(`/customers/me/sites/${siteId}/contacts`, { method: 'POST', ...json(input) }))
+      .data,
+  );
+}
+
+export function useRemoveSiteContact() {
+  return useSiteMutation(async ({ siteId, contactId }: { siteId: string; contactId: string }) =>
+    (await apiRequest<unknown>(`/customers/me/sites/${siteId}/contacts/${contactId}`, { method: 'DELETE' })).data,
+  );
+}
+
+// --- Devices -----------------------------------------------------------------
+
+export function useCustomerDevices(siteId?: string, enabled = true) {
+  return useQuery({
+    queryKey: customerKeys.devices(siteId),
+    queryFn: async () =>
+      (
+        await apiRequest<CustomerDeviceDto[]>(
+          siteId ? `/customers/me/devices?siteId=${encodeURIComponent(siteId)}` : '/customers/me/devices',
+        )
+      ).data,
+    enabled,
+  });
+}
+
+export function useCreateDevice() {
+  return useSiteMutation(async (input: CustomerDeviceInput) =>
+    (await apiRequest<CustomerDeviceDto>('/customers/me/devices', { method: 'POST', ...json(input) })).data,
+  );
+}
+
+export function useUpdateDevice() {
+  return useSiteMutation(async ({ deviceId, input }: { deviceId: string; input: CustomerDeviceUpdateInput }) =>
+    (await apiRequest<CustomerDeviceDto>(`/customers/me/devices/${deviceId}`, { method: 'PATCH', ...json(input) }))
+      .data,
+  );
+}
+
+export function useRemoveDevice() {
+  return useSiteMutation(async (deviceId: string) =>
+    (await apiRequest<{ removed: true }>(`/customers/me/devices/${deviceId}`, { method: 'DELETE' })).data,
+  );
+}
+
+// --- Catalog (product lines, issue types, rate card) ------------------------
+
+export function useCustomerCatalog(enabled = true) {
+  return useQuery({
+    queryKey: customerKeys.catalog(),
+    queryFn: async () => (await apiRequest<CustomerCatalog>('/catalog')).data,
+    enabled,
+    staleTime: 10 * 60_000,
+  });
+}
+
+// --- Service requests ----------------------------------------------------------
+
+export function useMyTickets(status: TicketListFilter, page = 1, pageSize = 10, enabled = true) {
+  return useQuery({
+    queryKey: customerKeys.ticketList(status, page, pageSize),
+    queryFn: async () =>
+      (
+        await apiRequest<Paginated<CustomerTicketSummary>>(
+          `/tickets/my?status=${status}&page=${page}&pageSize=${pageSize}`,
+        )
+      ).data,
+    enabled,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useMyTicket(ticketId: string, enabled = true) {
+  return useQuery({
+    queryKey: customerKeys.ticket(ticketId),
+    queryFn: async () => (await apiRequest<CustomerTicketDetail>(`/tickets/${ticketId}`)).data,
+    enabled: enabled && Boolean(ticketId),
+  });
+}
+
+function newIdempotencyKey(): string {
+  return `web-${crypto.randomUUID()}`;
+}
+
+export function useCreateTicket() {
+  const qc = useQueryClient();
+  return useMutation({
+    /** The same key is reused if React Query retries, so a request is never raised twice. */
+    mutationFn: async ({ input, idempotencyKey }: { input: CreateTicketInput; idempotencyKey: string }) =>
+      (
+        await apiRequest<CustomerTicketDetail>('/tickets', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': idempotencyKey },
+          ...json(input),
+        })
+      ).data,
+    onSuccess: (ticket) => {
+      qc.setQueryData(customerKeys.ticket(ticket.id), ticket);
+      void qc.invalidateQueries({ queryKey: customerKeys.tickets() });
+      void qc.invalidateQueries({ queryKey: customerKeys.sites() });
+    },
+  });
+}
+
+export { newIdempotencyKey };
+
+export function useCancelTicket(ticketId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: CancelTicketInput) =>
+      (await apiRequest<CustomerTicketDetail>(`/tickets/${ticketId}/cancel`, { method: 'POST', ...json(input) })).data,
+    onSuccess: (ticket) => {
+      qc.setQueryData(customerKeys.ticket(ticketId), ticket);
+      void qc.invalidateQueries({ queryKey: customerKeys.tickets() });
+    },
+  });
+}
+
+/**
+ * Uploads one issue photo: presign -> direct POST to S3 -> confirm (server checks the file).
+ * Returns the refreshed request.
+ */
+export async function uploadTicketPhoto(ticketId: string, file: File): Promise<CustomerTicketDetail> {
+  const presign = (
+    await apiRequest<TicketPhotoUploadTicket>(`/tickets/${ticketId}/photos/presign`, {
+      method: 'POST',
+      ...json({ fileName: file.name, mimeType: file.type, sizeBytes: file.size }),
+    })
+  ).data;
+
+  const form = new FormData();
+  Object.entries(presign.fields).forEach(([k, v]) => form.append(k, v));
+  form.append('file', file);
+  const res = await fetch(presign.uploadUrl, { method: 'POST', body: form });
+  if (!res.ok) {
+    throw new Error(`Photo upload failed (${res.status})`);
+  }
+
+  return (
+    await apiRequest<CustomerTicketDetail>(`/tickets/${ticketId}/photos/${presign.photoId}/confirm`, {
+      method: 'POST',
+    })
+  ).data;
+}
+
+export function useUploadTicketPhotos(ticketId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (files: File[]) => {
+      let latest: CustomerTicketDetail | null = null;
+      for (const file of files) {
+        latest = await uploadTicketPhoto(ticketId, file);
+      }
+      return latest;
+    },
+    onSettled: (ticket) => {
+      if (ticket) qc.setQueryData(customerKeys.ticket(ticketId), ticket);
+      void qc.invalidateQueries({ queryKey: customerKeys.ticket(ticketId) });
+    },
+  });
+}
+
+export async function fetchTicketPhotoUrl(ticketId: string, photoId: string): Promise<string> {
+  return (await apiRequest<{ url: string; expiresInSeconds: number }>(`/tickets/${ticketId}/photos/${photoId}/url`))
+    .data.url;
+}

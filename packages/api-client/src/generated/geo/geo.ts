@@ -21,6 +21,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  GeoControllerPublicSearchV1Params,
   GeoControllerSearchV1Params
 } from '.././model';
 
@@ -32,7 +33,192 @@ type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
 /**
- * @summary Search Indian pincodes from PostGIS reference table
+ * @summary Public all-India pincode/locality search (registration & address auto-fill)
+ */
+export const geoControllerPublicSearchV1 = (
+    params?: GeoControllerPublicSearchV1Params,
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/geo/public/pincodes`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+  
+
+
+
+export const getGeoControllerPublicSearchV1QueryKey = (params?: GeoControllerPublicSearchV1Params,) => {
+    return [
+    `/api/v1/geo/public/pincodes`, ...(params ? [params]: [])
+    ] as const;
+    }
+
+    
+export const getGeoControllerPublicSearchV1QueryOptions = <TData = Awaited<ReturnType<typeof geoControllerPublicSearchV1>>, TError = unknown>(params?: GeoControllerPublicSearchV1Params, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof geoControllerPublicSearchV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGeoControllerPublicSearchV1QueryKey(params);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof geoControllerPublicSearchV1>>> = ({ signal }) => geoControllerPublicSearchV1(params, requestOptions, signal);
+
+      
+
+      
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof geoControllerPublicSearchV1>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GeoControllerPublicSearchV1QueryResult = NonNullable<Awaited<ReturnType<typeof geoControllerPublicSearchV1>>>
+export type GeoControllerPublicSearchV1QueryError = unknown
+
+
+export function useGeoControllerPublicSearchV1<TData = Awaited<ReturnType<typeof geoControllerPublicSearchV1>>, TError = unknown>(
+ params: undefined |  GeoControllerPublicSearchV1Params, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof geoControllerPublicSearchV1>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof geoControllerPublicSearchV1>>,
+          TError,
+          Awaited<ReturnType<typeof geoControllerPublicSearchV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGeoControllerPublicSearchV1<TData = Awaited<ReturnType<typeof geoControllerPublicSearchV1>>, TError = unknown>(
+ params?: GeoControllerPublicSearchV1Params, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof geoControllerPublicSearchV1>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof geoControllerPublicSearchV1>>,
+          TError,
+          Awaited<ReturnType<typeof geoControllerPublicSearchV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGeoControllerPublicSearchV1<TData = Awaited<ReturnType<typeof geoControllerPublicSearchV1>>, TError = unknown>(
+ params?: GeoControllerPublicSearchV1Params, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof geoControllerPublicSearchV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Public all-India pincode/locality search (registration & address auto-fill)
+ */
+
+export function useGeoControllerPublicSearchV1<TData = Awaited<ReturnType<typeof geoControllerPublicSearchV1>>, TError = unknown>(
+ params?: GeoControllerPublicSearchV1Params, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof geoControllerPublicSearchV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGeoControllerPublicSearchV1QueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+/**
+ * @summary Public exact 6-digit Indian pincode lookup (India Post live + PostGIS cache)
+ */
+export const geoControllerPublicFindV1 = (
+    pincode: string,
+ options?: SecondParameter<typeof orvalMutator>,signal?: AbortSignal
+) => {
+      
+      
+      return orvalMutator<void>(
+      {url: `/api/v1/geo/public/pincodes/${pincode}`, method: 'GET', signal
+    },
+      options);
+    }
+  
+
+
+
+export const getGeoControllerPublicFindV1QueryKey = (pincode?: string,) => {
+    return [
+    `/api/v1/geo/public/pincodes/${pincode}`
+    ] as const;
+    }
+
+    
+export const getGeoControllerPublicFindV1QueryOptions = <TData = Awaited<ReturnType<typeof geoControllerPublicFindV1>>, TError = unknown>(pincode: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof geoControllerPublicFindV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGeoControllerPublicFindV1QueryKey(pincode);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof geoControllerPublicFindV1>>> = ({ signal }) => geoControllerPublicFindV1(pincode, requestOptions, signal);
+
+      
+
+      
+
+   return  { queryKey, queryFn, enabled: !!(pincode), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof geoControllerPublicFindV1>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GeoControllerPublicFindV1QueryResult = NonNullable<Awaited<ReturnType<typeof geoControllerPublicFindV1>>>
+export type GeoControllerPublicFindV1QueryError = unknown
+
+
+export function useGeoControllerPublicFindV1<TData = Awaited<ReturnType<typeof geoControllerPublicFindV1>>, TError = unknown>(
+ pincode: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof geoControllerPublicFindV1>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof geoControllerPublicFindV1>>,
+          TError,
+          Awaited<ReturnType<typeof geoControllerPublicFindV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGeoControllerPublicFindV1<TData = Awaited<ReturnType<typeof geoControllerPublicFindV1>>, TError = unknown>(
+ pincode: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof geoControllerPublicFindV1>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof geoControllerPublicFindV1>>,
+          TError,
+          Awaited<ReturnType<typeof geoControllerPublicFindV1>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGeoControllerPublicFindV1<TData = Awaited<ReturnType<typeof geoControllerPublicFindV1>>, TError = unknown>(
+ pincode: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof geoControllerPublicFindV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Public exact 6-digit Indian pincode lookup (India Post live + PostGIS cache)
+ */
+
+export function useGeoControllerPublicFindV1<TData = Awaited<ReturnType<typeof geoControllerPublicFindV1>>, TError = unknown>(
+ pincode: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof geoControllerPublicFindV1>>, TError, TData>>, request?: SecondParameter<typeof orvalMutator>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGeoControllerPublicFindV1QueryOptions(pincode,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+/**
+ * @summary Search Indian pincodes (PostGIS cache + live India Post fallback)
  */
 export const geoControllerSearchV1 = (
     params?: GeoControllerSearchV1Params,
@@ -104,7 +290,7 @@ export function useGeoControllerSearchV1<TData = Awaited<ReturnType<typeof geoCo
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Search Indian pincodes from PostGIS reference table
+ * @summary Search Indian pincodes (PostGIS cache + live India Post fallback)
  */
 
 export function useGeoControllerSearchV1<TData = Awaited<ReturnType<typeof geoControllerSearchV1>>, TError = unknown>(
@@ -125,7 +311,7 @@ export function useGeoControllerSearchV1<TData = Awaited<ReturnType<typeof geoCo
 
 
 /**
- * @summary Lookup exact 6-digit Indian pincode with coordinates
+ * @summary Lookup exact 6-digit Indian pincode with coordinates (PostGIS cache + live India Post)
  */
 export const geoControllerFindV1 = (
     pincode: string,
@@ -196,7 +382,7 @@ export function useGeoControllerFindV1<TData = Awaited<ReturnType<typeof geoCont
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary Lookup exact 6-digit Indian pincode with coordinates
+ * @summary Lookup exact 6-digit Indian pincode with coordinates (PostGIS cache + live India Post)
  */
 
 export function useGeoControllerFindV1<TData = Awaited<ReturnType<typeof geoControllerFindV1>>, TError = unknown>(

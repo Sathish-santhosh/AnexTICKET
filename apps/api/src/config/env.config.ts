@@ -31,6 +31,10 @@ const envSchema = z.object({
   INTERNAL_SERVICE_JWT_SECRET: z.string().min(32),
   DATA_ENCRYPTION_KEY: z.string().min(32),
   OTP_PROVIDER: z.enum(['console', 'msg91']).default('console'),
+  /** Request notification SMS: console logs only (dev); msg91 sends through MSG91 Flow with DLT templates. */
+  NOTIFY_SMS_PROVIDER: z.enum(['console', 'msg91']).default('console'),
+  /** Outbox poll interval for live updates and notifications; 0 turns the dispatcher off. */
+  OUTBOX_POLL_MS: z.coerce.number().int().min(0).max(60000).default(1000),
   DEV_EXPOSE_OTP_PREVIEW: z
     .string()
     .optional()

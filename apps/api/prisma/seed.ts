@@ -374,6 +374,31 @@ async function main() {
       subject: 'Your AnexTicket Authorized Partner account is approved',
       body: 'Congratulations! Your company {{companyName}} is approved as an authorized AnexGATE field partner (Tier {{tier}}).',
     },
+    // Phase 3 customer request notifications (white-label: AnexSECURE only, never partner names)
+    {
+      code: 'TICKET_RECEIVED_CUSTOMER',
+      channel: 'EMAIL',
+      language: 'en',
+      dltTemplateId: null,
+      subject: 'AnexSECURE request {{ticketNo}} received',
+      body: 'Hello {{customerName}},\n\nAnexSECURE received your support request {{ticketNo}} ({{productLine}}: {{issueName}}). Our team is reviewing it and will assign a certified engineer shortly.\n\nTrack it any time in your AnexSECURE account.',
+    },
+    {
+      code: 'TICKET_STATUS_CUSTOMER',
+      channel: 'SMS',
+      language: 'en',
+      dltTemplateId: 'PENDING_DLT_REGISTRATION',
+      subject: null,
+      body: 'AnexSECURE request {{ticketNo}}: {{statusLabel}}.',
+    },
+    {
+      code: 'TICKET_STATUS_CUSTOMER',
+      channel: 'EMAIL',
+      language: 'en',
+      dltTemplateId: null,
+      subject: 'AnexSECURE request {{ticketNo}}: {{statusLabel}}',
+      body: 'Hello {{customerName}},\n\nYour AnexSECURE request {{ticketNo}} was updated: {{statusLabel}}.{{noteLine}}\n\nTrack it any time in your AnexSECURE account.',
+    },
   ];
   for (const tpl of templates) {
     await prisma.notificationTemplate.upsert({
@@ -447,6 +472,30 @@ async function main() {
     });
   }
 
+  // 9b. Default rate card (paise). Starter prices for local use only: the business team
+  // must confirm real prices in Admin > Settings > Rate card before the pilot.
+  const rateCard: Array<[string, string, string, string, 'VISIT' | 'HOUR' | 'ITEM', number, number]> = [
+    ['CCTV', 'CCTV_VISIT', 'Site visit and diagnosis', 'Engineer visit, fault diagnosis and up to 30 minutes of work', 'VISIT', 49900, 1],
+    ['CCTV', 'CCTV_LABOUR_HOUR', 'Additional labour', 'Each extra hour after the first 30 minutes', 'HOUR', 39900, 2],
+    ['CCTV', 'CCTV_CAMERA_POINT', 'New camera point', 'Mounting, cabling up to 20 m and configuration (camera extra)', 'ITEM', 89900, 3],
+    ['ROUTER', 'ROUTER_VISIT', 'Site visit and diagnosis', 'Engineer visit, link and configuration check', 'VISIT', 59900, 1],
+    ['ROUTER', 'ROUTER_LABOUR_HOUR', 'Additional labour', 'Each extra hour after the first 30 minutes', 'HOUR', 49900, 2],
+    ['FIREWALL', 'FIREWALL_VISIT', 'Site visit and diagnosis', 'Engineer visit, appliance and policy health check', 'VISIT', 99900, 1],
+    ['FIREWALL', 'FIREWALL_LABOUR_HOUR', 'Additional labour', 'Each extra hour after the first 30 minutes', 'HOUR', 79900, 2],
+    ['OT_SHIELD', 'OT_SHIELD_VISIT', 'Site visit and diagnosis', 'Certified OT engineer visit and gateway health check', 'VISIT', 149900, 1],
+    ['OT_SHIELD', 'OT_SHIELD_LABOUR_HOUR', 'Additional labour', 'Each extra hour after the first 30 minutes', 'HOUR', 119900, 2],
+  ];
+  for (const [categoryCode, code, name, description, unit, pricePaise, sortOrder] of rateCard) {
+    const category = await prisma.serviceCategory.findUnique({ where: { code: categoryCode } });
+    if (!category) continue;
+    await prisma.rateCardItem.upsert({
+      where: { code },
+      // Never overwrite prices an admin has already changed
+      update: {},
+      create: { id: newId(), serviceCategoryId: category.id, code, name, description, unit, pricePaise, sortOrder },
+    });
+  }
+
   // 10. Sample Chennai pincodes in PostGIS geo.pincodes (idempotent)
   const pincodes = [
     ['600001', 'Chennai GPO', 'Chennai', 'Tamil Nadu', 'TN', 13.0895, 80.2877],
@@ -511,6 +560,18 @@ async function main() {
       fullName: 'Karthik Rao (Support)',
       userType: UserType.ADMIN,
       roleCode: 'SUPPORT_AGENT',
+      passwordHash,
+      mfaEnabled: true,
+      totpSecretEnc: encryptedAdminTotp,
+    });
+
+    // Operations Manager (request triage queue, cancel; partner allocation from Phase 4)
+    await upsertDemoUser({
+      email: 'ops@anexticket.local',
+      phone: '+919000000004',
+      fullName: 'Meena Iyer (Operations)',
+      userType: UserType.ADMIN,
+      roleCode: 'OPERATIONS_MANAGER',
       passwordHash,
       mfaEnabled: true,
       totpSecretEnc: encryptedAdminTotp,
@@ -588,7 +649,7 @@ async function main() {
     });
 
     // Customer (OTP login)
-    await upsertDemoUser({
+    const demoCustomer = await upsertDemoUser({
       email: 'customer@anexticket.local',
       phone: '+919000000030',
       fullName: 'Meera Krishnan',
@@ -596,6 +657,21 @@ async function main() {
       roleCode: 'CUSTOMER',
       passwordHash: null,
       mfaEnabled: false,
+    });
+    // Phase 3 customer screens need a profile; registered customers get one at signup
+    await prisma.customerProfile.upsert({
+      where: { userId: demoCustomer.id },
+      update: {},
+      create: {
+        id: newId(),
+        userId: demoCustomer.id,
+        accountType: 'INDIVIDUAL',
+        addressLine: '12, Anna Salai, Teynampet',
+        city: 'Chennai',
+        state: 'Tamil Nadu',
+        pincode: '600018',
+        acceptedTermsAt: new Date(),
+      },
     });
 
     // Genesis audit record (if table empty)
@@ -633,6 +709,7 @@ async function main() {
     console.log(`  Admin:   admin@anexticket.local   (First login displays scannable 2FA QR code!)`);
     console.log(`  Verify:  verify@anexticket.local  (TOTP secret: ${SEED_ADMIN_TOTP_SECRET})`);
     console.log(`  Support: support@anexticket.local (TOTP secret: ${SEED_ADMIN_TOTP_SECRET})`);
+    console.log(`  Ops:     ops@anexticket.local     (TOTP secret: ${SEED_ADMIN_TOTP_SECRET})`);
     console.log('  Partner: partner@anexticket.local');
     console.log('  Customer OTP phone: +919000000030');
     console.log('  Engineer OTP phone: +919000000020');

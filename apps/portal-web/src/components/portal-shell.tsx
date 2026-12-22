@@ -1,0 +1,198 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { useIsFetching } from '@tanstack/react-query';
+import { BellRing, Building2, ClipboardList, LayoutDashboard, LogOut, ShieldCheck, UserRound, X } from 'lucide-react';
+import type { CustomerTicketRealtimeEvent } from '@anexticket/shared';
+import { useAuth } from '@/lib/auth-context';
+import { useLiveTickets } from '@/lib/use-live-tickets';
+import { statusShortLabel } from '@/components/portal-ui';
+
+const CUSTOMER_NAV = [
+  { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
+  { href: '/requests', label: 'Requests', icon: ClipboardList },
+  { href: '/sites', label: 'Sites & devices', short: 'Sites', icon: Building2 },
+  { href: '/profile', label: 'Profile', icon: UserRound },
+] as const;
+
+function isActive(pathname: string, href: string): boolean {
+  return href === '/dashboard' ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/**
+ * Signed-in portal chrome: white header, section nav (bottom tabs on phones),
+ * live-update status and a toast when one of the customer's requests changes.
+ */
+export function PortalShell({
+  children,
+  customerOnly = true,
+}: {
+  children: React.ReactNode;
+  /** Pages for customers only (requests, sites, profile). Engineers are sent to the dashboard. */
+  customerOnly?: boolean;
+}) {
+  const { user, loading, roleHint, logout } = useAuth();
+  const router = useRouter();
+  const pathname = usePathname();
+  const isFetching = useIsFetching();
+  const [toast, setToast] = useState<CustomerTicketRealtimeEvent | null>(null);
+
+  const effectiveRole = user?.userType ?? roleHint;
+  const isCustomer = effectiveRole !== 'ENGINEER';
+  const workspaceLabel = isCustomer ? 'AnexSECURE Support Portal' : 'AnexSECURE Field Engineer Hub';
+
+  useEffect(() => {
+    if (!loading && !user) router.replace('/');
+    else if (!loading && user && customerOnly && user.userType !== 'CUSTOMER') router.replace('/dashboard');
+  }, [loading, user, customerOnly, router]);
+
+  const onUpdate = useCallback((event: CustomerTicketRealtimeEvent) => setToast(event), []);
+  const liveStatus = useLiveTickets(Boolean(user && user.userType === 'CUSTOMER'), onUpdate);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  if (!loading && !user) return null;
+  if (!loading && user && customerOnly && user.userType !== 'CUSTOMER') return null;
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden">
+      <header className="glass-header relative z-30 shrink-0">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-3 sm:px-6">
+          <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5 rounded-xl" aria-label="AnexTicket home">
+            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-navy-900 shadow-royal">
+              <ShieldCheck className="h-5 w-5 text-white" />
+              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-tealBrand ring-2 ring-white" />
+            </div>
+            <div className="min-w-0">
+              <div className="truncate text-sm font-bold text-ink-950">AnexTicket</div>
+              <div className="hidden truncate text-[10px] font-bold uppercase tracking-wider text-ink-500 min-[400px]:block">
+                {workspaceLabel}
+              </div>
+            </div>
+          </Link>
+
+          {isCustomer && (
+            <nav aria-label="Portal sections" className="hidden items-center gap-1 md:flex">
+              {CUSTOMER_NAV.map((item) => {
+                const active = isActive(pathname, item.href);
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={active ? 'page' : undefined}
+                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3 text-sm font-semibold transition ${
+                      active ? 'bg-navy-50 text-navy-900' : 'text-ink-500 hover:bg-canvas-muted hover:text-ink-950'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
+
+          <div className="flex shrink-0 items-center gap-2">
+            {isCustomer && user && (
+              <span
+                role="status"
+                title={liveStatus === 'live' ? 'Your requests update live' : 'Reconnecting live updates…'}
+                className={`hidden items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold ring-1 sm:inline-flex ${
+                  liveStatus === 'live'
+                    ? 'bg-tealBrand-50 text-tealBrand-700 ring-tealBrand-100'
+                    : 'bg-canvas-muted text-ink-500 ring-line'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${liveStatus === 'live' ? 'animate-pulse bg-tealBrand' : 'bg-ink-400'}`}
+                />
+                {liveStatus === 'live' ? 'Live' : 'Connecting…'}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                await logout();
+                window.location.replace('/');
+              }}
+              className="chrome-btn"
+              aria-label="Sign out"
+            >
+              <LogOut className="h-4 w-4" /> <span className="hidden min-[380px]:inline">Sign Out</span>
+            </button>
+          </div>
+        </div>
+        {(isFetching > 0 || loading) && (
+          <div aria-hidden="true" className="top-fetch-bar pointer-events-none absolute inset-x-0 bottom-0 h-[2px]" />
+        )}
+      </header>
+
+      <main data-lenis-prevent className="custom-scrollbar flex-1 overflow-y-auto">
+        <div className={`mx-auto max-w-6xl p-4 sm:p-6 lg:py-8 ${isCustomer ? 'pb-24 md:pb-8' : ''}`}>{children}</div>
+      </main>
+
+      {/* Phone / small tablet: bottom tab bar */}
+      {isCustomer && (
+        <nav
+          aria-label="Portal sections"
+          className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        >
+          <div className="mx-auto grid max-w-md grid-cols-4">
+            {CUSTOMER_NAV.map((item) => {
+              const active = isActive(pathname, item.href);
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
+                    active ? 'text-navy-900' : 'text-ink-500'
+                  }`}
+                >
+                  {active && <span className="absolute inset-x-6 top-0 h-[3px] rounded-b-full bg-brandRed" aria-hidden="true" />}
+                  <Icon className="h-5 w-5" />
+                  {'short' in item ? item.short : item.label}
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      {/* Live update toast */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-3 bottom-20 z-50 mx-auto flex max-w-md items-start gap-3 rounded-2xl border border-line bg-canvas-card p-3.5 shadow-panel animate-fade-up md:bottom-6 md:right-6 md:left-auto md:mx-0"
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-navy-50 text-navy-900">
+            <BellRing className="h-4 w-4" />
+          </span>
+          <Link href={`/requests/${toast.ticketId}`} onClick={() => setToast(null)} className="min-w-0 flex-1">
+            <div className="text-xs font-bold text-ink-950">
+              {toast.ticketNo} · {statusShortLabel(toast.status)}
+            </div>
+            <div className="mt-0.5 text-[11px] text-ink-500">{toast.statusLabel}</div>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="rounded-lg p-1 text-ink-400 hover:bg-canvas-muted hover:text-ink-950"
+            aria-label="Dismiss"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

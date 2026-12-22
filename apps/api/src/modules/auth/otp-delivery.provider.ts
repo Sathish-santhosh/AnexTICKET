@@ -20,7 +20,7 @@ interface Msg91ApiResponse {
   request_id?: string;
 }
 
-async function sendSmtpMail(params: {
+export async function sendSmtpMail(params: {
   to: string;
   subject: string;
   text: string;
@@ -28,15 +28,15 @@ async function sendSmtpMail(params: {
 }): Promise<void> {
   const env = loadEnv();
   // Mailpit binds on IPv4 127.0.0.1; avoid Windows localhost -> ::1 DNS fallback stalls in dev
-  const resolvedHost =
-    !params.strict && env.SMTP_HOST === 'localhost' ? '127.0.0.1' : env.SMTP_HOST;
+  const resolvedHost = env.SMTP_HOST === 'localhost' ? '127.0.0.1' : env.SMTP_HOST;
   try {
     const transport = nodemailer.createTransport({
       host: resolvedHost,
       port: env.SMTP_PORT,
       secure: env.SMTP_SECURE,
+      // Always bounded: a strict send that stalls must fail (and be recorded), never hang
       ...(params.strict
-        ? {}
+        ? { connectionTimeout: 5000, greetingTimeout: 5000, socketTimeout: 10000 }
         : { connectionTimeout: 1500, greetingTimeout: 1500, socketTimeout: 2000 }),
       ...(env.SMTP_USER && env.SMTP_PASS
         ? { auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } }

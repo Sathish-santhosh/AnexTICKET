@@ -1,0 +1,75 @@
+import { Prisma, TicketStatus } from '@prisma/client';
+import { newId } from '../../common/utils/uuid';
+
+export const TICKET_OUTBOX_AGGREGATE = 'ticket';
+export const TICKET_OUTBOX_TYPES = {
+  created: 'ticket.created',
+  statusChanged: 'ticket.status_changed',
+  photoAdded: 'ticket.photo_added',
+} as const;
+export type TicketOutboxType = (typeof TICKET_OUTBOX_TYPES)[keyof typeof TICKET_OUTBOX_TYPES];
+
+/** Payload of every ticket outbox event (read by realtime and notifications). */
+export interface TicketOutboxPayload {
+  ticketId: string;
+  ticketNo: string;
+  customerUserId: string;
+  fromStatus: TicketStatus | null;
+  status: TicketStatus;
+  priority: string;
+  productLine: string;
+  eventType: string;
+  /** Customer-visible note (e.g. cancel reason), or null. */
+  note: string | null;
+  at: string;
+}
+
+export interface AppendTicketEventInput {
+  ticketId: string;
+  fromStatus: TicketStatus | null;
+  toStatus: TicketStatus | null;
+  eventType: string;
+  actorUserId: string | null;
+  actorType: 'CUSTOMER' | 'ADMIN' | 'SYSTEM' | 'PARTNER_USER' | 'ENGINEER';
+  note?: string | null;
+  visibleToCustomer?: boolean;
+  at?: Date;
+}
+
+/** Appends one timeline row. Must run inside the same transaction as the ticket change. */
+export async function appendTicketEvent(
+  tx: Prisma.TransactionClient,
+  input: AppendTicketEventInput,
+): Promise<void> {
+  await tx.ticketEvent.create({
+    data: {
+      id: newId(),
+      ticketId: input.ticketId,
+      fromStatus: input.fromStatus,
+      toStatus: input.toStatus,
+      eventType: input.eventType,
+      actorUserId: input.actorUserId,
+      actorType: input.actorType,
+      note: input.note ?? null,
+      visibleToCustomer: input.visibleToCustomer ?? true,
+      ...(input.at ? { createdAt: input.at } : {}),
+    },
+  });
+}
+
+/** Writes the transactional outbox row that drives live updates and notifications. */
+export async function writeTicketOutbox(
+  tx: Prisma.TransactionClient,
+  type: TicketOutboxType,
+  payload: TicketOutboxPayload,
+): Promise<void> {
+  await tx.outboxEvent.create({
+    data: {
+      id: newId(),
+      aggregate: TICKET_OUTBOX_AGGREGATE,
+      aggregateId: payload.ticketId,
+      type,
+      payload: payload as unknown as Prisma.InputJsonValue,
+    },
+  });
+}
