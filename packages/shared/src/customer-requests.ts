@@ -8,6 +8,7 @@ import { emailSchema, indianPhoneSchema, optionalGstinSchema, pincodeSchema } fr
 import type { TicketAllocationDto } from './allocation';
 import type { CustomerCompletionDto, HoldReason, WorkPhotoDto } from './field-flow';
 import type { CloseReason, TicketQuoteDto, TicketRatingDto, TicketSlaDto } from './service-close';
+import type { AdminComplaintDto, CustomerComplaintDto } from './complaints';
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -415,8 +416,11 @@ export interface CustomerTicketDetail extends CustomerTicketSummary {
   /** COMPLETED and not yet rated. */
   canRate: boolean;
   rating: TicketRatingDto | null;
-  /** When the system closes the request if it is not rated. */
+  /** When the system closes the request if it is not rated (null while a complaint is open). */
   autoCloseAt: string | null;
+  /** Phase 4f: complaints on this request, newest first. */
+  complaints: CustomerComplaintDto[];
+  canComplain: boolean;
 }
 
 export interface AdminTicketSummary {
@@ -439,6 +443,8 @@ export interface AdminTicketSummary {
   /** Allocated partner's display name (admin only), null while in triage. */
   partnerName: string | null;
   sla: TicketSlaDto;
+  /** Phase 4f: an unresolved customer complaint is open. */
+  disputed: boolean;
 }
 
 export interface AdminTicketTimelineEntry {
@@ -497,6 +503,8 @@ export interface AdminTicketDetail extends AdminTicketSummary {
   quotes: TicketQuoteDto[];
   rating: TicketRatingDto | null;
   closeReason: CloseReason | null;
+  /** Phase 4f: complaints, newest first. */
+  complaints: AdminComplaintDto[];
 }
 
 export interface AdminFieldVisitDto {

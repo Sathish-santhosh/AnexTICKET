@@ -23,6 +23,7 @@ import {
 } from '@/lib/ticket-hooks';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { PriorityBadge, PRODUCT_LABEL, SlaBadge, StatusBadge, formatAge } from '@/components/ticket-ui';
+import { DisputedBadge } from '@/components/complaints-ui';
 
 const STATUS_TABS: Array<{ value: string; label: string }> = [
   { value: 'OPEN', label: 'Open' },
@@ -120,7 +121,10 @@ export default function AdminRequestsPage() {
         sortValue: (t) => t.status,
         render: (t) => (
           <div>
-            <StatusBadge status={t.status} />
+            <div className="flex flex-wrap items-center gap-1">
+              <StatusBadge status={t.status} />
+              {t.disputed && <DisputedBadge />}
+            </div>
             {t.partnerName && (
               <div
                 className="mt-0.5 max-w-[160px] truncate text-[11px] text-ink-500"

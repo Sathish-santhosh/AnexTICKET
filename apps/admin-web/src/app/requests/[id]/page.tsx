@@ -30,6 +30,7 @@ import {
   type AdminTicketDetail,
 } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
+import { ComplaintsSection, DisputedBadge } from '@/components/complaints-ui';
 import { AllocatedPartnerCard, AllocationPanel, ReallocateSection } from '@/components/allocation-panel';
 import {
   PriorityBadge,
@@ -92,6 +93,7 @@ export default function AdminRequestDetailPage() {
             canAllocate={ticket.data.canAllocate && hasPermission('ticket:allocate_partner')}
             canReallocate={ticket.data.canReallocate && hasPermission('ticket:allocate_partner')}
             canOverride={ticket.data.field.canOverrideCompletion && hasPermission('ticket:complete_override')}
+            canManageComplaints={hasPermission('complaint:resolve')}
             onCancel={() => setCancelOpen(true)}
           />
         )}
@@ -109,6 +111,7 @@ function Detail({
   canAllocate,
   canReallocate,
   canOverride,
+  canManageComplaints,
   onCancel,
 }: {
   t: AdminTicketDetail;
@@ -116,6 +119,7 @@ function Detail({
   canAllocate: boolean;
   canReallocate: boolean;
   canOverride: boolean;
+  canManageComplaints: boolean;
   onCancel: () => void;
 }) {
   const mapsUrl = `https://www.openstreetmap.org/?mlat=${t.site.latitude}&mlon=${t.site.longitude}#map=17/${t.site.latitude}/${t.site.longitude}`;
@@ -130,6 +134,7 @@ function Detail({
               <StatusBadge status={t.status} />
               <PriorityBadge priority={t.priority} />
               <SlaBadge sla={t.sla} />
+              {t.disputed && <DisputedBadge />}
             </div>
             <h1 className="mt-1.5 text-xl font-bold text-ink-950 sm:text-2xl">{t.issueName}</h1>
             <p className="mt-0.5 text-xs text-ink-500">
@@ -171,6 +176,7 @@ function Detail({
           <FieldVisitCard t={t} canOverride={canOverride} />
           <QuotesSection quotes={t.quotes} />
           <RatingSection rating={t.rating} closeReason={t.closeReason} />
+          <ComplaintsSection ticketId={t.id} complaints={t.complaints} canManage={canManageComplaints} />
 
           {/* Problem */}
           <section className="at-card rounded-2xl p-5">

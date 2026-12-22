@@ -109,6 +109,8 @@ export interface PartnerTicketSummary {
   minutesSinceAllocation: number | null;
   engineer: PartnerTicketEngineer | null;
   sla: TicketSlaDto;
+  /** Phase 4f: the customer has an open complaint (flag only; the text stays with AnexSECURE). */
+  disputed: boolean;
 }
 
 export interface PartnerTicketTimelineEntry {

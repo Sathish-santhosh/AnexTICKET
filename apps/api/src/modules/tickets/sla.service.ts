@@ -185,6 +185,8 @@ export interface SweepResult {
   reminded: number;
   escalated: number;
   autoClosed: number;
+  /** Phase 4f: complaints that just went past their acknowledge / resolve due time. */
+  complaintsOverdue: number;
 }
 
 /**
@@ -215,7 +217,7 @@ export class SlaSweeper implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** One pass over every SLA rule. Overlapping calls are skipped. */
   async sweepOnce(now: Date = new Date()): Promise<SweepResult> {
-    const result: SweepResult = { breached: 0, reminded: 0, escalated: 0, autoClosed: 0 };
+    const result: SweepResult = { breached: 0, reminded: 0, escalated: 0, autoClosed: 0, complaintsOverdue: 0 };
     if (this.running) return result;
     this.running = true;
     try {
@@ -225,6 +227,8 @@ export class SlaSweeper implements OnApplicationBootstrap, OnModuleDestroy {
       result.reminded = await this.claim(now, 'sla_reminded_at', Prisma.sql`t.status::text = ANY(${SLA_OPEN_STATUSES}) AND t.sla_remind_at <= ${now}`, 'SLA_REMINDER', 'SLA reminder: still open');
       result.escalated = await this.claim(now, 'sla_escalated_at', Prisma.sql`t.status::text = ANY(${SLA_OPEN_STATUSES}) AND t.sla_escalate_at <= ${now}`, 'SLA_ESCALATED', 'Escalated to AnexSECURE operations');
       result.autoClosed = await this.autoClose(now);
+      result.complaintsOverdue += await this.complaintOverdue(now, 'ack_breached_at', Prisma.sql`c.status = 'OPEN' AND c.ack_due_at <= ${now}`, 'COMPLAINT_ACK_OVERDUE', 'Complaint not acknowledged within 48 hours');
+      result.complaintsOverdue += await this.complaintOverdue(now, 'resolve_breached_at', Prisma.sql`c.status <> 'RESOLVED' AND c.resolve_due_at <= ${now}`, 'COMPLAINT_RESOLVE_OVERDUE', 'Complaint not resolved within 7 days');
     } catch (err) {
       this.logger.error(`SLA sweep failed: ${(err as Error).message}`);
     } finally {
@@ -272,14 +276,62 @@ export class SlaSweeper implements OnApplicationBootstrap, OnModuleDestroy {
     });
   }
 
-  /** COMPLETED requests nobody rated close themselves AUTO_CLOSE_HOURS after completion. */
+  /**
+   * Phase 4f: stamps `column` on complaints past a due time (once each) and adds
+   * an internal escalation event on the ticket for AnexSECURE operations.
+   */
+  private async complaintOverdue(now: Date, column: string, cond: Prisma.Sql, eventType: string, note: string): Promise<number> {
+    const col = Prisma.raw(`"${column}"`);
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<ClaimedTicket[]>`
+        WITH due AS (
+          SELECT c.id FROM complaints c
+           WHERE c.${col} IS NULL AND ${cond}
+           ORDER BY c.created_at
+           LIMIT ${SWEEP_BATCH}
+           FOR UPDATE SKIP LOCKED),
+        u AS (
+          UPDATE complaints c SET ${col} = ${now}, updated_at = ${now}
+            FROM due
+           WHERE c.id = due.id
+          RETURNING c.ticket_id)
+        SELECT t.id, t.ticket_no, t.status, t.priority::text AS priority, t.partner_id,
+               cu.user_id AS customer_user_id,
+               (SELECT e.user_id FROM engineers e WHERE e.id = t.engineer_id) AS engineer_user_id,
+               sc.code AS product_line
+          FROM u
+          JOIN tickets t ON t.id = u.ticket_id
+          JOIN customer_profiles cu ON cu.id = t.customer_id
+          JOIN service_categories sc ON sc.id = t.service_category_id`;
+      for (const r of rows) {
+        await appendTicketEvent(tx, {
+          ticketId: r.id,
+          fromStatus: null,
+          toStatus: null,
+          eventType,
+          actorUserId: null,
+          actorType: 'SYSTEM',
+          note,
+          visibleToCustomer: false,
+          at: now,
+        });
+        await writeTicketOutbox(tx, TICKET_OUTBOX_TYPES.updated, {
+          ...this.payload(r, r.status, now, eventType, null),
+          internal: true,
+        });
+      }
+      return rows.length;
+    });
+  }
+
+  /** COMPLETED requests nobody rated close themselves AUTO_CLOSE_HOURS after completion (never while disputed). */
   private async autoClose(now: Date): Promise<number> {
     const cutoff = new Date(now.getTime() - AUTO_CLOSE_HOURS * 3600 * 1000);
     return this.prisma.$transaction(async (tx) => {
       const rows = await tx.$queryRaw<ClaimedTicket[]>`
         WITH c AS (
           SELECT t.id FROM tickets t
-           WHERE t.status = 'COMPLETED' AND t.completed_at <= ${cutoff}
+           WHERE t.status = 'COMPLETED' AND t.completed_at <= ${cutoff} AND NOT t.is_disputed
            ORDER BY t.completed_at
            LIMIT ${SWEEP_BATCH}
            FOR UPDATE SKIP LOCKED)

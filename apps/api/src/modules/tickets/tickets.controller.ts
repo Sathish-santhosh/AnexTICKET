@@ -1,7 +1,12 @@
 import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  acknowledgeComplaintSchema,
+  addJobNoteSchema,
+  adminComplaintListQuerySchema,
   adminCompletionOverrideSchema,
+  raiseComplaintSchema,
+  resolveComplaintSchema,
   adminTicketListQuerySchema,
   allocateTicketSchema,
   assignEngineerSchema,
@@ -37,6 +42,14 @@ import { AuthenticatedPrincipal, RequestMeta } from '../../common/types/auth-pri
 import { PartnerTicketsService } from './partner-tickets.service';
 import { TicketAllocationService } from './ticket-allocation.service';
 import { TicketsService } from './tickets.service';
+import { idemKey } from './idempotency';
+import { ComplaintsService } from './complaints.service';
+
+const IDEMPOTENCY_HEADER_DOC = {
+  name: 'Idempotency-Key',
+  required: false,
+  description: '8–128 chars (the offline queue sends its clientActionId); a retry returns the first outcome',
+} as const;
 
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 
@@ -49,7 +62,25 @@ export class TicketsController {
     private readonly fieldVisit: FieldVisitService,
     private readonly customers: CustomersService,
     private readonly close: ServiceCloseService,
+    private readonly complaints: ComplaintsService,
   ) {}
+
+  @Post(':ticketId/complaints')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('complaint:create')
+  @ApiOperation({
+    summary: 'Raise a complaint (from engineer assignment until 7 days after close; one open at a time)',
+  })
+  async raiseComplaint(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(raiseComplaintSchema)) body: z.output<typeof raiseComplaintSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const customerId = await this.customers.requireCustomerId(user.userId);
+    await this.complaints.raise(customerId, user.userId, ticketId, body, meta);
+    return this.tickets.getForCustomer(user.userId, ticketId);
+  }
 
   @Post(':ticketId/quotes/:quoteId/approve')
   @HttpCode(HttpStatus.OK)
@@ -431,79 +462,113 @@ export class EngineerJobsController {
   @Post(':ticketId/start-travel')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('ticket:execute_field')
+  @ApiHeader(IDEMPOTENCY_HEADER_DOC)
   @ApiOperation({ summary: 'ENGINEER_ASSIGNED -> ON_THE_WAY' })
   async startTravel(
     @CurrentUser() user: AuthenticatedPrincipal,
     @Param('ticketId', ParseUUIDPipe) ticketId: string,
     @Body(new ZodValidationPipe(engineerStepSchema)) body: z.output<typeof engineerStepSchema>,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @ReqMeta() meta: RequestMeta,
   ) {
-    return this.fieldVisit.startTravel(await this.engineerId(user), user.userId, ticketId, body.expectedVersion, meta);
+    const idem = idemKey(user.userId, idempotencyKey, `${ticketId}:start-travel`, body);
+    return this.fieldVisit.startTravel(await this.engineerId(user), user.userId, ticketId, body, meta, idem);
   }
 
   @Post(':ticketId/reached')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('ticket:execute_field')
+  @ApiHeader(IDEMPOTENCY_HEADER_DOC)
   @ApiOperation({ summary: 'ON_THE_WAY -> REACHED; GPS must be within 300 m of the site (else 422)' })
   async reached(
     @CurrentUser() user: AuthenticatedPrincipal,
     @Param('ticketId', ParseUUIDPipe) ticketId: string,
     @Body(new ZodValidationPipe(markReachedSchema)) body: z.output<typeof markReachedSchema>,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @ReqMeta() meta: RequestMeta,
   ) {
-    return this.fieldVisit.markReached(await this.engineerId(user), user.userId, ticketId, body, meta);
+    const idem = idemKey(user.userId, idempotencyKey, `${ticketId}:reached`, body);
+    return this.fieldVisit.markReached(await this.engineerId(user), user.userId, ticketId, body, meta, idem);
   }
 
   @Post(':ticketId/start-work')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('ticket:execute_field')
+  @ApiHeader(IDEMPOTENCY_HEADER_DOC)
   @ApiOperation({ summary: 'REACHED -> IN_PROGRESS; needs at least one BEFORE photo' })
   async startWork(
     @CurrentUser() user: AuthenticatedPrincipal,
     @Param('ticketId', ParseUUIDPipe) ticketId: string,
     @Body(new ZodValidationPipe(engineerStepSchema)) body: z.output<typeof engineerStepSchema>,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @ReqMeta() meta: RequestMeta,
   ) {
-    return this.fieldVisit.startWork(await this.engineerId(user), user.userId, ticketId, body.expectedVersion, meta);
+    const idem = idemKey(user.userId, idempotencyKey, `${ticketId}:start-work`, body);
+    return this.fieldVisit.startWork(await this.engineerId(user), user.userId, ticketId, body, meta, idem);
   }
 
   @Post(':ticketId/hold')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('ticket:execute_field')
+  @ApiHeader(IDEMPOTENCY_HEADER_DOC)
   @ApiOperation({ summary: 'REACHED / IN_PROGRESS -> ON_HOLD with a reason' })
   async hold(
     @CurrentUser() user: AuthenticatedPrincipal,
     @Param('ticketId', ParseUUIDPipe) ticketId: string,
     @Body(new ZodValidationPipe(holdJobSchema)) body: z.output<typeof holdJobSchema>,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @ReqMeta() meta: RequestMeta,
   ) {
-    return this.fieldVisit.hold(await this.engineerId(user), user.userId, ticketId, body, meta);
+    const idem = idemKey(user.userId, idempotencyKey, `${ticketId}:hold`, body);
+    return this.fieldVisit.hold(await this.engineerId(user), user.userId, ticketId, body, meta, idem);
   }
 
   @Post(':ticketId/resume')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('ticket:execute_field')
+  @ApiHeader(IDEMPOTENCY_HEADER_DOC)
   @ApiOperation({ summary: 'ON_HOLD -> ON_THE_WAY (the next visit is GPS checked in again)' })
   async resume(
     @CurrentUser() user: AuthenticatedPrincipal,
     @Param('ticketId', ParseUUIDPipe) ticketId: string,
     @Body(new ZodValidationPipe(engineerStepSchema)) body: z.output<typeof engineerStepSchema>,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @ReqMeta() meta: RequestMeta,
   ) {
-    return this.fieldVisit.resume(await this.engineerId(user), user.userId, ticketId, body.expectedVersion, meta);
+    const idem = idemKey(user.userId, idempotencyKey, `${ticketId}:resume`, body);
+    return this.fieldVisit.resume(await this.engineerId(user), user.userId, ticketId, body, meta, idem);
   }
 
   @Post(':ticketId/submit-completion')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('ticket:execute_field')
+  @ApiHeader(IDEMPOTENCY_HEADER_DOC)
   @ApiOperation({ summary: 'IN_PROGRESS -> PENDING_CONFIRMATION; needs an AFTER photo + notes; sends the customer an OTP' })
   async submitCompletion(
     @CurrentUser() user: AuthenticatedPrincipal,
     @Param('ticketId', ParseUUIDPipe) ticketId: string,
     @Body(new ZodValidationPipe(submitCompletionSchema)) body: z.output<typeof submitCompletionSchema>,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @ReqMeta() meta: RequestMeta,
   ) {
-    return this.fieldVisit.submitCompletion(await this.engineerId(user), user.userId, ticketId, body, meta);
+    const idem = idemKey(user.userId, idempotencyKey, `${ticketId}:submit-completion`, body);
+    return this.fieldVisit.submitCompletion(await this.engineerId(user), user.userId, ticketId, body, meta, idem);
+  }
+
+  @Post(':ticketId/notes')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('ticket:execute_field')
+  @ApiHeader(IDEMPOTENCY_HEADER_DOC)
+  @ApiOperation({ summary: 'Add a work note (any status; never shown to the customer)' })
+  async addNote(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('ticketId', ParseUUIDPipe) ticketId: string,
+    @Body(new ZodValidationPipe(addJobNoteSchema)) body: z.output<typeof addJobNoteSchema>,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    const idem = idemKey(user.userId, idempotencyKey, `${ticketId}:notes`, body);
+    return this.fieldVisit.addNote(await this.engineerId(user), user.userId, ticketId, body, meta, idem);
   }
 
   @Post(':ticketId/quotes')
@@ -583,5 +648,47 @@ export class EngineerJobsController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.fieldVisit.confirmWorkPhoto(await this.engineerId(user), user.userId, ticketId, photoId, meta);
+  }
+}
+
+@ApiTags('Admin Complaints')
+@ApiBearerAuth()
+@Controller('admin/complaints')
+export class AdminComplaintsController {
+  constructor(private readonly complaints: ComplaintsService) {}
+
+  @Get()
+  @RequirePermissions('complaint:read_all')
+  @ApiOperation({ summary: 'Complaint queue; unresolved ones by nearest resolve due time' })
+  list(
+    @Query(new ZodValidationPipe(adminComplaintListQuerySchema)) query: z.output<typeof adminComplaintListQuerySchema>,
+  ) {
+    return this.complaints.list(query);
+  }
+
+  @Post(':complaintId/acknowledge')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('complaint:resolve')
+  @ApiOperation({ summary: 'Take ownership of a new complaint (due within 48 h); optional note to the customer' })
+  acknowledge(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('complaintId', ParseUUIDPipe) complaintId: string,
+    @Body(new ZodValidationPipe(acknowledgeComplaintSchema)) body: z.output<typeof acknowledgeComplaintSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.complaints.acknowledge(user.userId, complaintId, body, meta);
+  }
+
+  @Post(':complaintId/resolve')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('complaint:resolve')
+  @ApiOperation({ summary: 'Resolve a complaint (due within 7 days); the resolution is shown to the customer' })
+  resolve(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('complaintId', ParseUUIDPipe) complaintId: string,
+    @Body(new ZodValidationPipe(resolveComplaintSchema)) body: z.output<typeof resolveComplaintSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.complaints.resolve(user.userId, complaintId, body, meta);
   }
 }

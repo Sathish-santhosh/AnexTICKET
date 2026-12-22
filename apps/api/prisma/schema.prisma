@@ -1055,6 +1055,8 @@ model Ticket {
   slaEscalateAt            DateTime? @map("sla_escalate_at") @db.Timestamptz(6)
   slaRemindedAt            DateTime? @map("sla_reminded_at") @db.Timestamptz(6)
   slaEscalatedAt           DateTime? @map("sla_escalated_at") @db.Timestamptz(6)
+  // Phase 4f: an unresolved complaint is open (blocks the 72 h auto-close)
+  isDisputed               Boolean   @default(false) @map("is_disputed")
   lastActionAt       DateTime      @default(now()) @map("last_action_at") @db.Timestamptz(6)
   version            Int           @default(1)
   cancelledAt        DateTime?     @map("cancelled_at") @db.Timestamptz(6)
@@ -1072,6 +1074,7 @@ model Ticket {
   events          TicketEvent[]
   attachments     TicketAttachment[]
   quotes          TicketQuote[]
+  complaints      Complaint[]
 
   @@index([customerId, createdAt])
   @@index([status, priority, createdAt])
@@ -1103,6 +1106,37 @@ model TicketQuote {
 
   @@unique([ticketId, quoteNo])
   @@map("ticket_quotes")
+}
+
+/// Phase 4f: customer complaint / dispute on a request. Owner: AnexSECURE support.
+/// Acknowledge within 48 h, resolve within 7 days. One unresolved per ticket (partial unique index).
+model Complaint {
+  id                String    @id @db.Uuid
+  ticketId          String    @map("ticket_id") @db.Uuid
+  raisedByUserId    String    @map("raised_by_user_id") @db.Uuid
+  /// QUALITY | BEHAVIOUR | BILLING | DAMAGE | PRIVACY | OTHER
+  category          String    @db.VarChar(20)
+  description       String    @db.VarChar(2000)
+  /// OPEN | ACKNOWLEDGED | RESOLVED
+  status            String    @default("OPEN") @db.VarChar(20)
+  ownerUserId       String?   @map("owner_user_id") @db.Uuid
+  ackDueAt          DateTime  @map("ack_due_at") @db.Timestamptz(6)
+  resolveDueAt      DateTime  @map("resolve_due_at") @db.Timestamptz(6)
+  acknowledgedAt    DateTime? @map("acknowledged_at") @db.Timestamptz(6)
+  ackNote           String?   @map("ack_note") @db.VarChar(1000)
+  ackBreachedAt     DateTime? @map("ack_breached_at") @db.Timestamptz(6)
+  resolveBreachedAt DateTime? @map("resolve_breached_at") @db.Timestamptz(6)
+  resolution        String?   @db.VarChar(2000)
+  resolvedByUserId  String?   @map("resolved_by_user_id") @db.Uuid
+  closedAt          DateTime? @map("closed_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+
+  @@index([ticketId, createdAt])
+  @@index([status, createdAt])
+  @@map("complaints")
 }
 
 /// Append-only ticket timeline (UPDATE/DELETE blocked by a trigger).
@@ -1138,6 +1172,10 @@ model TicketAttachment {
   uploadedById String                @map("uploaded_by_id") @db.Uuid
   createdAt    DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   confirmedAt  DateTime?             @map("confirmed_at") @db.Timestamptz(6)
+  /// Phase 4f: status the photo was taken in when it was queued offline (null = taken online)
+  capturedStatus   TicketStatus? @map("captured_status")
+  /// Device time an offline photo was taken (informational)
+  clientCapturedAt DateTime?     @map("client_captured_at") @db.Timestamptz(6)
 
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
 

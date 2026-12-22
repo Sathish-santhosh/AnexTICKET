@@ -97,6 +97,8 @@ export const ROLE_PERMISSION_MATRIX: Record<RoleCode, readonly PermissionCode[]>
     'ticket:read_all',
     'complaint:create',
     'complaint:read_all',
+    // Phase 4f: support owns complaints (design pack 02 §693)
+    'complaint:resolve',
     'geo:read',
   ],
   MANAGEMENT_VIEWER: [

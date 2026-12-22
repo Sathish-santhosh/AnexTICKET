@@ -35,6 +35,7 @@ import {
   StatusBadge,
   formatAge,
 } from '@/components/ticket-ui';
+import { PartnerComplaintFlag } from '@/components/complaints-ui';
 import { useAuth } from '@/lib/auth-context';
 import {
   useAssignEngineer,
@@ -95,6 +96,7 @@ function Detail({ t }: { t: PartnerTicketDetail }) {
           <StatusBadge status={t.status} label={t.statusLabel} />
           <PriorityBadge priority={t.priority} />
           <SlaBadge sla={t.sla} />
+          {t.disputed && <PartnerComplaintFlag />}
         </div>
         <h1 className="mt-1.5 text-xl font-bold text-ink-950 sm:text-2xl">{t.issueName}</h1>
         <p className="mt-0.5 text-xs text-ink-500">

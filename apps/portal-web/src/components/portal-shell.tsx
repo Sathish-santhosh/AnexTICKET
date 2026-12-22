@@ -7,6 +7,7 @@ import { useIsFetching } from '@tanstack/react-query';
 import { BellRing, Building2, ClipboardList, LayoutDashboard, LogOut, ShieldCheck, UserRound, Wrench, X } from 'lucide-react';
 import { ENGINEER_STATUS_LABELS, type CustomerTicketRealtimeEvent, type EngineerJobRealtimeEvent } from '@anexticket/shared';
 import { useLiveJobs } from '@/lib/engineer-api';
+import { useOutboxSync } from '@/lib/offline-sync';
 import { useAuth } from '@/lib/auth-context';
 import { useLiveTickets } from '@/lib/use-live-tickets';
 import { statusShortLabel } from '@/components/portal-ui';
@@ -89,6 +90,8 @@ export function PortalShell({
   );
   const customerLive = useLiveTickets(Boolean(user && user.userType === 'CUSTOMER'), onCustomerUpdate);
   const engineerLive = useLiveJobs(Boolean(user && user.userType === 'ENGINEER'), onJobUpdate);
+  // Phase 4f: replay the engineer's offline outbox on reconnect / every 20 s while it has work
+  useOutboxSync(Boolean(user && user.userType === 'ENGINEER'));
   const liveStatus = isCustomer ? customerLive : engineerLive;
 
   useEffect(() => {

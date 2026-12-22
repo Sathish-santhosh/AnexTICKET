@@ -1,4 +1,4 @@
-import { WorkPhotoDto, WorkPhotoStage } from '@anexticket/shared';
+import { TicketStatus, WorkPhotoDto, WorkPhotoStage } from '@anexticket/shared';
 
 /** Maps a BEFORE / AFTER ticket attachment row to its DTO. */
 export function toWorkPhotoDto(a: {
@@ -9,6 +9,8 @@ export function toWorkPhotoDto(a: {
   sizeBytes: number | null;
   confirmedAt: Date | null;
   createdAt: Date;
+  capturedStatus?: string | null;
+  clientCapturedAt?: Date | null;
 }): WorkPhotoDto {
   return {
     id: a.id,
@@ -17,5 +19,7 @@ export function toWorkPhotoDto(a: {
     mimeType: a.mimeType,
     sizeBytes: a.sizeBytes,
     uploadedAt: (a.confirmedAt ?? a.createdAt).toISOString(),
+    capturedStatus: (a.capturedStatus as TicketStatus | null | undefined) ?? null,
+    capturedAt: a.clientCapturedAt ? a.clientCapturedAt.toISOString() : null,
   };
 }

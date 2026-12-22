@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { DocumentScanStatus, Prisma, TicketStatus } from '@prisma/client';
 import {
+  AddJobNoteInput,
   AFTER_PHOTO_STATUSES,
   BEFORE_PHOTO_STATUSES,
   COMPLETION_OTP_DIGITS,
@@ -16,9 +17,11 @@ import {
   EngineerJobDetail,
   EngineerJobListQuery,
   EngineerJobSummary,
+  EngineerStepInput,
   HOLD_REASON_LABELS,
   HoldJobInput,
   HoldReason,
+  LATE_PHOTO_BLOCKED_STATUSES,
   MarkReachedInput,
   PARTNER_CAPACITY_STATUSES,
   Paginated,
@@ -53,6 +56,7 @@ import { StorageService } from '../storage/storage.service';
 import { firstName } from './partner-tickets.service';
 import { TICKET_OUTBOX_TYPES, appendTicketEvent, writeTicketOutbox } from './ticket-events';
 import { toWorkPhotoDto } from './work-photos';
+import { IdemKey, claimKey, errorBody, runOnce } from './idempotency';
 import { ServiceCloseService, toRatingDto } from './service-close.service';
 import { SlaFields, SlaService, stampIfLate, toSlaDto } from './sla.service';
 
@@ -69,7 +73,26 @@ const ENGINEER_EVENT_LABELS: Record<string, string> = {
   QUOTE_APPROVED: 'Customer approved the quote',
   QUOTE_REJECTED: 'Customer declined the quote',
   QUOTE_WITHDRAWN: 'Quote withdrawn',
+  WORK_NOTE_ADDED: 'Work note',
 };
+
+/** ticket_events.note is VARCHAR(1000): longer kept text is split, never cut. */
+const EVENT_NOTE_MAX = 1000;
+
+/** Complaints are between the customer and AnexSECURE: not on the engineer's timeline. */
+const HIDDEN_FROM_ENGINEER = ['COMPLAINT_RAISED', 'COMPLAINT_ACKNOWLEDGED', 'COMPLAINT_RESOLVED'];
+
+function noteChunks(text: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < text.length; i += EVENT_NOTE_MAX) out.push(text.slice(i, i + EVENT_NOTE_MAX));
+  return out.length ? out : [''];
+}
+
+/** Offline envelope fields every queued engineer action may carry. */
+interface SyncEnvelope {
+  expectedFrom?: TicketStatus;
+  clientAt?: string;
+}
 
 type ActorType = 'ENGINEER' | 'CUSTOMER' | 'ADMIN';
 
@@ -282,6 +305,7 @@ export class FieldVisitService {
       this.prisma.ticketEvent.findMany({
         where: {
           ticketId,
+          eventType: { notIn: HIDDEN_FROM_ENGINEER },
           OR: [
             { visibleToCustomer: true },
             { eventType: { in: Object.keys(ENGINEER_EVENT_LABELS) } },
@@ -396,6 +420,8 @@ export class FieldVisitService {
     note: string | null;
     expectedVersion?: number;
     data?: Prisma.TicketUpdateManyMutationInput;
+    /** Phase 4f: claimed first, so a concurrent duplicate waits and then replays. */
+    idem?: IdemKey | null;
   }): Promise<Date> {
     const { ticket } = params;
     if (params.expectedVersion !== undefined && params.expectedVersion !== ticket.version) {
@@ -403,6 +429,7 @@ export class FieldVisitService {
     }
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
+      if (params.idem) await claimKey(tx, params.idem, 200, { ticketId: ticket.id, status: params.to });
       const updated = await tx.ticket.updateMany({
         where: { id: ticket.id, version: ticket.version, status: ticket.status },
         data: {
@@ -460,6 +487,90 @@ export class FieldVisitService {
     }
   }
 
+  /**
+   * Phase 4f (ADR 012): status check for an action. A queued offline action
+   * carries the status it was made in (expectedFrom) instead of the version:
+   * it applies while that status still holds. When it no longer does, the
+   * action is rejected with 409 and logged; any note it carried is kept on the
+   * job as a work note (additive data is never discarded).
+   */
+  private async checkStatus(
+    t: JobRow,
+    allowed: readonly TicketStatus[],
+    action: string,
+    env: SyncEnvelope,
+    ctx: { userId: string; meta: RequestMeta; idem: IdemKey | null; keepNote?: string },
+  ): Promise<void> {
+    if (!env.expectedFrom) {
+      this.requireStatus(t, allowed, action);
+      return;
+    }
+    let err: AppException | null = null;
+    if (env.expectedFrom !== t.status) {
+      err = new AppException(
+        'STALE_ACTION',
+        `Not applied: when you chose to ${action}, the job was "${ENGINEER_STATUS_LABELS[env.expectedFrom].toLowerCase()}"; it is now "${ENGINEER_STATUS_LABELS[t.status].toLowerCase()}".`,
+        HttpStatus.CONFLICT,
+        [
+          { field: 'status', message: t.status },
+          ...(ctx.keepNote ? [{ field: 'note', message: 'Your note was kept on the job' }] : []),
+        ],
+      );
+    } else if (!allowed.includes(t.status)) {
+      err = new AppException(
+        'INVALID_STATUS',
+        `You cannot ${action} now (job is ${ENGINEER_STATUS_LABELS[t.status].toLowerCase()})`,
+        HttpStatus.CONFLICT,
+        ctx.keepNote ? [{ field: 'note', message: 'Your note was kept on the job' }] : [],
+      );
+    }
+    if (!err) return;
+    await this.rejectQueued(t, err, env, ctx, action);
+  }
+
+  /**
+   * Rejects a queued offline action: stores the outcome under its key (a retry
+   * gets the same answer), keeps its note on the job, logs it, then throws.
+   */
+  private async rejectQueued(
+    t: JobRow,
+    rejection: AppException,
+    env: SyncEnvelope,
+    ctx: { userId: string; meta: RequestMeta; idem: IdemKey | null; keepNote?: string },
+    action = 'action',
+  ): Promise<never> {
+    const now = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      if (ctx.idem) await claimKey(tx, ctx.idem, rejection.getStatus(), errorBody(rejection));
+      if (ctx.keepNote) {
+        for (const note of noteChunks(ctx.keepNote)) {
+          await appendTicketEvent(tx, {
+            ticketId: t.id,
+            fromStatus: null,
+            toStatus: null,
+            eventType: 'WORK_NOTE_ADDED',
+            actorUserId: ctx.userId,
+            actorType: 'ENGINEER',
+            note,
+            visibleToCustomer: false,
+            at: now,
+          });
+        }
+      }
+    });
+    await this.recordAudit(ctx.userId, 'TICKET_FIELD_ACTION_REJECTED', t.id, ctx.meta, {
+      after: {
+        action: action,
+        code: rejection.code,
+        expectedFrom: env.expectedFrom,
+        status: t.status,
+        clientAt: env.clientAt ?? null,
+        noteKept: Boolean(ctx.keepNote),
+      },
+    });
+    throw rejection;
+  }
+
   private async recordAudit(
     actorUserId: string,
     action: string,
@@ -479,27 +590,48 @@ export class FieldVisitService {
     });
   }
 
+  /** Version check only for online calls: a queued offline action relies on expectedFrom. */
+  private static versionFor(input: { expectedVersion?: number } & SyncEnvelope): number | undefined {
+    return input.expectedFrom ? undefined : input.expectedVersion;
+  }
+
+  /** Audit extra for actions sent with the status envelope (the portal's queue). */
+  private static syncAudit(input: SyncEnvelope): Record<string, unknown> {
+    return input.expectedFrom ? { expectedFrom: input.expectedFrom, clientAt: input.clientAt ?? null } : {};
+  }
+
   async startTravel(
     engineerId: string,
     userId: string,
     ticketId: string,
-    expectedVersion: number | undefined,
+    input: EngineerStepInput,
     meta: RequestMeta,
+    idem: IdemKey | null = null,
   ): Promise<EngineerJobDetail> {
-    const t = await this.loadJob(engineerId, ticketId);
-    this.requireStatus(t, ['ENGINEER_ASSIGNED'], 'start travel');
-    await this.move({
-      ticket: t,
-      to: TicketStatus.ON_THE_WAY,
-      actorUserId: userId,
-      actorType: 'ENGINEER',
-      eventType: 'ENGINEER_ON_THE_WAY',
-      note: `${firstName(t.engineer!.fullName)} (AnexSECURE ID ${t.engineer!.anexEngineerId}) is on the way`,
-      expectedVersion,
-      data: { onTheWayAt: new Date() },
-    });
-    await this.recordAudit(userId, 'TICKET_ENGINEER_ON_THE_WAY', t.id, meta);
-    return this.get(engineerId, ticketId);
+    return runOnce(
+      this.prisma,
+      idem,
+      async () => {
+        const t = await this.loadJob(engineerId, ticketId);
+        await this.checkStatus(t, ['ENGINEER_ASSIGNED'], 'start travel', input, { userId, meta, idem });
+        await this.move({
+          ticket: t,
+          to: TicketStatus.ON_THE_WAY,
+          actorUserId: userId,
+          actorType: 'ENGINEER',
+          eventType: 'ENGINEER_ON_THE_WAY',
+          note: `${firstName(t.engineer!.fullName)} (AnexSECURE ID ${t.engineer!.anexEngineerId}) is on the way`,
+          expectedVersion: FieldVisitService.versionFor(input),
+          data: { onTheWayAt: new Date() },
+          idem,
+        });
+        await this.recordAudit(userId, 'TICKET_ENGINEER_ON_THE_WAY', t.id, meta, {
+          after: FieldVisitService.syncAudit(input),
+        });
+        return this.get(engineerId, ticketId);
+      },
+      () => this.get(engineerId, ticketId),
+    );
   }
 
   async markReached(
@@ -508,9 +640,26 @@ export class FieldVisitService {
     ticketId: string,
     input: MarkReachedInput,
     meta: RequestMeta,
+    idem: IdemKey | null = null,
+  ): Promise<EngineerJobDetail> {
+    return runOnce(
+      this.prisma,
+      idem,
+      () => this.markReachedOnce(engineerId, userId, ticketId, input, meta, idem),
+      () => this.get(engineerId, ticketId),
+    );
+  }
+
+  private async markReachedOnce(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    input: MarkReachedInput,
+    meta: RequestMeta,
+    idem: IdemKey | null,
   ): Promise<EngineerJobDetail> {
     const t = await this.loadJob(engineerId, ticketId);
-    this.requireStatus(t, ['ON_THE_WAY'], 'check in');
+    await this.checkStatus(t, ['ON_THE_WAY'], 'check in', input, { userId, meta, idem });
     if (input.accuracyM !== undefined && input.accuracyM > REACH_MAX_ACCURACY_M) {
       throw new AppException(
         'GPS_INACCURATE',
@@ -537,7 +686,7 @@ export class FieldVisitService {
       actorType: 'ENGINEER',
       eventType: 'ENGINEER_REACHED',
       note: null,
-      expectedVersion: input.expectedVersion,
+      expectedVersion: FieldVisitService.versionFor(input),
       data: {
         ...stampIfLate('REACH', t, new Date()),
         reachedAt: new Date(),
@@ -545,9 +694,10 @@ export class FieldVisitService {
         reachedLongitude: input.longitude,
         reachedDistanceM: distance,
       },
+      idem,
     });
     await this.recordAudit(userId, 'TICKET_ENGINEER_REACHED', t.id, meta, {
-      after: { distanceM: distance, accuracyM: input.accuracyM ?? null },
+      after: { distanceM: distance, accuracyM: input.accuracyM ?? null, ...FieldVisitService.syncAudit(input) },
     });
     return this.get(engineerId, ticketId);
   }
@@ -556,31 +706,42 @@ export class FieldVisitService {
     engineerId: string,
     userId: string,
     ticketId: string,
-    expectedVersion: number | undefined,
+    input: EngineerStepInput,
     meta: RequestMeta,
+    idem: IdemKey | null = null,
   ): Promise<EngineerJobDetail> {
-    const t = await this.loadJob(engineerId, ticketId);
-    this.requireStatus(t, ['REACHED'], 'start work');
-    const before = await this.prisma.ticketAttachment.count({ where: cleanStageWhere(t.id, 'BEFORE') });
-    if (before === 0) {
-      throw new AppException(
-        'BEFORE_PHOTO_REQUIRED',
-        'Add at least one "before" photo of the site first',
-        HttpStatus.UNPROCESSABLE_ENTITY,
-      );
-    }
-    await this.move({
-      ticket: t,
-      to: TicketStatus.IN_PROGRESS,
-      actorUserId: userId,
-      actorType: 'ENGINEER',
-      eventType: 'WORK_STARTED',
-      note: null,
-      expectedVersion,
-      data: { workStartedAt: new Date() },
-    });
-    await this.recordAudit(userId, 'TICKET_WORK_STARTED', t.id, meta);
-    return this.get(engineerId, ticketId);
+    return runOnce(
+      this.prisma,
+      idem,
+      async () => {
+        const t = await this.loadJob(engineerId, ticketId);
+        await this.checkStatus(t, ['REACHED'], 'start work', input, { userId, meta, idem });
+        const before = await this.prisma.ticketAttachment.count({ where: cleanStageWhere(t.id, 'BEFORE') });
+        if (before === 0) {
+          throw new AppException(
+            'BEFORE_PHOTO_REQUIRED',
+            'Add at least one "before" photo of the site first',
+            HttpStatus.UNPROCESSABLE_ENTITY,
+          );
+        }
+        await this.move({
+          ticket: t,
+          to: TicketStatus.IN_PROGRESS,
+          actorUserId: userId,
+          actorType: 'ENGINEER',
+          eventType: 'WORK_STARTED',
+          note: null,
+          expectedVersion: FieldVisitService.versionFor(input),
+          data: { workStartedAt: new Date() },
+          idem,
+        });
+        await this.recordAudit(userId, 'TICKET_WORK_STARTED', t.id, meta, {
+          after: FieldVisitService.syncAudit(input),
+        });
+        return this.get(engineerId, ticketId);
+      },
+      () => this.get(engineerId, ticketId),
+    );
   }
 
   async hold(
@@ -589,24 +750,40 @@ export class FieldVisitService {
     ticketId: string,
     input: HoldJobInput,
     meta: RequestMeta,
+    idem: IdemKey | null = null,
   ): Promise<EngineerJobDetail> {
-    const t = await this.loadJob(engineerId, ticketId);
-    this.requireStatus(t, ['REACHED', 'IN_PROGRESS'], 'put the job on hold');
-    await this.move({
-      ticket: t,
-      to: TicketStatus.ON_HOLD,
-      actorUserId: userId,
-      actorType: 'ENGINEER',
-      eventType: 'JOB_ON_HOLD',
-      note: `${HOLD_REASON_LABELS[input.reason]}: ${input.note}`,
-      expectedVersion: input.expectedVersion,
-      data: { holdReason: input.reason, holdNote: input.note, heldAt: new Date() },
-    });
-    await this.recordAudit(userId, 'TICKET_ON_HOLD', t.id, meta, {
-      before: { status: t.status },
-      reason: `${input.reason}: ${input.note}`,
-    });
-    return this.get(engineerId, ticketId);
+    return runOnce(
+      this.prisma,
+      idem,
+      async () => {
+        const t = await this.loadJob(engineerId, ticketId);
+        const note = `${HOLD_REASON_LABELS[input.reason]}: ${input.note}`;
+        await this.checkStatus(t, ['REACHED', 'IN_PROGRESS'], 'put the job on hold', input, {
+          userId,
+          meta,
+          idem,
+          keepNote: `Hold not applied: ${note}`,
+        });
+        await this.move({
+          ticket: t,
+          to: TicketStatus.ON_HOLD,
+          actorUserId: userId,
+          actorType: 'ENGINEER',
+          eventType: 'JOB_ON_HOLD',
+          note,
+          expectedVersion: FieldVisitService.versionFor(input),
+          data: { holdReason: input.reason, holdNote: input.note, heldAt: new Date() },
+          idem,
+        });
+        await this.recordAudit(userId, 'TICKET_ON_HOLD', t.id, meta, {
+          before: { status: t.status },
+          after: FieldVisitService.syncAudit(input),
+          reason: `${input.reason}: ${input.note}`,
+        });
+        return this.get(engineerId, ticketId);
+      },
+      () => this.get(engineerId, ticketId),
+    );
   }
 
   /** Resuming sends the engineer back ON_THE_WAY: the next visit is checked in by GPS again. */
@@ -614,26 +791,93 @@ export class FieldVisitService {
     engineerId: string,
     userId: string,
     ticketId: string,
-    expectedVersion: number | undefined,
+    input: EngineerStepInput,
     meta: RequestMeta,
+    idem: IdemKey | null = null,
   ): Promise<EngineerJobDetail> {
-    const t = await this.loadJob(engineerId, ticketId);
-    this.requireStatus(t, ['ON_HOLD'], 'resume');
-    const slaShift = await this.sla.resumeShift(t, new Date());
-    await this.move({
-      ticket: t,
-      to: TicketStatus.ON_THE_WAY,
-      actorUserId: userId,
-      actorType: 'ENGINEER',
-      eventType: 'JOB_RESUMED',
-      note: `${firstName(t.engineer!.fullName)} is on the way for the follow-up visit`,
-      expectedVersion,
-      data: { ...slaShift, holdReason: null, holdNote: null, onTheWayAt: new Date() },
-    });
-    await this.recordAudit(userId, 'TICKET_RESUMED', t.id, meta, {
-      before: { holdReason: t.holdReason },
-    });
-    return this.get(engineerId, ticketId);
+    return runOnce(
+      this.prisma,
+      idem,
+      async () => {
+        const t = await this.loadJob(engineerId, ticketId);
+        await this.checkStatus(t, ['ON_HOLD'], 'resume', input, { userId, meta, idem });
+        const slaShift = await this.sla.resumeShift(t, new Date());
+        await this.move({
+          ticket: t,
+          to: TicketStatus.ON_THE_WAY,
+          actorUserId: userId,
+          actorType: 'ENGINEER',
+          eventType: 'JOB_RESUMED',
+          note: `${firstName(t.engineer!.fullName)} is on the way for the follow-up visit`,
+          expectedVersion: FieldVisitService.versionFor(input),
+          data: { ...slaShift, holdReason: null, holdNote: null, onTheWayAt: new Date() },
+          idem,
+        });
+        await this.recordAudit(userId, 'TICKET_RESUMED', t.id, meta, {
+          before: { holdReason: t.holdReason },
+          after: FieldVisitService.syncAudit(input),
+        });
+        return this.get(engineerId, ticketId);
+      },
+      () => this.get(engineerId, ticketId),
+    );
+  }
+
+  /**
+   * Phase 4f: a free-text work note. Additive: allowed in any status of the
+   * engineer's own job, never pushed to the customer.
+   */
+  async addNote(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    input: AddJobNoteInput,
+    meta: RequestMeta,
+    idem: IdemKey | null = null,
+  ): Promise<EngineerJobDetail> {
+    return runOnce(
+      this.prisma,
+      idem,
+      async () => {
+        const t = await this.loadJob(engineerId, ticketId);
+        const now = new Date();
+        await this.prisma.$transaction(async (tx) => {
+          if (idem) await claimKey(tx, idem, 200, { ticketId: t.id, note: true });
+          await appendTicketEvent(tx, {
+            ticketId: t.id,
+            fromStatus: null,
+            toStatus: null,
+            eventType: 'WORK_NOTE_ADDED',
+            actorUserId: userId,
+            actorType: 'ENGINEER',
+            note: input.note,
+            visibleToCustomer: false,
+            at: now,
+          });
+          await tx.ticket.update({ where: { id: t.id }, data: { lastActionAt: now } });
+          await writeTicketOutbox(tx, TICKET_OUTBOX_TYPES.updated, {
+            ticketId: t.id,
+            ticketNo: t.ticketNo,
+            customerUserId: t.customer.userId,
+            partnerId: t.partnerId,
+            engineerUserId: t.engineer?.userId ?? null,
+            fromStatus: null,
+            status: t.status,
+            priority: t.priority,
+            productLine: t.serviceCategory.code,
+            eventType: 'WORK_NOTE_ADDED',
+            note: null,
+            at: now.toISOString(),
+            internal: true,
+          });
+        });
+        await this.recordAudit(userId, 'TICKET_WORK_NOTE_ADDED', t.id, meta, {
+          after: { status: t.status, ...FieldVisitService.syncAudit(input) },
+        });
+        return this.get(engineerId, ticketId);
+      },
+      () => this.get(engineerId, ticketId),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -663,23 +907,59 @@ export class FieldVisitService {
     ticketId: string,
     input: SubmitCompletionInput,
     meta: RequestMeta,
+    idem: IdemKey | null = null,
+  ): Promise<CompletionOtpSentResponse> {
+    return runOnce(
+      this.prisma,
+      idem,
+      () => this.submitCompletionOnce(engineerId, userId, ticketId, input, meta, idem),
+      // Replay: the OTP went out the first time; never send another one here
+      async () => ({ job: await this.get(engineerId, ticketId), maskedPhone: null }),
+    );
+  }
+
+  private async submitCompletionOnce(
+    engineerId: string,
+    userId: string,
+    ticketId: string,
+    input: SubmitCompletionInput,
+    meta: RequestMeta,
+    idem: IdemKey | null,
   ): Promise<CompletionOtpSentResponse> {
     const t = await this.loadJob(engineerId, ticketId);
-    this.requireStatus(t, ['IN_PROGRESS'], 'submit for completion');
+    await this.checkStatus(t, ['IN_PROGRESS'], 'submit for completion', input, {
+      userId,
+      meta,
+      idem,
+      keepNote: `Completion not submitted. Work done: ${input.workNotes}`,
+    });
+    const keptNote = input.expectedFrom ? [{ field: 'note', message: 'Your work notes were kept on the job' }] : [];
     const after = await this.prisma.ticketAttachment.count({ where: cleanStageWhere(t.id, 'AFTER') });
+    let blocked: AppException | null = null;
     if (after === 0) {
-      throw new AppException(
+      blocked = new AppException(
         'AFTER_PHOTO_REQUIRED',
         'Add at least one "after" photo of the finished work first',
         HttpStatus.UNPROCESSABLE_ENTITY,
+        keptNote,
       );
-    }
-    if (await this.close.hasPendingQuote(t.id)) {
-      throw new AppException(
+    } else if (await this.close.hasPendingQuote(t.id)) {
+      blocked = new AppException(
         'QUOTE_PENDING',
         'The customer has not answered your quote yet. Wait for it or withdraw it first.',
         HttpStatus.UNPROCESSABLE_ENTITY,
+        keptNote,
       );
+    }
+    if (blocked) {
+      if (!input.expectedFrom) throw blocked;
+      // Sent with the status envelope (queued or live): the work notes are kept even though the job did not move
+      await this.rejectQueued(t, blocked, input, {
+        userId,
+        meta,
+        idem,
+        keepNote: `Completion not submitted. Work done: ${input.workNotes}`,
+      }, 'submit for completion');
     }
     const now = new Date();
     const { otp, data } = this.newOtp(t.id, now);
@@ -690,12 +970,13 @@ export class FieldVisitService {
       actorType: 'ENGINEER',
       eventType: 'COMPLETION_REQUESTED',
       note: `Work done: ${input.workNotes}`,
-      expectedVersion: input.expectedVersion,
+      expectedVersion: FieldVisitService.versionFor(input),
       data: { ...data, ...stampIfLate('COMPLETE', t, now), completionOtpAttempts: 0, workNotes: input.workNotes },
+      idem,
     });
     const maskedPhone = await this.notifications.sendCompletionOtp(t.id, otp);
     await this.recordAudit(userId, 'TICKET_COMPLETION_REQUESTED', t.id, meta, {
-      after: { afterPhotos: after },
+      after: { afterPhotos: after, ...FieldVisitService.syncAudit(input) },
     });
     return { job: await this.get(engineerId, ticketId), maskedPhone, ...this.otpPreview(otp) };
   }
@@ -906,9 +1187,17 @@ export class FieldVisitService {
   // Work photos (BEFORE / AFTER)
   // ---------------------------------------------------------------------------
 
-  private requirePhotoStage(t: JobRow, stage: WorkPhotoStage): void {
+  /**
+   * Stage rule. A photo queued offline (capturedStatus set) is checked against
+   * the status it was taken in, so it is kept even if the job moved on or a
+   * queued status change was rejected (ADR 012); only a cancelled job refuses it.
+   */
+  private requirePhotoStage(t: JobRow, stage: WorkPhotoStage, capturedStatus?: TicketStatus | null): void {
     const allowed = stage === 'BEFORE' ? BEFORE_PHOTO_STATUSES : AFTER_PHOTO_STATUSES;
-    if (!allowed.includes(t.status)) {
+    const ok = capturedStatus
+      ? allowed.includes(capturedStatus) && !LATE_PHOTO_BLOCKED_STATUSES.includes(t.status)
+      : allowed.includes(t.status);
+    if (!ok) {
       throw new AppException(
         'INVALID_STATUS',
         stage === 'BEFORE'
@@ -926,7 +1215,7 @@ export class FieldVisitService {
     input: PresignWorkPhotoInput,
   ): Promise<TicketPhotoUploadTicket> {
     const t = await this.loadJob(engineerId, ticketId);
-    this.requirePhotoStage(t, input.stage);
+    this.requirePhotoStage(t, input.stage, input.expectedFrom);
     const inUse = await this.prisma.ticketAttachment.count({
       where: {
         ticketId,
@@ -963,6 +1252,8 @@ export class FieldVisitService {
         originalName: input.fileName.slice(0, 255),
         mimeType: input.mimeType,
         uploadedById: userId,
+        capturedStatus: input.expectedFrom ?? null,
+        clientCapturedAt: input.clientAt ? new Date(input.clientAt) : null,
       },
     });
     return { photoId, ...upload };
@@ -982,7 +1273,7 @@ export class FieldVisitService {
     if (!photo) throw new AppException('PHOTO_NOT_FOUND', 'Photo not found', HttpStatus.NOT_FOUND);
     if (photo.confirmedAt) return this.get(engineerId, ticketId);
     const stage = photo.stage as WorkPhotoStage;
-    this.requirePhotoStage(t, stage);
+    this.requirePhotoStage(t, stage, photo.capturedStatus);
     const confirmed = await this.prisma.ticketAttachment.count({ where: cleanStageWhere(ticketId, stage) });
     if (confirmed >= WORK_PHOTO_MAX_PER_STAGE) {
       await this.storage.deleteObjectQuietly(photo.bucket, photo.s3Key);
@@ -1016,7 +1307,7 @@ export class FieldVisitService {
           eventType: 'WORK_PHOTO_ADDED',
           actorUserId: userId,
           actorType: 'ENGINEER',
-          note: stage === 'BEFORE' ? 'Before photo' : 'After photo',
+          note: `${stage === 'BEFORE' ? 'Before photo' : 'After photo'}${photo.capturedStatus ? ' (taken offline)' : ''}`,
           visibleToCustomer: false,
           at: now,
         });

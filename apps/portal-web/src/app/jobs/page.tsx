@@ -1,14 +1,46 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, ChevronRight, MapPin, Wrench } from 'lucide-react';
-import { ENGINEER_STATUS_LABELS, PREFERRED_SLOT_LABELS } from '@anexticket/shared';
+import { CalendarDays, ChevronRight, MapPin, WifiOff, Wrench } from 'lucide-react';
+import {
+  ENGINEER_ACTIVE_STATUSES,
+  ENGINEER_DONE_STATUSES,
+  ENGINEER_STATUS_LABELS,
+  PREFERRED_SLOT_LABELS,
+  type EngineerJobSummary,
+} from '@anexticket/shared';
 import { PortalShell } from '@/components/portal-shell';
 import { EmptyState, ErrorNote, formatDate, PriorityChip, ProductIcon, SlaChip, StatusChip, timeAgo } from '@/components/portal-ui';
 import { Skeleton } from '@/components/skeleton';
 import { useAuth } from '@/lib/auth-context';
-import { type JobListFilter, useMyJobs } from '@/lib/engineer-api';
+import { isRetryable, type JobListFilter, useMyJobs } from '@/lib/engineer-api';
+import { listCachedJobs } from '@/lib/offline-outbox';
+
+/** Phase 4f: without signal, the jobs opened on this phone before (newest first). */
+function useSavedJobs(enabled: boolean, tab: JobListFilter): EngineerJobSummary[] | null {
+  const [jobs, setJobs] = useState<EngineerJobSummary[] | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    void listCachedJobs()
+      .then((rows) => {
+        if (!alive) return;
+        const want = tab === 'ACTIVE' ? ENGINEER_ACTIVE_STATUSES : tab === 'DONE' ? ENGINEER_DONE_STATUSES : null;
+        setJobs(
+          rows
+            .map((r) => r.job)
+            .filter((j) => !want || want.includes(j.status))
+            .sort((a, b) => b.lastActionAt.localeCompare(a.lastActionAt)),
+        );
+      })
+      .catch(() => alive && setJobs([]));
+    return () => {
+      alive = false;
+    };
+  }, [enabled, tab]);
+  return enabled ? jobs : null;
+}
 
 const TABS: Array<{ id: JobListFilter; label: string }> = [
   { id: 'ACTIVE', label: 'Active' },
@@ -28,6 +60,9 @@ function JobList() {
   const { user } = useAuth();
   const [tab, setTab] = useState<JobListFilter>('ACTIVE');
   const jobs = useMyJobs(tab, 1, Boolean(user && user.userType === 'ENGINEER'));
+  const noSignal = !jobs.data && (jobs.fetchStatus === 'paused' || (jobs.isError && isRetryable(jobs.error)));
+  const saved = useSavedJobs(noSignal, tab);
+  const items = jobs.data?.items ?? saved;
 
   return (
     <div className="space-y-5">
@@ -54,15 +89,25 @@ function JobList() {
         </div>
       </div>
 
-      {jobs.isPending ? (
+      {noSignal && saved && (
+        <div className="flex items-start gap-2.5 rounded-2xl bg-brandOrange-50 p-3.5 text-sm text-ink-700 ring-1 ring-brandOrange/20" role="status">
+          <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-brandOrange" aria-hidden="true" />
+          <span>
+            <b className="text-ink-950">No signal.</b> Showing the jobs you opened on this phone. New assignments appear when you are
+            back online.
+          </span>
+        </div>
+      )}
+
+      {!items && !(jobs.isError && !noSignal) ? (
         <div className="space-y-3">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-28 w-full rounded-2xl" />
           ))}
         </div>
-      ) : jobs.isError ? (
-        <ErrorNote message={jobs.error.message} />
-      ) : jobs.data.items.length === 0 ? (
+      ) : !items ? (
+        <ErrorNote message={jobs.error?.message ?? 'Could not load your jobs'} />
+      ) : items.length === 0 ? (
         <section className="glass-panel">
           <EmptyState
             icon={Wrench}
@@ -76,7 +121,7 @@ function JobList() {
         </section>
       ) : (
         <ul className="space-y-3">
-          {jobs.data.items.map((j) => (
+          {items.map((j) => (
             <li key={j.id}>
               <Link
                 href={`/jobs/${j.id}`}

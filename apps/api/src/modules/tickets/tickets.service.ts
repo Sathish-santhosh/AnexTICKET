@@ -9,6 +9,7 @@ import {
   AdminTicketListQuery,
   AdminTicketSummary,
   CUSTOMER_CANCELLABLE_STATUSES,
+  canRaiseComplaint,
   CUSTOMER_STATUS_LABELS,
   CustomerTicketDetail,
   CustomerTicketSummary,
@@ -45,6 +46,7 @@ import { sanitizeFileName } from '../storage/file-magic.util';
 import { StorageService } from '../storage/storage.service';
 import { toWorkPhotoDto } from './work-photos';
 import { ServiceCloseService, toRatingDto } from './service-close.service';
+import { ComplaintsService } from './complaints.service';
 import { SlaService, slaBreachedWhere, toSlaDto } from './sla.service';
 import {
   TICKET_OUTBOX_TYPES,
@@ -66,6 +68,9 @@ const NON_STATUS_EVENT_LABELS: Record<string, string> = {
   QUOTE_APPROVED: 'You approved the quote',
   QUOTE_REJECTED: 'You declined the quote',
   QUOTE_WITHDRAWN: 'Quote withdrawn',
+  COMPLAINT_RAISED: 'Complaint raised',
+  COMPLAINT_ACKNOWLEDGED: 'Complaint acknowledged',
+  COMPLAINT_RESOLVED: 'Complaint resolved',
 };
 
 const ticketBaseInclude = {
@@ -121,6 +126,7 @@ export class TicketsService {
     private readonly storage: StorageService,
     private readonly sla: SlaService,
     private readonly close: ServiceCloseService,
+    private readonly complaints: ComplaintsService,
   ) {}
 
   // ---------------------------------------------------------------------------
@@ -376,6 +382,7 @@ export class TicketsService {
   async getForCustomer(userId: string, ticketId: string): Promise<CustomerTicketDetail> {
     const customerId = await this.customers.requireCustomerId(userId);
     const t = await this.requireOwnTicket(customerId, ticketId);
+    const complaints = await this.complaints.forCustomer(t.id);
     return {
       ...this.toCustomerSummary(t),
       description: t.description,
@@ -416,10 +423,17 @@ export class TicketsService {
       quotes: await this.close.quotesFor(t.id, false),
       canRate: t.status === 'COMPLETED' && t.ratingStars === null,
       rating: toRatingDto(t),
+      // An open complaint holds the auto-close until it is resolved
       autoCloseAt:
-        t.status === 'COMPLETED' && t.completedAt
+        t.status === 'COMPLETED' && t.completedAt && !t.isDisputed
           ? new Date(t.completedAt.getTime() + AUTO_CLOSE_HOURS * 3600 * 1000).toISOString()
           : null,
+      complaints,
+      canComplain: canRaiseComplaint(
+        t.status,
+        t.closedAt,
+        complaints.some((c) => c.status !== 'RESOLVED'),
+      ),
     };
   }
 
@@ -798,6 +812,7 @@ export class TicketsService {
         ageMinutes: Math.max(0, Math.floor((now - t.createdAt.getTime()) / 60000)),
         partnerName: t.partner ? t.partner.tradeName || t.partner.legalName : null,
         sla: toSlaDto(t),
+        disputed: t.isDisputed,
       })),
       total,
       page: query.page,
@@ -926,6 +941,8 @@ export class TicketsService {
       quotes: await this.close.quotesFor(t.id),
       rating: toRatingDto(t),
       closeReason: (t.closeReason as CloseReason | null) ?? null,
+      disputed: t.isDisputed,
+      complaints: await this.complaints.forAdmin(t.id),
     };
   }
 }

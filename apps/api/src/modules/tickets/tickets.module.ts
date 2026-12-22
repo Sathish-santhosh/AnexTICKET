@@ -6,7 +6,9 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { FieldVisitService } from './field-visit.service';
 import { PartnerTicketsService } from './partner-tickets.service';
 import { TicketAllocationService } from './ticket-allocation.service';
+import { ComplaintsService } from './complaints.service';
 import {
+  AdminComplaintsController,
   AdminTicketsController,
   EngineerJobsController,
   PartnerTicketsController,
@@ -21,6 +23,7 @@ import { TicketsService } from './tickets.service';
     AdminTicketsController,
     PartnerTicketsController,
     EngineerJobsController,
+    AdminComplaintsController,
   ],
   providers: [
     TicketsService,
@@ -30,6 +33,7 @@ import { TicketsService } from './tickets.service';
     SlaService,
     SlaSweeper,
     ServiceCloseService,
+    ComplaintsService,
   ],
   exports: [TicketsService],
 })

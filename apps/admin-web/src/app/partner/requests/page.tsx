@@ -10,6 +10,7 @@ import {
 } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
 import { PriorityBadge, PRODUCT_LABEL, SlaBadge, StatusBadge, formatAge } from '@/components/ticket-ui';
+import { PartnerComplaintFlag } from '@/components/complaints-ui';
 import { useAuth } from '@/lib/auth-context';
 import { useLivePartnerTickets, usePartnerTicketsQuery } from '@/lib/partner-ticket-hooks';
 
@@ -135,6 +136,7 @@ export default function PartnerRequestsPage() {
                             <StatusBadge status={t.status} label={t.statusLabel} />
                             <PriorityBadge priority={t.priority} />
                             <SlaBadge sla={t.sla} compact />
+                            {t.disputed && <PartnerComplaintFlag />}
                           </div>
                           <div className="mt-1 truncate text-[13px] font-semibold text-ink-950">
                             {PRODUCT_LABEL[t.productLine]} · {t.issueName}

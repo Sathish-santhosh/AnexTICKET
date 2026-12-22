@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@anexticket/api-client';
 import type {
+  RaiseComplaintInput,
   RateTicketInput,
   CancelTicketInput,
   CreateTicketInput,
@@ -316,6 +317,13 @@ export function useRejectQuote(ticketId: string) {
 export function useRateTicket(ticketId: string) {
   return useTicketMutation(ticketId, async (input: RateTicketInput) =>
     (await apiRequest<CustomerTicketDetail>(`/tickets/${ticketId}/rate`, { method: 'POST', ...json(input) })).data,
+  );
+}
+
+/** Phase 4f: raises a complaint on the request (AnexSECURE support answers it). */
+export function useRaiseComplaint(ticketId: string) {
+  return useTicketMutation(ticketId, async (input: RaiseComplaintInput) =>
+    (await apiRequest<CustomerTicketDetail>(`/tickets/${ticketId}/complaints`, { method: 'POST', ...json(input) })).data,
   );
 }
 

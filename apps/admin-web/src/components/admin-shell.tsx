@@ -27,6 +27,7 @@ import {
   Users,
   WifiOff,
   Wrench,
+  MessageSquareWarning,
   X,
 } from 'lucide-react';
 import { useTheme } from '@/components/theme-provider';
@@ -38,6 +39,7 @@ import { useAdminUiStore } from '@/lib/ui-store';
 const ADMIN_NAV_ITEMS = [
   { href: '/', label: 'Command Center', shortLabel: 'Home', icon: LayoutDashboard, perm: 'dashboard:admin_read' as const },
   { href: '/requests', label: 'Service Requests', shortLabel: 'Requests', icon: ClipboardList, perm: 'ticket:read_all' as const },
+  { href: '/complaints', label: 'Complaints', shortLabel: 'Complaints', icon: MessageSquareWarning, perm: 'complaint:read_all' as const },
   { href: '/partners', label: 'Partners', shortLabel: 'Partners', icon: Building2, perm: 'partner:read_all' as const },
   { href: '/engineers', label: 'Engineers', shortLabel: 'Engineers', icon: Wrench, perm: 'engineer:verify' as const },
   { href: '/users', label: 'Users & Access', shortLabel: 'Users', icon: Users, perm: 'admin_users:manage' as const },

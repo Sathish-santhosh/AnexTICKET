@@ -16,7 +16,7 @@ import type {
 import type { RateCardSnapshotLine } from './customer-requests';
 import { TICKET_PHOTO_MAX_BYTES, TICKET_PHOTO_MIME_TYPES } from './customer-requests';
 import type { TicketQuoteDto, TicketRatingDto, TicketSlaDto } from './service-close';
-import { Priority, ProductLine, TicketStatus } from './enums';
+import { Priority, ProductLine, TICKET_STATUSES, TicketStatus } from './enums';
 
 // -----------------------------------------------------------------------------
 // Rules
@@ -123,6 +123,65 @@ export function distanceMeters(
 
 const expectedVersion = z.number().int().min(1).optional();
 
+// -----------------------------------------------------------------------------
+// Phase 4f: offline action envelope (ADR 012)
+// -----------------------------------------------------------------------------
+
+/**
+ * Every queued engineer action carries the status it was made in instead of
+ * the ticket version: the server applies it while that status still holds, so
+ * action 2 does not fail just because action 1 bumped the version. The queue's
+ * clientActionId travels as the Idempotency-Key header.
+ */
+const offlineEnvelope = {
+  /** Status the job showed when the engineer acted (offline queue only). */
+  expectedFrom: z.enum(TICKET_STATUSES).optional(),
+  /** Device time of the action (offline queue only; informational, never trusted for SLA). */
+  clientAt: z.string().datetime({ offset: true }).optional(),
+};
+
+/** Statuses where a queued offline photo is still accepted (never discarded once on the server). */
+export const LATE_PHOTO_BLOCKED_STATUSES: readonly TicketStatus[] = ['CANCELLED'];
+
+/** Offline queue action types (the portal outbox). */
+export const OFFLINE_ACTION_TYPES = [
+  'START_TRAVEL',
+  'MARK_REACHED',
+  'START_WORK',
+  'HOLD',
+  'RESUME',
+  'SUBMIT_COMPLETION',
+  'ADD_NOTE',
+  'ADD_PHOTO',
+] as const;
+export type OfflineActionType = (typeof OFFLINE_ACTION_TYPES)[number];
+
+/** Status each queued action moves the job to (null = additive, no status change). */
+export const OFFLINE_ACTION_NEXT_STATUS: Record<OfflineActionType, TicketStatus | null> = {
+  START_TRAVEL: 'ON_THE_WAY',
+  MARK_REACHED: 'REACHED',
+  START_WORK: 'IN_PROGRESS',
+  HOLD: 'ON_HOLD',
+  RESUME: 'ON_THE_WAY',
+  SUBMIT_COMPLETION: 'PENDING_CONFIRMATION',
+  ADD_NOTE: null,
+  ADD_PHOTO: null,
+};
+
+/** Statuses each status-changing action may start from. */
+export const OFFLINE_ACTION_FROM: Record<OfflineActionType, readonly TicketStatus[]> = {
+  START_TRAVEL: ['ENGINEER_ASSIGNED'],
+  MARK_REACHED: ['ON_THE_WAY'],
+  START_WORK: ['REACHED'],
+  HOLD: ['REACHED', 'IN_PROGRESS'],
+  RESUME: ['ON_HOLD'],
+  SUBMIT_COMPLETION: ['IN_PROGRESS'],
+  ADD_NOTE: ENGINEER_ACTIVE_STATUSES,
+  ADD_PHOTO: ['REACHED', 'IN_PROGRESS'],
+};
+
+export const JOB_NOTE_MAX = 1000;
+
 export const engineerJobListQuerySchema = z.object({
   status: z.enum(['ACTIVE', 'DONE', 'ALL']).default('ACTIVE'),
   page: z.coerce.number().int().min(1).default(1),
@@ -130,7 +189,7 @@ export const engineerJobListQuerySchema = z.object({
 });
 export type EngineerJobListQuery = z.infer<typeof engineerJobListQuerySchema>;
 
-export const engineerStepSchema = z.object({ expectedVersion });
+export const engineerStepSchema = z.object({ expectedVersion, ...offlineEnvelope });
 export type EngineerStepInput = z.infer<typeof engineerStepSchema>;
 
 export const markReachedSchema = z.object({
@@ -139,6 +198,7 @@ export const markReachedSchema = z.object({
   /** Browser-reported accuracy radius in metres. */
   accuracyM: z.number().min(0).max(100000).optional(),
   expectedVersion,
+  ...offlineEnvelope,
 });
 export type MarkReachedInput = z.infer<typeof markReachedSchema>;
 
@@ -146,12 +206,14 @@ export const holdJobSchema = z.object({
   reason: z.enum(HOLD_REASONS),
   note: z.string().trim().min(5, 'Add a short note for the customer and desk').max(500),
   expectedVersion,
+  ...offlineEnvelope,
 });
 export type HoldJobInput = z.infer<typeof holdJobSchema>;
 
 export const submitCompletionSchema = z.object({
   workNotes: z.string().trim().min(10, 'Describe the work done (at least 10 characters)').max(2000),
   expectedVersion,
+  ...offlineEnvelope,
 });
 export type SubmitCompletionInput = z.infer<typeof submitCompletionSchema>;
 
@@ -160,8 +222,17 @@ export const presignWorkPhotoSchema = z.object({
   fileName: z.string().trim().min(1).max(255),
   mimeType: z.enum(TICKET_PHOTO_MIME_TYPES),
   sizeBytes: z.number().int().min(1).max(TICKET_PHOTO_MAX_BYTES, 'Photos must be 10 MB or smaller'),
+  /** Offline queue: status the photo was taken in; the stage rule is checked against it. */
+  ...offlineEnvelope,
 });
 export type PresignWorkPhotoInput = z.infer<typeof presignWorkPhotoSchema>;
+
+/** Phase 4f: a free-text work note (additive: kept even when a queued status change is rejected). */
+export const addJobNoteSchema = z.object({
+  note: z.string().trim().min(2, 'Write a short note').max(JOB_NOTE_MAX),
+  ...offlineEnvelope,
+});
+export type AddJobNoteInput = z.infer<typeof addJobNoteSchema>;
 
 export const completionOtpSchema = z.object({
   otp: z
@@ -182,6 +253,10 @@ export type AdminCompletionOverrideInput = z.infer<typeof adminCompletionOverrid
 
 export interface WorkPhotoDto extends TicketPhotoDto {
   stage: WorkPhotoStage;
+  /** Phase 4f: set when the photo was taken offline and synced later (status it was taken in). */
+  capturedStatus: TicketStatus | null;
+  /** Device time the offline photo was taken. */
+  capturedAt: string | null;
 }
 
 export interface EngineerJobSummary {

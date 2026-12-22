@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiRequest, connectRealtime, type RealtimeStatus } from '@anexticket/api-client';
+import { ApiClientError, apiRequest, connectRealtime, type RealtimeStatus } from '@anexticket/api-client';
 import {
   REALTIME_EVENTS,
   type CompletionOtpSentResponse,
@@ -10,10 +10,9 @@ import {
   type EngineerJobDetail,
   type EngineerJobRealtimeEvent,
   type EngineerJobSummary,
-  type HoldJobInput,
-  type MarkReachedInput,
+  type OfflineActionType,
   type Paginated,
-  type SubmitCompletionInput,
+  type TicketStatus,
   type TicketPhotoUploadTicket,
   type WorkPhotoStage,
 } from '@anexticket/shared';
@@ -61,36 +60,6 @@ function useJobCache(id: string) {
   };
 }
 
-type Step = 'start-travel' | 'start-work' | 'resume';
-
-/** Plain status steps that take only the version the engineer was looking at. */
-export function useJobStep(id: string) {
-  const store = useJobCache(id);
-  return useMutation({
-    mutationFn: async ({ step, expectedVersion }: { step: Step; expectedVersion: number }) =>
-      (await apiRequest<EngineerJobDetail>(`${base(id)}/${step}`, { method: 'POST', ...json({ expectedVersion }) })).data,
-    onSuccess: store,
-  });
-}
-
-export function useMarkReached(id: string) {
-  const store = useJobCache(id);
-  return useMutation({
-    mutationFn: async (input: MarkReachedInput) =>
-      (await apiRequest<EngineerJobDetail>(`${base(id)}/reached`, { method: 'POST', ...json(input) })).data,
-    onSuccess: store,
-  });
-}
-
-export function useHoldJob(id: string) {
-  const store = useJobCache(id);
-  return useMutation({
-    mutationFn: async (input: HoldJobInput) =>
-      (await apiRequest<EngineerJobDetail>(`${base(id)}/hold`, { method: 'POST', ...json(input) })).data,
-    onSuccess: store,
-  });
-}
-
 /** Sends the customer a quote for extra work (IN_PROGRESS, one pending at a time). */
 export function useCreateQuote(id: string) {
   const store = useJobCache(id);
@@ -107,16 +76,6 @@ export function useWithdrawQuote(id: string) {
     mutationFn: async (quoteId: string) =>
       (await apiRequest<EngineerJobDetail>(`${base(id)}/quotes/${quoteId}/withdraw`, { method: 'POST' })).data,
     onSuccess: store,
-  });
-}
-
-export function useSubmitCompletion(id: string) {
-  const store = useJobCache(id);
-  return useMutation({
-    mutationFn: async (input: SubmitCompletionInput) =>
-      (await apiRequest<CompletionOtpSentResponse>(`${base(id)}/submit-completion`, { method: 'POST', ...json(input) }))
-        .data,
-    onSuccess: (res) => store(res.job),
   });
 }
 
@@ -142,7 +101,7 @@ export function useConfirmOtp(id: string) {
 }
 
 /** Uploads one work photo: presign -> direct POST to S3 -> confirm (server checks the file). */
-async function uploadWorkPhoto(id: string, stage: WorkPhotoStage, file: File): Promise<EngineerJobDetail> {
+export async function uploadWorkPhoto(id: string, stage: WorkPhotoStage, file: File): Promise<EngineerJobDetail> {
   const presign = (
     await apiRequest<TicketPhotoUploadTicket>(`${base(id)}/photos/presign`, {
       method: 'POST',
@@ -157,18 +116,105 @@ async function uploadWorkPhoto(id: string, stage: WorkPhotoStage, file: File): P
   return (await apiRequest<EngineerJobDetail>(`${base(id)}/photos/${presign.photoId}/confirm`, { method: 'POST' })).data;
 }
 
-export function useUploadWorkPhotos(id: string) {
-  const store = useJobCache(id);
-  return useMutation({
-    mutationFn: async ({ stage, files }: { stage: WorkPhotoStage; files: File[] }) => {
-      let latest: EngineerJobDetail | null = null;
-      for (const f of files) latest = await uploadWorkPhoto(id, stage, f);
-      return latest;
-    },
-    onSuccess: (job) => {
-      if (job) store(job);
-    },
-  });
+// -----------------------------------------------------------------------------
+// Phase 4f: status-envelope senders (shared by live calls and the offline outbox)
+// -----------------------------------------------------------------------------
+
+/** What a queued action carries instead of the version (ADR 012). */
+export interface ActionEnvelope {
+  expectedFrom: TicketStatus;
+  clientAt: string;
+}
+
+const ACTION_PATH: Record<Exclude<OfflineActionType, 'ADD_PHOTO'>, string> = {
+  START_TRAVEL: 'start-travel',
+  MARK_REACHED: 'reached',
+  START_WORK: 'start-work',
+  HOLD: 'hold',
+  RESUME: 'resume',
+  SUBMIT_COMPLETION: 'submit-completion',
+  ADD_NOTE: 'notes',
+};
+
+export interface JobActionResult {
+  job: EngineerJobDetail;
+  /** SUBMIT_COMPLETION only. */
+  otp?: { maskedPhone: string | null; devPreviewOtp?: string };
+}
+
+/**
+ * Sends one field action with its clientActionId as the Idempotency-Key. The
+ * body is identical on every attempt (live or replayed from the outbox), so a
+ * retry after a lost response replays the first outcome instead of acting twice.
+ */
+export async function sendJobAction(
+  ticketId: string,
+  type: Exclude<OfflineActionType, 'ADD_PHOTO'>,
+  payload: Record<string, unknown>,
+  env: ActionEnvelope,
+  clientActionId: string,
+): Promise<JobActionResult> {
+  const data = (
+    await apiRequest<EngineerJobDetail | CompletionOtpSentResponse>(`${base(ticketId)}/${ACTION_PATH[type]}`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': clientActionId },
+      ...json({ ...payload, ...env }),
+    })
+  ).data;
+  if (type === 'SUBMIT_COMPLETION') {
+    const r = data as CompletionOtpSentResponse;
+    return { job: r.job, otp: { maskedPhone: r.maskedPhone, devPreviewOtp: r.devPreviewOtp } };
+  }
+  return { job: data as EngineerJobDetail };
+}
+
+/** Presign (with the capture envelope) and upload; returns the attachment id to confirm. */
+export async function presignAndUploadPhoto(
+  ticketId: string,
+  stage: WorkPhotoStage,
+  blob: Blob,
+  name: string,
+  env: ActionEnvelope,
+): Promise<string> {
+  const presign = (
+    await apiRequest<TicketPhotoUploadTicket>(`${base(ticketId)}/photos/presign`, {
+      method: 'POST',
+      ...json({ stage, fileName: name, mimeType: blob.type, sizeBytes: blob.size, ...env }),
+    })
+  ).data;
+  const form = new FormData();
+  Object.entries(presign.fields).forEach(([k, v]) => form.append(k, v));
+  form.append('file', blob, name);
+  const res = await fetch(presign.uploadUrl, { method: 'POST', body: form });
+  if (!res.ok) throw new PhotoUploadError(res.status);
+  return presign.photoId;
+}
+
+export async function confirmPhoto(ticketId: string, photoId: string): Promise<EngineerJobDetail> {
+  return (await apiRequest<EngineerJobDetail>(`${base(ticketId)}/photos/${photoId}/confirm`, { method: 'POST' })).data;
+}
+
+/** Storage refused the upload (an expired one-time URL): presign again on the next attempt. */
+export class PhotoUploadError extends Error {
+  constructor(public readonly status: number) {
+    super(`Photo upload failed (${status})`);
+    this.name = 'PhotoUploadError';
+  }
+}
+
+/**
+ * True when the call may still succeed later unchanged: no network, server or
+ * proxy down, rate limit, expired upload URL, ended session. Anything else is
+ * the server's answer (409 / 422 / 404 …) and is shown to the engineer instead.
+ */
+export function isRetryable(e: unknown): boolean {
+  if (e instanceof PhotoUploadError) return true;
+  // 401: the session ended (refresh failed); keep the work queued until the engineer signs in again
+  if (e instanceof ApiClientError) {
+    return e.status === 0 || e.status === 401 || e.status === 408 || e.status === 429 || e.status >= 500;
+  }
+  // fetch() itself failed (offline, DNS, connection reset)
+  return e instanceof TypeError || (e instanceof Error && /network|fetch|load failed/i.test(e.message));
 }
 
 export async function fetchJobPhotoUrl(jobId: string, photoId: string): Promise<string> {

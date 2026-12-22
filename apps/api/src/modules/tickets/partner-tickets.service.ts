@@ -55,7 +55,14 @@ const PARTNER_EVENT_LABELS: Record<string, string> = {
   COMPLETION_OTP_RESENT: 'Completion OTP sent again',
   COMPLETION_OTP_FAILED: 'Wrong completion OTP entered',
   ENGINEER_CHANGED: 'Engineer changed',
+  WORK_NOTE_ADDED: 'Engineer added a note',
+  COMPLAINT_RAISED: 'Customer raised a complaint (handled by AnexSECURE)',
+  COMPLAINT_ACKNOWLEDGED: 'AnexSECURE acknowledged the complaint',
+  COMPLAINT_RESOLVED: 'AnexSECURE resolved the complaint',
 };
+
+/** Phase 4f: the partner sees that a complaint exists, never its text or AnexSECURE's reply. */
+const NOTE_HIDDEN_FROM_PARTNER = new Set(['PARTNER_ALLOCATED', 'COMPLAINT_RAISED', 'COMPLAINT_ACKNOWLEDGED', 'COMPLAINT_RESOLVED']);
 
 const summaryInclude = {
   serviceCategory: { select: { code: true } },
@@ -106,6 +113,7 @@ export class PartnerTicketsService {
         : null,
       engineer: t.engineer,
       sla: toSlaDto(t),
+      disputed: t.isDisputed,
     };
   }
 
@@ -256,7 +264,7 @@ export class PartnerTicketsService {
           ? PARTNER_STATUS_LABELS[e.toStatus]
           : (PARTNER_EVENT_LABELS[e.eventType] ?? 'Update'),
         // The allocation event's note is AnexSECURE-internal (distance, tier); its note to you is allocationNote
-        note: e.eventType === 'PARTNER_ALLOCATED' ? null : e.note,
+        note: NOTE_HIDDEN_FROM_PARTNER.has(e.eventType) ? null : e.note,
         at: e.createdAt.toISOString(),
       })),
       allocationNote: t.allocationNote,

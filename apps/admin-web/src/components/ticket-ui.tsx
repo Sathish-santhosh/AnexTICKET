@@ -108,6 +108,12 @@ const EVENT_LABEL: Record<string, string> = {
   ENGINEER_CHANGED: 'Engineer changed by the partner',
   PARTNER_RETURNED: 'Returned by the partner',
   PARTNER_REALLOCATED: 'Moved to another partner',
+  WORK_NOTE_ADDED: 'Engineer note',
+  COMPLAINT_RAISED: 'Customer raised a complaint',
+  COMPLAINT_ACKNOWLEDGED: 'Complaint acknowledged',
+  COMPLAINT_RESOLVED: 'Complaint resolved',
+  COMPLAINT_ACK_OVERDUE: 'Complaint not acknowledged in 48 h',
+  COMPLAINT_RESOLVE_OVERDUE: 'Complaint not resolved in 7 days',
 };
 
 export function eventLabel(eventType: string): string {

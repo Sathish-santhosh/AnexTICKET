@@ -26,6 +26,7 @@ import {
 } from '@anexticket/shared';
 import { QuoteCards, RatingCard } from '@/components/close-cards';
 import { CompletionCard } from '@/components/completion-card';
+import { ComplaintCard } from '@/components/complaint-card';
 import { PhotoPicker } from '@/components/photo-picker';
 import { PortalShell } from '@/components/portal-shell';
 import {
@@ -198,6 +199,7 @@ function RequestDetail() {
       <QuoteCards ticket={t} />
       <CompletionCard ticket={t} />
       <RatingCard ticket={t} />
+      <ComplaintCard ticket={t} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Timeline */}

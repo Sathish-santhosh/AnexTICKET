@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { AuthUserProfile } from '@anexticket/shared';
 import { apiRequest, setAccessToken, tryRefreshSession } from '@anexticket/api-client';
 import { preserveRootGuardOnNavigate } from '@/lib/use-root-back-guard';
+import { clearCachedJobs } from '@/lib/offline-outbox';
 
 const PORTAL_HINT_KEY = 'at_portal_session_hint';
 export const PORTAL_HINT_COOKIE = 'at_portal_hint';
@@ -150,6 +151,8 @@ export function AuthProvider({
       setRoleHint(null);
       setUser(null);
       queryClient.clear();
+      // Phase 4f: job details cached for offline use leave a shared phone too
+      void clearCachedJobs();
     }
   }, [queryClient]);
 

@@ -18,16 +18,26 @@ import {
   PauseCircle,
   Phone,
   PlayCircle,
+  RefreshCw,
   Send,
+  StickyNote,
+  Wifi,
+  WifiOff,
   Wrench,
+  X,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
+  addJobNoteSchema,
   COMPLETION_OTP_DIGITS,
+  distanceMeters,
   ENGINEER_STATUS_LABELS,
   HOLD_REASON_LABELS,
   HOLD_REASONS,
   holdJobSchema,
+  JOB_NOTE_MAX,
   PREFERRED_SLOT_LABELS,
+  REACH_MAX_ACCURACY_M,
   REACH_MAX_DISTANCE_M,
   submitCompletionSchema,
   TICKET_PHOTO_MAX_BYTES,
@@ -35,6 +45,7 @@ import {
   WORK_PHOTO_MAX_PER_STAGE,
   type EngineerJobDetail,
   type HoldReason,
+  type OfflineActionType,
   type WorkPhotoStage,
 } from '@anexticket/shared';
 import { EngineerQuotes } from '@/components/engineer-quote';
@@ -53,19 +64,31 @@ import {
 import { Skeleton } from '@/components/skeleton';
 import { useAuth } from '@/lib/auth-context';
 import {
+  engineerKeys,
   fetchJobPhotoUrl,
   getCurrentFix,
+  isRetryable,
+  uploadWorkPhoto,
   useConfirmOtp,
-  useHoldJob,
-  useJobStep,
-  useMarkReached,
-  useMyJob,
   useResendOtp,
-  useSubmitCompletion,
-  useUploadWorkPhotos,
 } from '@/lib/engineer-api';
+import { dismissRejected, syncOutbox, useFieldActions, useJobView, type JobView } from '@/lib/offline-sync';
+import type { QueuedAction } from '@/lib/offline-outbox';
 
 const ACCEPT = TICKET_PHOTO_MIME_TYPES.join(',');
+
+type FieldActions = ReturnType<typeof useFieldActions>;
+
+const QUEUED_LABELS: Record<OfflineActionType, string> = {
+  START_TRAVEL: 'Start travel',
+  MARK_REACHED: 'Check in at site',
+  START_WORK: 'Start work',
+  HOLD: 'Put on hold',
+  RESUME: 'Resume',
+  SUBMIT_COMPLETION: 'Finish work',
+  ADD_NOTE: 'Work note',
+  ADD_PHOTO: 'Photo',
+};
 
 function mapsUrl(lat: number, lng: number): string {
   return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
@@ -82,9 +105,26 @@ export default function JobDetailPage() {
 function JobDetail() {
   const { id } = useParams<{ id: string }>();
   const { user } = useAuth();
-  const job = useMyJob(id, Boolean(user && user.userType === 'ENGINEER'));
+  const { view, isLoading, error, noSignalNoCopy } = useJobView(id, Boolean(user && user.userType === 'ENGINEER'));
+  const fa = useFieldActions(view);
 
-  if (job.isPending) {
+  if (!view && (noSignalNoCopy || error)) {
+    return (
+      <div className="space-y-3">
+        <BackLink />
+        <ErrorNote
+          message={
+            noSignalNoCopy
+              ? 'No signal, and this job was not opened on this phone before. Open it once with signal to use it offline.'
+              : error!.message.includes('not found')
+                ? 'This job is not assigned to you. Your service desk may have moved it to another engineer.'
+                : error!.message
+          }
+        />
+      </div>
+    );
+  }
+  if (!view || isLoading) {
     return (
       <div className="space-y-4">
         <Skeleton className="h-28 w-full rounded-3xl" />
@@ -92,19 +132,14 @@ function JobDetail() {
       </div>
     );
   }
-  if (job.isError) {
-    return (
-      <div className="space-y-3">
-        <BackLink />
-        <ErrorNote message={job.error.message.includes('not found') ? 'This job is not assigned to you. Your service desk may have moved it to another engineer.' : job.error.message} />
-      </div>
-    );
-  }
 
-  const j = job.data;
+  const j = view.job;
+  // Quotes need the customer's answer: online only
+  const quoteJob = fa.online ? j : { ...j, actions: j.actions.filter((a) => a !== 'CREATE_QUOTE' && a !== 'WITHDRAW_QUOTE') };
   return (
     <div className="space-y-5">
       <BackLink />
+      <SyncBanner view={view} online={fa.online} />
 
       <section className="glass-panel p-5 sm:p-6">
         <div className="flex items-start gap-3">
@@ -123,9 +158,10 @@ function JobDetail() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="space-y-5 lg:col-span-7">
-          <NextStep job={j} />
-          <EngineerQuotes job={j} />
-          <WorkPhotos job={j} />
+          <NextStep job={j} view={view} fa={fa} />
+          <EngineerQuotes job={quoteJob} />
+          <NoteCard job={j} fa={fa} />
+          <WorkPhotos job={j} view={view} />
           <Timeline job={j} />
         </div>
         <div className="space-y-5 lg:col-span-5">
@@ -134,6 +170,150 @@ function JobDetail() {
         </div>
       </div>
     </div>
+  );
+}
+
+/* ---------------------------------------------------------------------------
+   Phase 4f: offline state, waiting updates, refused updates
+   --------------------------------------------------------------------------- */
+
+function SyncBanner({ view, online }: { view: JobView; online: boolean }) {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const [syncing, setSyncing] = useState(false);
+  const waiting = view.pending.length;
+  if (online && waiting === 0 && view.rejected.length === 0 && view.source === 'live') return null;
+
+  const syncNow = async () => {
+    if (!user) return;
+    setSyncing(true);
+    try {
+      await syncOutbox(user.id, qc);
+      void qc.invalidateQueries({ queryKey: engineerKeys.job(view.job.id) });
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2" role="status" aria-live="polite">
+      {(!online || waiting > 0 || view.source === 'cached') && (
+        <div
+          className={`flex flex-col gap-2 rounded-2xl p-3.5 text-sm ring-1 sm:flex-row sm:items-center sm:justify-between ${
+            online ? 'bg-navy-50 ring-navy-100' : 'bg-brandOrange-50 ring-brandOrange/20'
+          }`}
+        >
+          <div className="flex items-start gap-2.5">
+            {online ? (
+              <Wifi className="mt-0.5 h-4 w-4 shrink-0 text-navy-700" aria-hidden="true" />
+            ) : (
+              <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-brandOrange" aria-hidden="true" />
+            )}
+            <div className="text-ink-700">
+              <b className="text-ink-950">
+                {online ? (waiting > 0 ? 'Back online — syncing your updates' : 'Showing the saved copy') : 'You are offline'}
+              </b>
+              <p className="text-xs">
+                {waiting > 0
+                  ? `${waiting} update${waiting === 1 ? '' : 's'} saved on this phone, sent in order when there is signal.`
+                  : 'Your updates are saved on this phone and sent automatically when you are back online.'}
+                {view.source === 'cached' && view.savedAt ? ` Job details as of ${formatDate(view.savedAt, true)}.` : ''}
+              </p>
+            </div>
+          </div>
+          {online && waiting > 0 && (
+            <button type="button" onClick={syncNow} disabled={syncing} className="btn-outline min-h-[40px] shrink-0 justify-center !bg-canvas-card">
+              {syncing ? <Spinner /> : <RefreshCw className="h-4 w-4" />} Sync now
+            </button>
+          )}
+        </div>
+      )}
+      {view.rejected.map((a) => (
+        <RejectedItem key={a.id} action={a} />
+      ))}
+    </div>
+  );
+}
+
+function RejectedItem({ action }: { action: QueuedAction }) {
+  const kept =
+    action.type === 'ADD_PHOTO'
+      ? 'The photo is still on this phone.'
+      : action.type === 'HOLD' || action.type === 'SUBMIT_COMPLETION'
+        ? 'Your note was kept on the job.'
+        : null;
+  return (
+    <div className="flex items-start justify-between gap-3 rounded-2xl bg-brandRed-50 p-3.5 text-sm ring-1 ring-brandRed/20">
+      <div className="text-ink-700">
+        <b className="text-ink-950">Not applied: {QUEUED_LABELS[action.type]}</b>
+        <p className="text-xs">{action.error?.message ?? 'The server refused this update.'}</p>
+        <p className="mt-0.5 text-[11px] text-ink-500">
+          Done {formatDate(action.clientAt, true)}. {kept} Tell your service desk if this needs follow-up.
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={() => void dismissRejected(action.id)}
+        className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-lg px-2 text-xs font-bold text-ink-700 hover:bg-canvas-card"
+        aria-label={`Dismiss ${QUEUED_LABELS[action.type]}`}
+      >
+        <X className="h-3.5 w-3.5" /> Dismiss
+      </button>
+    </div>
+  );
+}
+
+function NoteCard({ job, fa }: { job: EngineerJobDetail; fa: FieldActions }) {
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  if (job.status === 'CANCELLED') return null;
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = addJobNoteSchema.safeParse({ note });
+    if (!parsed.success) {
+      setError(parsed.error.issues[0]?.message ?? 'Write a short note');
+      return;
+    }
+    setError(null);
+    const r = await fa.perform('ADD_NOTE', { note: parsed.data.note });
+    if (r) {
+      setNote('');
+      setSaved(r.queued ? 'Saved on this phone; it syncs when you are back online.' : 'Note added.');
+    }
+  };
+
+  return (
+    <section className="glass-panel p-5" aria-labelledby="job-note-title">
+      <h2 id="job-note-title" className="flex items-center gap-2 text-base font-bold text-ink-950">
+        <StickyNote className="h-4 w-4 text-ink-500" aria-hidden="true" /> Work note
+      </h2>
+      <p className="mt-1 text-xs text-ink-500">For you and your desk (parts used, readings, what to check next). Not shown to the customer.</p>
+      <form onSubmit={submit} className="mt-3 space-y-2" noValidate>
+        <Field label="Note" error={error}>
+          {(p) => (
+            <textarea
+              {...p}
+              rows={2}
+              maxLength={JOB_NOTE_MAX}
+              className="input-light resize-none"
+              value={note}
+              onChange={(e) => {
+                setNote(e.target.value);
+                setSaved(null);
+              }}
+            />
+          )}
+        </Field>
+        <div className="flex items-center gap-3">
+          <button type="submit" disabled={fa.busy || note.trim().length === 0} className="btn-outline min-h-[44px] justify-center">
+            {fa.busy ? <Spinner /> : <StickyNote className="h-4 w-4" />} Save note
+          </button>
+          {saved && <span className="text-xs font-semibold text-tealBrand-700">{saved}</span>}
+        </div>
+      </form>
+    </section>
   );
 }
 
@@ -149,23 +329,33 @@ function BackLink() {
    Next step: one primary action per status
    --------------------------------------------------------------------------- */
 
-function NextStep({ job }: { job: EngineerJobDetail }) {
-  const step = useJobStep(job.id);
-  const reached = useMarkReached(job.id);
+function NextStep({ job, view, fa }: { job: EngineerJobDetail; view: JobView; fa: FieldActions }) {
   const [locating, setLocating] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [holdOpen, setHoldOpen] = useState(false);
   const [finishOpen, setFinishOpen] = useState(false);
   const has = (a: EngineerJobDetail['actions'][number]) => job.actions.includes(a);
-  const before = job.workPhotos.filter((p) => p.stage === 'BEFORE').length;
-  const after = job.workPhotos.length - before;
+  const queued = (stage: WorkPhotoStage) => view.pendingPhotos.filter((p) => p.stage === stage).length;
+  const before = job.workPhotos.filter((p) => p.stage === 'BEFORE').length + queued('BEFORE');
+  const after = job.workPhotos.filter((p) => p.stage === 'AFTER').length + queued('AFTER');
+  const step = (type: 'START_TRAVEL' | 'START_WORK' | 'RESUME') => void fa.perform(type, {});
 
   const checkIn = async () => {
     setGpsError(null);
     setLocating(true);
     try {
       const fix = await getCurrentFix();
-      await reached.mutateAsync({ ...fix, expectedVersion: job.version });
+      if (!fa.online) {
+        // GPS works without signal: check here so a bad fix is not queued; the server checks again on sync
+        if (fix.accuracyM > REACH_MAX_ACCURACY_M) {
+          throw new Error(`Location is too rough (±${fix.accuracyM} m). Step outside or turn on precise location and retry.`);
+        }
+        const d = Math.round(distanceMeters(fix, job.site));
+        if (d > REACH_MAX_DISTANCE_M) {
+          throw new Error(`You are ${d} m from the site. Check in within ${REACH_MAX_DISTANCE_M} m of the site pin.`);
+        }
+      }
+      await fa.perform('MARK_REACHED', fix);
     } catch (e) {
       setGpsError((e as Error).message);
     } finally {
@@ -173,7 +363,8 @@ function NextStep({ job }: { job: EngineerJobDetail }) {
     }
   };
 
-  const error = step.error?.message ?? gpsError;
+  const error = fa.error ?? gpsError;
+  const busy = fa.busy;
 
   return (
     <section className="glass-panel p-5 sm:p-6" aria-labelledby="next-step-title">
@@ -197,11 +388,11 @@ function NextStep({ job }: { job: EngineerJobDetail }) {
             <div className="flex flex-col gap-2 sm:flex-row">
               <button
                 type="button"
-                disabled={step.isPending}
-                onClick={() => step.mutate({ step: 'start-travel', expectedVersion: job.version })}
+                disabled={busy}
+                onClick={() => step('START_TRAVEL')}
                 className="btn-royal min-h-[48px] justify-center"
               >
-                {step.isPending ? <Spinner /> : <Navigation className="h-4 w-4" />} Start travel
+                {busy ? <Spinner /> : <Navigation className="h-4 w-4" />} Start travel
               </button>
               <a href={mapsUrl(job.site.latitude, job.site.longitude)} target="_blank" rel="noreferrer" className="btn-outline min-h-[48px] justify-center">
                 <MapPin className="h-4 w-4" /> Directions
@@ -234,16 +425,16 @@ function NextStep({ job }: { job: EngineerJobDetail }) {
               Checked in{job.reachedDistanceM !== null ? ` (${job.reachedDistanceM} m from the pin)` : ''}. Take at least one{' '}
               <b className="text-ink-950">before</b> photo of the problem, then start work.
             </p>
-            <PhotoCapture job={job} stage="BEFORE" count={before} />
+            <PhotoCapture job={job} stage="BEFORE" count={before} queued={queued('BEFORE')} fa={fa} />
             <div className="flex flex-col gap-2 sm:flex-row">
               <button
                 type="button"
-                disabled={!has('START_WORK') || step.isPending}
-                onClick={() => step.mutate({ step: 'start-work', expectedVersion: job.version })}
+                disabled={!has('START_WORK') || busy}
+                onClick={() => step('START_WORK')}
                 className="btn-royal min-h-[48px] justify-center"
                 title={has('START_WORK') ? undefined : 'Add a before photo first'}
               >
-                {step.isPending ? <Spinner /> : <PlayCircle className="h-4 w-4" />} Start work
+                {busy ? <Spinner /> : <PlayCircle className="h-4 w-4" />} Start work
               </button>
               <button type="button" onClick={() => setHoldOpen(true)} className="btn-outline min-h-[48px] justify-center">
                 <PauseCircle className="h-4 w-4" /> Put on hold
@@ -258,7 +449,7 @@ function NextStep({ job }: { job: EngineerJobDetail }) {
               When the work is done, take at least one <b className="text-ink-950">after</b> photo, then finish. The customer gets a
               completion code by SMS.
             </p>
-            <PhotoCapture job={job} stage="AFTER" count={after} />
+            <PhotoCapture job={job} stage="AFTER" count={after} queued={queued('AFTER')} fa={fa} />
             <div className="flex flex-col gap-2 sm:flex-row">
               <button
                 type="button"
@@ -293,16 +484,23 @@ function NextStep({ job }: { job: EngineerJobDetail }) {
             <p className="text-sm text-ink-700">Ready for the follow-up visit? Resume, then check in again at the site.</p>
             <button
               type="button"
-              disabled={step.isPending}
-              onClick={() => step.mutate({ step: 'resume', expectedVersion: job.version })}
+              disabled={busy}
+              onClick={() => step('RESUME')}
               className="btn-royal min-h-[48px] w-full justify-center sm:w-auto"
             >
-              {step.isPending ? <Spinner /> : <PlayCircle className="h-4 w-4" />} Resume — I&apos;m on the way
+              {busy ? <Spinner /> : <PlayCircle className="h-4 w-4" />} Resume — I&apos;m on the way
             </button>
           </>
         )}
 
-        {job.status === 'PENDING_CONFIRMATION' && <OtpEntry job={job} />}
+        {job.status === 'PENDING_CONFIRMATION' &&
+          (view.pending.some((a) => a.type === 'SUBMIT_COMPLETION') ? (
+            <p className="rounded-2xl bg-navy-50 p-3.5 text-sm text-ink-700 ring-1 ring-navy-100">
+              Finish saved on this phone. The customer gets the completion code as soon as it syncs; then enter the code here.
+            </p>
+          ) : (
+            <OtpEntry job={job} online={fa.online} />
+          ))}
 
         {(job.status === 'COMPLETED' || job.status === 'CLOSED') && (
           <div className="flex items-start gap-3 rounded-2xl bg-tealBrand-50 p-4 ring-1 ring-tealBrand-100">
@@ -326,21 +524,62 @@ function NextStep({ job }: { job: EngineerJobDetail }) {
         {error && <ErrorNote message={error} />}
       </div>
 
-      {holdOpen && <HoldModal job={job} onClose={() => setHoldOpen(false)} />}
-      {finishOpen && <FinishModal job={job} onClose={() => setFinishOpen(false)} />}
+      {holdOpen && <HoldModal fa={fa} onClose={() => setHoldOpen(false)} />}
+      {finishOpen && <FinishModal fa={fa} onClose={() => setFinishOpen(false)} />}
     </section>
   );
 }
 
 /* ---------------------------------------------------------------------------
-   Camera / gallery capture for BEFORE / AFTER photos (uploads right away)
+   Camera / gallery capture for BEFORE / AFTER photos. Uploads right away when
+   online; without signal (or if the upload drops) the photo stays on this
+   phone and is uploaded in order when the job syncs.
    --------------------------------------------------------------------------- */
 
-function PhotoCapture({ job, stage, count }: { job: EngineerJobDetail; stage: WorkPhotoStage; count: number }) {
+function PhotoCapture({
+  job,
+  stage,
+  count,
+  queued,
+  fa,
+}: {
+  job: EngineerJobDetail;
+  stage: WorkPhotoStage;
+  count: number;
+  queued: number;
+  fa: FieldActions;
+}) {
   const inputId = useId();
-  const upload = useUploadWorkPhotos(job.id);
+  const qc = useQueryClient();
+  const [uploading, setUploading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const room = WORK_PHOTO_MAX_PER_STAGE - count;
+
+  const send = async (files: File[]) => {
+    setUploading(true);
+    try {
+      // Anything already waiting for this job goes first, so these wait too
+      if (!fa.online || queued > 0) {
+        await fa.queuePhotos(stage, files);
+        return;
+      }
+      for (let i = 0; i < files.length; i++) {
+        try {
+          const latest = await uploadWorkPhoto(job.id, stage, files[i]);
+          qc.setQueryData(engineerKeys.job(job.id), latest);
+        } catch (e) {
+          if (!isRetryable(e)) throw e;
+          await fa.queuePhotos(stage, files.slice(i));
+          return;
+        }
+      }
+      void qc.invalidateQueries({ queryKey: ['engineer', 'jobs', 'list'] });
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const onPick = (picked: File[]) => {
     const ok: File[] = [];
@@ -352,7 +591,7 @@ function PhotoCapture({ job, stage, count }: { job: EngineerJobDetail; stage: Wo
       else ok.push(f);
     }
     setProblem(p);
-    if (ok.length) upload.mutate({ stage, files: ok });
+    if (ok.length) void send(ok);
   };
 
   return (
@@ -360,14 +599,19 @@ function PhotoCapture({ job, stage, count }: { job: EngineerJobDetail; stage: Wo
       <div className="flex items-center justify-between gap-3">
         <div className="text-xs font-bold text-ink-950">
           {stage === 'BEFORE' ? 'Before photos' : 'After photos'} <span className="font-semibold text-ink-500">({count})</span>
+          {queued > 0 && (
+            <span className="mt-0.5 block text-[11px] font-semibold text-ink-500">
+              {queued} saved on this phone, uploads when synced
+            </span>
+          )}
         </div>
         {room > 0 && (
           <label
             htmlFor={inputId}
-            className={`btn-outline min-h-[44px] cursor-pointer !bg-canvas-card ${upload.isPending ? 'pointer-events-none opacity-60' : ''}`}
+            className={`btn-outline min-h-[44px] cursor-pointer !bg-canvas-card ${uploading ? 'pointer-events-none opacity-60' : ''}`}
           >
-            {upload.isPending ? <Spinner /> : <Camera className="h-4 w-4" />}
-            {upload.isPending ? 'Uploading…' : 'Take photo'}
+            {uploading ? <Spinner /> : <Camera className="h-4 w-4" />}
+            {uploading ? 'Saving…' : 'Take photo'}
             <input
               id={inputId}
               type="file"
@@ -384,9 +628,9 @@ function PhotoCapture({ job, stage, count }: { job: EngineerJobDetail; stage: Wo
           </label>
         )}
       </div>
-      {(problem || upload.isError) && (
+      {problem && (
         <div className="mt-2">
-          <ErrorNote message={problem ?? upload.error?.message ?? 'Upload failed'} />
+          <ErrorNote message={problem} />
         </div>
       )}
     </div>
@@ -397,7 +641,7 @@ function PhotoCapture({ job, stage, count }: { job: EngineerJobDetail; stage: Wo
    Completion OTP (the customer reads the code from SMS on site)
    --------------------------------------------------------------------------- */
 
-function OtpEntry({ job }: { job: EngineerJobDetail }) {
+function OtpEntry({ job, online }: { job: EngineerJobDetail; online: boolean }) {
   const confirm = useConfirmOtp(job.id);
   const resend = useResendOtp(job.id);
   const [otp, setOtp] = useState('');
@@ -426,10 +670,16 @@ function OtpEntry({ job }: { job: EngineerJobDetail }) {
           <p className="mt-1 whitespace-pre-line">{job.workNotes}</p>
         </div>
       )}
+      {!online && (
+        <p className="rounded-2xl bg-brandOrange-50 p-3.5 text-xs text-ink-700 ring-1 ring-brandOrange/20">
+          No signal: the code is checked online. Ask the customer to confirm in their AnexSECURE portal, or enter it here when you are
+          back online.
+        </p>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid) confirm.mutate(otp, { onSettled: () => setOtp('') });
+          if (valid && online) confirm.mutate(otp, { onSettled: () => setOtp('') });
         }}
         className="flex flex-col gap-2 sm:flex-row sm:items-end"
         noValidate
@@ -454,7 +704,7 @@ function OtpEntry({ job }: { job: EngineerJobDetail }) {
             )}
           </Field>
         </div>
-        <button type="submit" disabled={!valid || confirm.isPending || attemptsLeft === 0} className="btn-royal min-h-[48px] justify-center">
+        <button type="submit" disabled={!valid || !online || confirm.isPending || attemptsLeft === 0} className="btn-royal min-h-[48px] justify-center">
           {confirm.isPending ? <Spinner /> : <KeyRound className="h-4 w-4" />} Confirm
         </button>
       </form>
@@ -466,7 +716,7 @@ function OtpEntry({ job }: { job: EngineerJobDetail }) {
       <div className="flex flex-wrap items-center gap-3 text-xs text-ink-500">
         <button
           type="button"
-          disabled={wait > 0 || resend.isPending || attemptsLeft === 0}
+          disabled={!online || wait > 0 || resend.isPending || attemptsLeft === 0}
           onClick={() => resend.mutate(undefined, { onSuccess: (r) => setPreview(r.devPreviewOtp ?? null) })}
           className="inline-flex items-center gap-1.5 font-bold text-navy-700 hover:underline disabled:cursor-not-allowed disabled:text-ink-400 disabled:no-underline"
         >
@@ -493,21 +743,20 @@ function DevOtpNote({ otp }: { otp: string }) {
    Modals
    --------------------------------------------------------------------------- */
 
-function HoldModal({ job, onClose }: { job: EngineerJobDetail; onClose: () => void }) {
-  const hold = useHoldJob(job.id);
+function HoldModal({ fa, onClose }: { fa: FieldActions; onClose: () => void }) {
   const [reason, setReason] = useState<HoldReason>('PARTS_REQUIRED');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = holdJobSchema.safeParse({ reason, note, expectedVersion: job.version });
+    const parsed = holdJobSchema.safeParse({ reason, note });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Check the form');
       return;
     }
     setError(null);
-    const done = await hold.mutateAsync(parsed.data).catch(() => null);
+    const done = await fa.perform('HOLD', { reason: parsed.data.reason, note: parsed.data.note });
     if (done) onClose();
   };
 
@@ -535,13 +784,13 @@ function HoldModal({ job, onClose }: { job: EngineerJobDetail; onClose: () => vo
             <textarea {...p} rows={3} maxLength={500} className="input-light resize-none" value={note} onChange={(e) => setNote(e.target.value)} />
           )}
         </Field>
-        {hold.isError && <ErrorNote message={hold.error.message} />}
+        {fa.error && <ErrorNote message={fa.error} />}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button type="button" onClick={onClose} className="btn-outline">
             Back
           </button>
-          <button type="submit" disabled={hold.isPending} className="btn-royal justify-center">
-            {hold.isPending && <Spinner />} Put on hold
+          <button type="submit" disabled={fa.busy} className="btn-royal justify-center">
+            {fa.busy && <Spinner />} Put on hold
           </button>
         </div>
       </form>
@@ -549,38 +798,40 @@ function HoldModal({ job, onClose }: { job: EngineerJobDetail; onClose: () => vo
   );
 }
 
-function FinishModal({ job, onClose }: { job: EngineerJobDetail; onClose: () => void }) {
-  const submit = useSubmitCompletion(job.id);
+function FinishModal({ fa, onClose }: { fa: FieldActions; onClose: () => void }) {
   const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState<{ maskedPhone: string | null; devPreviewOtp?: string } | null>(null);
+  const [sent, setSent] = useState<{ maskedPhone: string | null; devPreviewOtp?: string; queued?: boolean } | null>(null);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = submitCompletionSchema.safeParse({ workNotes: notes, expectedVersion: job.version });
+    const parsed = submitCompletionSchema.safeParse({ workNotes: notes });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message ?? 'Check the form');
       return;
     }
     setError(null);
-    const res = await submit.mutateAsync(parsed.data).catch(() => null);
-    if (res) setSent({ maskedPhone: res.maskedPhone, devPreviewOtp: res.devPreviewOtp });
+    const res = await fa.perform('SUBMIT_COMPLETION', { workNotes: parsed.data.workNotes });
+    if (!res) return;
+    if (res.queued) setSent({ maskedPhone: null, queued: true });
+    else setSent({ maskedPhone: res.result?.otp?.maskedPhone ?? null, devPreviewOtp: res.result?.otp?.devPreviewOtp });
   };
 
   if (sent) {
     return (
-      <Modal open onClose={onClose} title="Completion code sent">
+      <Modal open onClose={onClose} title={sent.queued ? 'Finish saved on this phone' : 'Completion code sent'}>
         <div className="space-y-4">
           <div className="flex items-start gap-3 rounded-2xl bg-tealBrand-50 p-4 ring-1 ring-tealBrand-100">
             <Check className="mt-0.5 h-5 w-5 shrink-0 text-tealBrand-700" aria-hidden="true" />
             <p className="text-sm text-ink-700">
-              The customer got a {COMPLETION_OTP_DIGITS}-digit code{sent.maskedPhone ? ` on ${sent.maskedPhone}` : ''}. Ask them to
-              check the work and share the code with you.
+              {sent.queued
+                ? `No signal right now. As soon as this phone syncs, the customer gets a ${COMPLETION_OTP_DIGITS}-digit code; then enter it here.`
+                : `The customer got a ${COMPLETION_OTP_DIGITS}-digit code${sent.maskedPhone ? ` on ${sent.maskedPhone}` : ''}. Ask them to check the work and share the code with you.`}
             </p>
           </div>
           {sent.devPreviewOtp && <DevOtpNote otp={sent.devPreviewOtp} />}
           <button type="button" onClick={onClose} className="btn-royal w-full justify-center">
-            Enter the code
+            {sent.queued ? 'OK' : 'Enter the code'}
           </button>
         </div>
       </Modal>
@@ -595,13 +846,13 @@ function FinishModal({ job, onClose }: { job: EngineerJobDetail; onClose: () => 
             <textarea {...p} rows={4} maxLength={2000} className="input-light resize-none" value={notes} onChange={(e) => setNotes(e.target.value)} />
           )}
         </Field>
-        {submit.isError && <ErrorNote message={submit.error.message} />}
+        {fa.error && <ErrorNote message={fa.error} />}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <button type="button" onClick={onClose} className="btn-outline">
             Back
           </button>
-          <button type="submit" disabled={submit.isPending} className="btn-royal justify-center">
-            {submit.isPending && <Spinner />} Send completion code
+          <button type="submit" disabled={fa.busy} className="btn-royal justify-center">
+            {fa.busy && <Spinner />} Send completion code
           </button>
         </div>
       </form>
@@ -700,20 +951,30 @@ function ProblemCard({ job }: { job: EngineerJobDetail }) {
   );
 }
 
-function WorkPhotos({ job }: { job: EngineerJobDetail }) {
-  if (job.workPhotos.length === 0) return null;
+function WorkPhotos({ job, view }: { job: EngineerJobDetail; view: JobView }) {
+  if (job.workPhotos.length === 0 && view.pendingPhotos.length === 0) return null;
   return (
     <section className="glass-panel p-5">
       <h2 className="text-base font-bold text-ink-950">Work photos</h2>
       {(['BEFORE', 'AFTER'] as const).map((stage) => {
         const list = job.workPhotos.filter((p) => p.stage === stage);
-        if (list.length === 0) return null;
+        const waiting = view.pendingPhotos.filter((p) => p.stage === stage);
+        if (list.length === 0 && waiting.length === 0) return null;
         return (
           <div key={stage} className="mt-3">
             <div className="text-[11px] font-bold uppercase tracking-wide text-ink-500">{stage === 'BEFORE' ? 'Before' : 'After'}</div>
             <div className="mt-2 flex flex-wrap gap-2">
               {list.map((p) => (
                 <Thumb key={p.id} jobId={job.id} photoId={p.id} name={p.fileName} />
+              ))}
+              {waiting.map((p) => (
+                <div
+                  key={p.actionId}
+                  title={`${p.name}: waiting to upload`}
+                  className="flex h-20 w-20 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-line bg-canvas-muted px-1 text-center text-[10px] font-semibold text-ink-500"
+                >
+                  <WifiOff className="h-4 w-4" aria-hidden="true" /> Waiting to upload
+                </div>
               ))}
             </div>
           </div>
