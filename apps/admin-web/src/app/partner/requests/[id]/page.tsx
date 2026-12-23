@@ -56,7 +56,7 @@ export default function PartnerRequestDetailPage() {
   useLivePartnerTickets(canRead);
 
   return (
-    <AdminShell>
+    <AdminShell scope="PARTNER">
       <div className="space-y-5">
         <Link
           href="/partner/requests"
