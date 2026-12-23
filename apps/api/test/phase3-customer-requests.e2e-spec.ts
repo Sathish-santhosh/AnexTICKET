@@ -77,6 +77,7 @@ describe('AnexTicket Phase 3 customer requests E2E', () => {
 
   beforeAll(async () => {
     setTestEnv();
+    process.env.OUTBOX_POLL_MS = '0';
     app = await createTestApp();
     prisma = app.get(PrismaService);
     custA = await registerCustomer(app, `+91971${suffix}`, 'Asha Phase3');

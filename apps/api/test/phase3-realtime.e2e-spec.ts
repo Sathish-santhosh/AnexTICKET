@@ -26,6 +26,46 @@ function nextEvent<T>(socket: Socket, event: string, timeoutMs = 5000): Promise<
   });
 }
 
+/** Buffers events on shared rooms so stale outbox rows from earlier runs cannot steal a match. */
+function collectEvents<T>(socket: Socket, event: string) {
+  const seen: T[] = [];
+  const waiters: Array<{ match: (p: T) => boolean; resolve: (p: T) => void; timer: NodeJS.Timeout }> = [];
+  const onEvent = (payload: T) => {
+    const idx = waiters.findIndex((w) => w.match(payload));
+    if (idx >= 0) {
+      const [w] = waiters.splice(idx, 1);
+      clearTimeout(w.timer);
+      w.resolve(payload);
+    } else {
+      seen.push(payload);
+    }
+  };
+  socket.on(event, onEvent);
+  return {
+    waitFor(match: (p: T) => boolean, timeoutMs = 5000): Promise<T> {
+      const hit = seen.find(match);
+      if (hit) return Promise.resolve(hit);
+      return new Promise((resolve, reject) => {
+        const entry: (typeof waiters)[number] = {
+          match,
+          resolve,
+          timer: setTimeout(() => {
+            const idx = waiters.indexOf(entry);
+            if (idx >= 0) waiters.splice(idx, 1);
+            reject(new Error(`Timed out waiting for ${event}`));
+          }, timeoutMs),
+        };
+        waiters.push(entry);
+      });
+    },
+    stop(): void {
+      socket.off(event, onEvent);
+      waiters.forEach((w) => clearTimeout(w.timer));
+      waiters.length = 0;
+    },
+  };
+}
+
 describe('AnexTicket Phase 3 live updates and notifications E2E', () => {
   let app: INestApplication;
   let prisma: PrismaService;
@@ -108,31 +148,35 @@ describe('AnexTicket Phase 3 live updates and notifications E2E', () => {
     mine.on(REALTIME_EVENTS.adminTicketUpdated, (p) => leaked.push(p));
 
     const customerEvent = nextEvent<CustomerTicketRealtimeEvent>(mine, REALTIME_EVENTS.customerTicketUpdated);
-    const adminEvent = nextEvent<AdminTicketRealtimeEvent>(admin, REALTIME_EVENTS.adminTicketUpdated);
-    const created = await http()
-      .post('/api/v1/tickets')
-      .set(auth(cust.token))
-      .send({
-        siteId,
-        productLine: 'FIREWALL',
-        issueTypeCode: 'FW_VPN_TUNNEL_DOWN',
-        description: 'Branch VPN tunnel to head office is down.',
-        priorityAnswers: { systemDown: false, securityRisk: false, affectedDevices: 1 },
-        preferredDate: todayInIndia(),
-        acceptRateCard: true,
-      })
-      .expect(201);
-    ticketId = created.body.data.id;
-    ticketNo = created.body.data.ticketNo;
+    const adminFeed = collectEvents<AdminTicketRealtimeEvent>(admin, REALTIME_EVENTS.adminTicketUpdated);
+    try {
+      const created = await http()
+        .post('/api/v1/tickets')
+        .set(auth(cust.token))
+        .send({
+          siteId,
+          productLine: 'FIREWALL',
+          issueTypeCode: 'FW_VPN_TUNNEL_DOWN',
+          description: 'Branch VPN tunnel to head office is down.',
+          priorityAnswers: { systemDown: false, securityRisk: false, affectedDevices: 1 },
+          preferredDate: todayInIndia(),
+          acceptRateCard: true,
+        })
+        .expect(201);
+      ticketId = created.body.data.id;
+      ticketNo = created.body.data.ticketNo;
 
-    const c = await customerEvent;
-    expect(c).toMatchObject({ ticketId, ticketNo, status: 'ADMIN_TRIAGE', statusLabel: 'AnexSECURE team reviewing your request' });
-    for (const key of CUSTOMER_FORBIDDEN_TICKET_KEYS) expect(Object.keys(c)).not.toContain(key);
-    const a = await adminEvent;
-    expect(a).toMatchObject({ ticketId, eventType: 'CREATED', productLine: 'FIREWALL', priority: 'HIGH' });
+      const c = await customerEvent;
+      expect(c).toMatchObject({ ticketId, ticketNo, status: 'ADMIN_TRIAGE', statusLabel: 'AnexSECURE team reviewing your request' });
+      for (const key of CUSTOMER_FORBIDDEN_TICKET_KEYS) expect(Object.keys(c)).not.toContain(key);
+      const a = await adminFeed.waitFor((p) => p.ticketId === ticketId);
+      expect(a).toMatchObject({ ticketId, eventType: 'CREATED', productLine: 'FIREWALL', priority: 'HIGH' });
 
-    await new Promise((r) => setTimeout(r, 600));
-    expect(leaked).toEqual([]);
+      await new Promise((r) => setTimeout(r, 600));
+      expect(leaked).toEqual([]);
+    } finally {
+      adminFeed.stop();
+    }
   });
 
   it('pushes status changes live (admin cancel reaches the customer)', async () => {
