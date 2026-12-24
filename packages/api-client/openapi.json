@@ -2612,9 +2612,9 @@
               "type": "string",
               "enum": [
                 "CCTV",
-                "ROUTER",
-                "FIREWALL",
-                "OT_SHIELD"
+                "IAS",
+                "ACS",
+                "AFAS"
               ]
             }
           },
@@ -2806,9 +2806,9 @@
               "type": "string",
               "enum": [
                 "CCTV",
-                "ROUTER",
-                "FIREWALL",
-                "OT_SHIELD"
+                "IAS",
+                "ACS",
+                "AFAS"
               ]
             }
           },

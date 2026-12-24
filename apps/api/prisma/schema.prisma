@@ -140,6 +140,8 @@ enum EngineerDocumentType {
   ID_CARD
   POLICE_VERIFICATION
   CERTIFICATE
+  DRIVING_LICENCE
+  BANK_PROOF
 
   @@map("engineer_document_type")
 }
@@ -167,23 +169,26 @@ enum WebhookEventStatus {
 // =============================================================================
 
 model User {
-  id                String     @id @db.Uuid
-  userType          UserType   @map("user_type")
-  phone             String?    @unique @db.VarChar(20)
-  email             String?    @unique @db.VarChar(255)
-  fullName          String     @map("full_name") @db.VarChar(150)
-  passwordHash      String?    @map("password_hash") @db.Text
-  status            UserStatus @default(ACTIVE)
-  mfaEnabled        Boolean    @default(false) @map("mfa_enabled")
-  totpSecretEnc     String?    @map("totp_secret_enc") @db.Text
-  preferredLanguage String     @default("en") @map("preferred_language") @db.VarChar(5)
-  sessionEpoch      Int        @default(1) @map("session_epoch")
-  failedLoginCount  Int        @default(0) @map("failed_login_count")
-  lockedUntil       DateTime?  @map("locked_until") @db.Timestamptz(6)
-  lastLoginAt       DateTime?  @map("last_login_at") @db.Timestamptz(6)
-  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt         DateTime?  @map("deleted_at") @db.Timestamptz(6)
+  id                    String     @id @db.Uuid
+  userType              UserType   @map("user_type")
+  phone                 String?    @unique @db.VarChar(20)
+  email                 String?    @unique @db.VarChar(255)
+  fullName              String     @map("full_name") @db.VarChar(150)
+  passwordHash          String?    @map("password_hash") @db.Text
+  status                UserStatus @default(ACTIVE)
+  mfaEnabled            Boolean    @default(false) @map("mfa_enabled")
+  totpSecretEnc         String?    @map("totp_secret_enc") @db.Text
+  preferredLanguage     String     @default("en") @map("preferred_language") @db.VarChar(5)
+  sessionEpoch          Int        @default(1) @map("session_epoch")
+  failedLoginCount      Int        @default(0) @map("failed_login_count")
+  lockedUntil           DateTime?  @map("locked_until") @db.Timestamptz(6)
+  lastLoginAt           DateTime?  @map("last_login_at") @db.Timestamptz(6)
+  /// Set for accounts created with an emailed temporary password; cleared when the user sets their own.
+  mustChangePassword    Boolean    @default(false) @map("must_change_password")
+  tempPasswordExpiresAt DateTime?  @map("temp_password_expires_at") @db.Timestamptz(6)
+  createdAt             DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt             DateTime?  @map("deleted_at") @db.Timestamptz(6)
 
   userRoles       UserRole[]
   sessions        Session[]
@@ -376,10 +381,46 @@ model Partner {
   infoMessages   PartnerInfoMessage[]
   customerBlocks PartnerCustomerBlock[]
   scorecards     PartnerScorecard[]
+  certificates   PartnerCertificate[]
 
   @@index([approvalStatus, status])
   @@index([pincode])
   @@map("partners")
+}
+
+/// "Authorized Service Partner" certificate PDF issued on approval (digitally signed when a
+/// signing certificate is configured). The PDF itself lives in S3; sha256 proves it is unchanged.
+model PartnerCertificate {
+  id                String          @id @db.Uuid
+  partnerId         String          @map("partner_id") @db.Uuid
+  certificateNo     String          @unique @map("certificate_no") @db.VarChar(40)
+  /// Random token in the QR code / public verify link (certificate numbers are guessable)
+  verifyToken       String          @unique @map("verify_token") @db.VarChar(64)
+  legalName         String          @map("legal_name") @db.VarChar(200)
+  tradeName         String?         @map("trade_name") @db.VarChar(200)
+  gstin             String?         @db.VarChar(20)
+  city              String?         @db.VarChar(100)
+  state             String?         @db.VarChar(100)
+  serviceCategories String[]        @default([]) @map("service_categories")
+  tier              PartnerTierCode
+  issuedAt          DateTime        @map("issued_at") @db.Timestamptz(6)
+  validUntil        DateTime        @map("valid_until") @db.Timestamptz(6)
+  bucket            String          @db.VarChar(120)
+  s3Key             String          @unique @map("s3_key") @db.VarChar(400)
+  sha256            String          @db.VarChar(64)
+  sizeBytes         Int             @map("size_bytes")
+  signed            Boolean         @default(false)
+  signerName        String?         @map("signer_name") @db.VarChar(300)
+  issuedByUserId    String?         @map("issued_by_user_id") @db.Uuid
+  supersededAt      DateTime?       @map("superseded_at") @db.Timestamptz(6)
+  revokedAt         DateTime?       @map("revoked_at") @db.Timestamptz(6)
+  revokedReason     String?         @map("revoked_reason") @db.VarChar(300)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, issuedAt])
+  @@map("partner_certificates")
 }
 
 model PartnerTier {
@@ -553,23 +594,49 @@ model PartnerInfoMessage {
 }
 
 model Engineer {
-  id                 String                     @id @db.Uuid
-  partnerId          String                     @map("partner_id") @db.Uuid
-  userId             String                     @unique @map("user_id") @db.Uuid
-  anexEngineerId     String                     @unique @map("anex_engineer_id") @db.VarChar(20)
-  employeeCode       String?                    @map("employee_code") @db.VarChar(40)
-  fullName           String                     @map("full_name") @db.VarChar(150)
-  phone              String                     @db.VarChar(20)
-  email              String?                    @db.VarChar(255)
-  photoS3Key         String?                    @map("photo_s3_key") @db.VarChar(400)
-  aadhaarLast4       String?                    @map("aadhaar_last4") @db.Char(4)
-  verificationStatus EngineerVerificationStatus @default(PENDING) @map("verification_status")
-  rejectionReason    String?                    @map("rejection_reason") @db.VarChar(500)
-  verifiedById       String?                    @map("verified_by_id") @db.Uuid
-  verifiedAt         DateTime?                  @map("verified_at") @db.Timestamptz(6)
-  isActive           Boolean                    @default(true) @map("is_active")
-  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                    String                     @id @db.Uuid
+  partnerId             String                     @map("partner_id") @db.Uuid
+  userId                String                     @unique @map("user_id") @db.Uuid
+  anexEngineerId        String                     @unique @map("anex_engineer_id") @db.VarChar(20)
+  employeeCode          String?                    @map("employee_code") @db.VarChar(40)
+  fullName              String                     @map("full_name") @db.VarChar(150)
+  phone                 String                     @db.VarChar(20)
+  email                 String?                    @db.VarChar(255)
+  photoS3Key            String?                    @map("photo_s3_key") @db.VarChar(400)
+  aadhaarLast4          String?                    @map("aadhaar_last4") @db.Char(4)
+  // KYC captured by the partner when adding the engineer (all nullable: older rows predate it).
+  dateOfBirth           DateTime?                  @map("date_of_birth") @db.Date
+  /// MALE | FEMALE | OTHER
+  gender                String?                    @db.VarChar(10)
+  qualification         String?                    @db.VarChar(120)
+  experienceYears       Int?                       @map("experience_years") @db.SmallInt
+  addressLine           String?                    @map("address_line") @db.VarChar(300)
+  city                  String?                    @db.VarChar(100)
+  state                 String?                    @db.VarChar(100)
+  pincode               String?                    @db.VarChar(10)
+  emergencyContactName  String?                    @map("emergency_contact_name") @db.VarChar(120)
+  emergencyContactPhone String?                    @map("emergency_contact_phone") @db.VarChar(20)
+  /// AES-256-GCM (DATA_ENCRYPTION_KEY); never returned by the API, only aadhaarLast4 is shown
+  aadhaarEnc            String?                    @map("aadhaar_enc") @db.Text
+  /// HMAC-SHA256 (OTP_HMAC_PEPPER) of the 12 digits: one Aadhaar, one engineer
+  aadhaarHash           String?                    @unique @map("aadhaar_hash") @db.VarChar(64)
+  aadhaarConsentAt      DateTime?                  @map("aadhaar_consent_at") @db.Timestamptz(6)
+  drivingLicenceNo      String?                    @map("driving_licence_no") @db.VarChar(20)
+  drivingLicenceExpiry  DateTime?                  @map("driving_licence_expiry") @db.Date
+  bankAccountHolder     String?                    @map("bank_account_holder") @db.VarChar(150)
+  bankName              String?                    @map("bank_name") @db.VarChar(120)
+  /// AES-256-GCM (DATA_ENCRYPTION_KEY); only bankAccountLast4 is shown
+  bankAccountEnc        String?                    @map("bank_account_enc") @db.Text
+  bankAccountLast4      String?                    @map("bank_account_last4") @db.VarChar(4)
+  bankIfsc              String?                    @map("bank_ifsc") @db.VarChar(11)
+  onboardingEmailSentAt DateTime?                  @map("onboarding_email_sent_at") @db.Timestamptz(6)
+  verificationStatus    EngineerVerificationStatus @default(PENDING) @map("verification_status")
+  rejectionReason       String?                    @map("rejection_reason") @db.VarChar(500)
+  verifiedById          String?                    @map("verified_by_id") @db.Uuid
+  verifiedAt            DateTime?                  @map("verified_at") @db.Timestamptz(6)
+  isActive              Boolean                    @default(true) @map("is_active")
+  createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   partner   Partner            @relation(fields: [partnerId], references: [id], onDelete: Cascade)
   user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -747,14 +814,17 @@ model IssueType {
 }
 
 model DeviceType {
-  id        String   @id @db.Uuid
-  code      String   @unique @db.VarChar(60)
-  name      String   @db.VarChar(120)
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                  String   @id @db.Uuid
+  code                String   @unique @db.VarChar(60)
+  name                String   @db.VarChar(120)
+  /// Product line this device belongs to (CCTV, IAS, ACS, AFAS); null = shared (power, cabling).
+  serviceCategoryCode String?  @map("service_category_code") @db.VarChar(60)
+  isActive            Boolean  @default(true) @map("is_active")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
   devices CustomerDevice[]
 
+  @@index([serviceCategoryCode])
   @@map("device_types")
 }
 

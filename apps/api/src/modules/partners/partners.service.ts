@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import crypto from 'crypto';
 import { hash } from '@node-rs/argon2';
 import {
@@ -18,13 +18,15 @@ import {
   adminAssignTierSchema,
   adminCreatePartnerSchema,
   AdminPartnerRow,
-  createEngineerSchema,
+  CreateEngineerProfile,
   EngineerRow,
   presignEngineerDocumentSchema,
   reviewDocumentSchema,
   reviewFinancialsSchema,
   verifyEngineerSchema,
 } from '@anexticket/shared';
+import { encryptSecret, hmacSha256Hex } from '../../common/crypto/crypto.util';
+import { generateTempPassword, tempPasswordExpiry } from '../../common/crypto/temp-password';
 import { AppException } from '../../common/exceptions/app-exception';
 import { RequestMeta } from '../../common/types/auth-principal';
 import { newId } from '../../common/utils/uuid';
@@ -33,8 +35,24 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { AuditService } from '../audit/audit.service';
 import { BrevoEmailService } from '../notifications/brevo-email.service';
+import { buildEngineerOnboardingEmail } from '../notifications/engineer-onboarding-email';
+import { IssuedCertificate, PartnerCertificateService } from './certificate/partner-certificate.service';
 import { computeDocumentsValid, utcDay } from './document-expiry.job';
 import { StorageService } from '../storage/storage.service';
+
+/** 409 for a duplicate value; `field` lets the form show the message under that input. */
+/** What the partner sees after an engineer is added or the invite is resent (never the password). */
+export interface EngineerOnboardingEmailResult {
+  sent: boolean;
+  email: string;
+  expiresAt: string;
+}
+
+const ONBOARDING_RESEND_COOLDOWN_MS = 60_000;
+
+function engineerConflict(code: string, field: string, message: string): AppException {
+  return new AppException(code, message, HttpStatus.CONFLICT, [{ field, message }]);
+}
 
 /** Application states an admin may approve from. */
 const APPROVABLE_STATUSES: readonly PartnerApprovalStatus[] = [
@@ -50,7 +68,10 @@ export class PartnersService {
     private readonly audit: AuditService,
     private readonly storage: StorageService,
     private readonly brevoEmail: BrevoEmailService,
+    private readonly certificates: PartnerCertificateService,
   ) {}
+
+  private readonly logger = new Logger(PartnersService.name);
 
   async listPartners(params: { status?: string }): Promise<{
     items: AdminPartnerRow[];
@@ -399,21 +420,38 @@ export class PartnersService {
       requestId: meta.requestId,
     });
 
+    // Signed "Authorized Service Partner" certificate: stored in S3 and attached to the email.
+    // The approval stands even if this fails; staff can re-issue it from the partner page.
+    let issued: IssuedCertificate | null = null;
+    try {
+      issued = await this.certificates.issue(partnerId, actorUserId, meta);
+    } catch (err) {
+      this.logger.error(`Partner certificate not issued for ${partnerId}: ${(err as Error).message}`);
+    }
+
     const owner = existing.partnerUsers[0]?.user;
     const recipientEmail = existing.contactEmail || owner?.email || '';
     const emailResult = recipientEmail
-      ? await this.brevoEmail.sendPartnerApprovedEmail({
-          partnerId,
-          companyName: updated.legalName,
-          contactName: owner?.fullName || updated.legalName,
-          contactEmail: recipientEmail,
-          tier: updated.tier,
-          maxOpenTickets: updated.maxOpenTickets,
-          maxRadiusKm: updated.maxRadiusKm,
-        })
+      ? await this.brevoEmail.sendPartnerApprovedEmail(
+          {
+            partnerId,
+            companyName: updated.legalName,
+            contactName: owner?.fullName || updated.legalName,
+            contactEmail: recipientEmail,
+            tier: updated.tier,
+            maxOpenTickets: updated.maxOpenTickets,
+            maxRadiusKm: updated.maxRadiusKm,
+            certificateNo: issued?.certificate.certificateNo,
+          },
+          issued ? [{ name: issued.fileName, content: issued.pdf, contentType: 'application/pdf' }] : undefined,
+        )
       : { sent: false, provider: 'skipped' as const };
 
-    return { ...updated, emailNotified: emailResult.sent };
+    return {
+      ...updated,
+      emailNotified: emailResult.sent,
+      certificate: issued?.certificate ?? null,
+    };
   }
 
   async requestInfo(partnerId: string, message: string, actorUserId: string, meta: RequestMeta) {
@@ -792,39 +830,37 @@ export class PartnersService {
 
   async createEngineer(
     partnerId: string,
-    input: z.infer<typeof createEngineerSchema>,
+    input: CreateEngineerProfile,
     actorUserId: string,
     meta: RequestMeta,
-  ): Promise<EngineerRow> {
-    const normalizedEmail = input.email?.trim().toLowerCase() || undefined;
-    const [existingPhone, existingEmail, engRole] = await Promise.all([
+  ): Promise<EngineerRow & { onboardingEmail: EngineerOnboardingEmailResult }> {
+    const env = loadEnv();
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const aadhaarHash = hmacSha256Hex(`AADHAAR:${input.aadhaarNumber}`, env.OTP_HMAC_PEPPER);
+    const [existingPhone, existingEmail, existingAadhaar, engRole, partner] = await Promise.all([
       this.prisma.user.findUnique({ where: { phone: input.phone } }),
-      normalizedEmail ? this.prisma.user.findUnique({ where: { email: normalizedEmail } }) : null,
+      this.prisma.user.findUnique({ where: { email: normalizedEmail } }),
+      this.prisma.engineer.findUnique({ where: { aadhaarHash }, select: { id: true } }),
       this.prisma.role.findUnique({ where: { code: 'ENGINEER' } }),
+      this.prisma.partner.findUnique({ where: { id: partnerId }, select: { legalName: true, tradeName: true } }),
     ]);
 
-    if (existingPhone) {
-      throw new AppException(
-        'PHONE_ALREADY_REGISTERED',
-        'A user with this mobile number already exists.',
-        HttpStatus.CONFLICT,
-      );
-    }
-    if (existingEmail) {
-      throw new AppException(
-        'EMAIL_ALREADY_REGISTERED',
-        'A user with this email already exists.',
-        HttpStatus.CONFLICT,
-      );
-    }
+    if (existingPhone) throw engineerConflict('PHONE_ALREADY_REGISTERED', 'phone', 'This mobile number is already registered. Use another number.');
+    if (existingEmail) throw engineerConflict('EMAIL_ALREADY_REGISTERED', 'email', 'This email is already registered. Use another email.');
+    if (existingAadhaar) throw engineerConflict('AADHAAR_ALREADY_REGISTERED', 'aadhaarNumber', 'An engineer with this Aadhaar is already registered.');
     if (!engRole) {
       throw new AppException('ROLE_NOT_FOUND', 'ENGINEER role is not seeded', HttpStatus.INTERNAL_SERVER_ERROR);
     }
 
-    const passwordHash = input.password ? await hash(input.password) : null;
+    // The engineer never gets a partner-chosen password: a random temporary one is emailed and
+    // must be replaced at first sign-in (enforced by the PASSWORD_CHANGE_REQUIRED guard).
+    const tempPassword = generateTempPassword();
+    const passwordHash = await hash(tempPassword);
+    const tempPasswordExpiresAt = tempPasswordExpiry();
     const userId = newId();
     const engineerId = newId();
     const anexEngineerId = `AXE-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const isoDate = (day: string) => new Date(`${day}T00:00:00.000Z`);
 
     const eng = await this.prisma.$transaction(async (tx) => {
       await tx.user.create({
@@ -833,8 +869,10 @@ export class PartnersService {
           userType: UserType.ENGINEER,
           fullName: input.fullName.trim(),
           phone: input.phone,
-          email: normalizedEmail ?? null,
+          email: normalizedEmail,
           passwordHash,
+          mustChangePassword: true,
+          tempPasswordExpiresAt,
           status: UserStatus.ACTIVE,
           userRoles: { create: { roleId: engRole.id } },
         },
@@ -848,9 +886,30 @@ export class PartnersService {
           employeeCode: input.employeeCode?.trim() || null,
           fullName: input.fullName.trim(),
           phone: input.phone,
-          email: normalizedEmail ?? null,
-          aadhaarLast4: input.aadhaarLast4 ?? null,
+          email: normalizedEmail,
           verificationStatus: EngineerVerificationStatus.PENDING,
+          dateOfBirth: isoDate(input.dateOfBirth),
+          gender: input.gender,
+          qualification: input.qualification ?? null,
+          experienceYears: input.experienceYears ?? null,
+          addressLine: input.addressLine,
+          city: input.city,
+          state: input.state,
+          pincode: input.pincode,
+          emergencyContactName: input.emergencyContactName,
+          emergencyContactPhone: input.emergencyContactPhone,
+          // Aadhaar and account number: ciphertext + last 4 only (never logged or returned)
+          aadhaarEnc: encryptSecret(input.aadhaarNumber, env.DATA_ENCRYPTION_KEY),
+          aadhaarHash,
+          aadhaarLast4: input.aadhaarNumber.slice(-4),
+          aadhaarConsentAt: new Date(),
+          drivingLicenceNo: input.drivingLicenceNo ?? null,
+          drivingLicenceExpiry: input.drivingLicenceExpiry ? isoDate(input.drivingLicenceExpiry) : null,
+          bankAccountHolder: input.bankAccountHolder,
+          bankName: input.bankName,
+          bankAccountEnc: encryptSecret(input.bankAccountNumber, env.DATA_ENCRYPTION_KEY),
+          bankAccountLast4: input.bankAccountNumber.slice(-4),
+          bankIfsc: input.bankIfsc,
           skills: {
             create: input.skills.map((code) => ({
               id: newId(),
@@ -862,6 +921,15 @@ export class PartnersService {
         },
         include: { skills: true, _count: { select: { documents: true } } },
       });
+    }).catch((err: unknown) => {
+      // Two requests with the same phone / email / Aadhaar raced past the checks above
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        const target = String((err.meta?.target as string[] | string | undefined) ?? '');
+        if (target.includes('aadhaar')) throw engineerConflict('AADHAAR_ALREADY_REGISTERED', 'aadhaarNumber', 'An engineer with this Aadhaar is already registered.');
+        if (target.includes('email')) throw engineerConflict('EMAIL_ALREADY_REGISTERED', 'email', 'This email is already registered. Use another email.');
+        if (target.includes('phone')) throw engineerConflict('PHONE_ALREADY_REGISTERED', 'phone', 'This mobile number is already registered. Use another number.');
+      }
+      throw err;
     });
 
     await this.audit.record({
@@ -869,11 +937,32 @@ export class PartnersService {
       action: 'ENGINEER_CREATED',
       entity: 'engineer',
       entityId: engineerId,
-      after: { partnerId, anexEngineerId, skills: input.skills },
+      // No PII: only which KYC parts were captured
+      after: {
+        partnerId,
+        anexEngineerId,
+        skills: input.skills,
+        kyc: { aadhaar: true, bank: true, drivingLicence: Boolean(input.drivingLicenceNo), aadhaarConsent: true },
+      },
       ipAddress: meta.ipAddress,
       userAgent: meta.userAgent,
       requestId: meta.requestId,
     });
+
+    const onboardingEmail = await this.sendEngineerOnboardingEmail(
+      {
+        engineerId,
+        engineerName: eng.fullName,
+        partnerName: partner?.tradeName || partner?.legalName || 'Your service partner',
+        anexEngineerId,
+        email: normalizedEmail,
+        phone: eng.phone,
+        tempPassword,
+        expiresAt: tempPasswordExpiresAt,
+      },
+      actorUserId,
+      meta,
+    );
 
     return {
       id: eng.id,
@@ -891,7 +980,137 @@ export class PartnersService {
       skills: eng.skills.map((s) => s.serviceCategoryCode),
       documentsCount: eng._count.documents,
       createdAt: eng.createdAt.toISOString(),
+      onboardingEmail,
     };
+  }
+
+  /**
+   * Sends a fresh temporary password to an engineer who has not set their own password yet.
+   * The previous temporary password and any session opened with it stop working.
+   */
+  async resendEngineerOnboarding(
+    partnerId: string,
+    engineerId: string,
+    actorUserId: string,
+    meta: RequestMeta,
+  ): Promise<EngineerOnboardingEmailResult> {
+    const eng = await this.prisma.engineer.findFirst({
+      where: { id: engineerId, partnerId },
+      select: {
+        id: true,
+        fullName: true,
+        phone: true,
+        anexEngineerId: true,
+        isActive: true,
+        onboardingEmailSentAt: true,
+        partner: { select: { legalName: true, tradeName: true } },
+        user: { select: { id: true, email: true, passwordHash: true, mustChangePassword: true, status: true, deletedAt: true } },
+      },
+    });
+    if (!eng) throw new AppException('NOT_FOUND', 'Engineer not found', HttpStatus.NOT_FOUND);
+    if (!eng.isActive || eng.user.deletedAt || eng.user.status !== UserStatus.ACTIVE) {
+      throw new AppException('ENGINEER_INACTIVE', 'This engineer is not active.', HttpStatus.CONFLICT);
+    }
+    if (!eng.user.mustChangePassword && eng.user.passwordHash) {
+      throw new AppException(
+        'ENGINEER_ALREADY_ONBOARDED',
+        'This engineer has already set their own password. They can use "Forgot password" on the sign-in page.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const email = eng.user.email;
+    if (!email) {
+      throw new AppException('ENGINEER_EMAIL_MISSING', 'Add an email address for this engineer first.', HttpStatus.CONFLICT);
+    }
+    if (eng.onboardingEmailSentAt && Date.now() - eng.onboardingEmailSentAt.getTime() < ONBOARDING_RESEND_COOLDOWN_MS) {
+      throw new AppException('ONBOARDING_EMAIL_TOO_SOON', 'The email was just sent. Wait a minute before sending it again.', HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    const tempPassword = generateTempPassword();
+    const passwordHash = await hash(tempPassword);
+    const expiresAt = tempPasswordExpiry();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: eng.user.id },
+        data: {
+          passwordHash,
+          mustChangePassword: true,
+          tempPasswordExpiresAt: expiresAt,
+          failedLoginCount: 0,
+          lockedUntil: null,
+          sessionEpoch: { increment: 1 },
+        },
+      });
+      await tx.session.updateMany({ where: { userId: eng.user.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    });
+    await this.redis.invalidateSessionEpoch(eng.user.id);
+
+    return this.sendEngineerOnboardingEmail(
+      {
+        engineerId: eng.id,
+        engineerName: eng.fullName,
+        partnerName: eng.partner.tradeName || eng.partner.legalName,
+        anexEngineerId: eng.anexEngineerId,
+        email,
+        phone: eng.phone,
+        tempPassword,
+        expiresAt,
+      },
+      actorUserId,
+      meta,
+      true,
+    );
+  }
+
+  private async sendEngineerOnboardingEmail(
+    p: {
+      engineerId: string;
+      engineerName: string;
+      partnerName: string;
+      anexEngineerId: string;
+      email: string;
+      phone: string;
+      tempPassword: string;
+      expiresAt: Date;
+    },
+    actorUserId: string,
+    meta: RequestMeta,
+    resend = false,
+  ): Promise<EngineerOnboardingEmailResult> {
+    const env = loadEnv();
+    const mail = buildEngineerOnboardingEmail({
+      engineerName: p.engineerName,
+      partnerName: p.partnerName,
+      anexEngineerId: p.anexEngineerId,
+      email: p.email,
+      phone: p.phone,
+      tempPassword: p.tempPassword,
+      expiresAt: p.expiresAt,
+      portalBaseUrl: env.NEXT_PUBLIC_PORTAL_URL,
+      supportEmail: env.NEXT_PUBLIC_SUPPORT_EMAIL,
+      supportPhone: env.NEXT_PUBLIC_SUPPORT_PHONE,
+    });
+    const result = await this.brevoEmail.sendEmail({
+      to: [p.email],
+      subject: mail.subject,
+      htmlContent: mail.htmlContent,
+      textContent: mail.textContent,
+    });
+    if (result.sent) {
+      await this.prisma.engineer.update({ where: { id: p.engineerId }, data: { onboardingEmailSentAt: new Date() } });
+    }
+    await this.audit.record({
+      actorUserId,
+      action: resend ? 'ENGINEER_ONBOARDING_EMAIL_RESENT' : 'ENGINEER_ONBOARDING_EMAIL_SENT',
+      entity: 'engineer',
+      entityId: p.engineerId,
+      // Delivery outcome only: no address, no password
+      after: { sent: result.sent, provider: result.provider, tempPasswordExpiresAt: p.expiresAt.toISOString() },
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      requestId: meta.requestId,
+    });
+    return { sent: result.sent, email: p.email, expiresAt: p.expiresAt.toISOString() };
   }
 
   async listEngineersForPartner(partnerId: string): Promise<EngineerRow[]> {

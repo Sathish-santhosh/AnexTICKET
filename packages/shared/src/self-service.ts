@@ -27,6 +27,12 @@ export interface PartnerDashboardEngineerRow {
   ratingAvg: number | null;
   ratingCount: number;
   lastCompletedAt: string | null;
+  /** DOB, address, emergency contact, Aadhaar and bank details are all on file. */
+  profileComplete: boolean;
+  createdAt: string;
+  /** True until the engineer signs in with the emailed temporary password and sets their own. */
+  loginPending: boolean;
+  onboardingEmailSentAt: string | null;
 }
 
 export interface PartnerDashboard {

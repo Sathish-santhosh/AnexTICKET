@@ -6,13 +6,13 @@ import {
   Camera,
   CheckCircle2,
   Clock,
-  Cpu,
+  Fingerprint,
   Flame,
   Lock,
   MapPin,
-  Router,
   Shield,
   ShieldCheck,
+  Siren,
   Smartphone,
   Sparkles,
   UserCheck,
@@ -30,31 +30,31 @@ const PRODUCTS = [
     bar: 'bg-navy-900',
   },
   {
-    code: 'ROUTER',
-    title: 'Routers & Networking',
-    desc: 'Enterprise routers, dual-WAN failover, core & access switches, Wi-Fi access points & fiber uplinks.',
-    tags: ['Dual-WAN', 'Switching', 'Fiber'],
-    icon: Router,
+    code: 'IAS',
+    title: 'Intrusion Alarm System',
+    desc: 'Burglar alarm panels, PIR motion sensors, door & window contacts, glass-break detectors, sirens & keypads.',
+    tags: ['Alarm panel', 'PIR / contacts', 'Sirens'],
+    icon: Siren,
     accent: 'text-tealBrand-700 bg-tealBrand-50',
     bar: 'bg-tealBrand-500',
   },
   {
-    code: 'FIREWALL',
-    title: 'Firewalls & Security',
-    desc: 'NGFW & UTM appliances, HA failover clusters, site-to-site VPN tunnels, IPS/IDS & firmware patching.',
-    tags: ['NGFW / UTM', 'HA Cluster', 'VPN'],
+    code: 'ACS',
+    title: 'Access Control & Time Attendance',
+    desc: 'Biometric & card readers, door controllers, EM locks, boom barriers, turnstiles & attendance terminals.',
+    tags: ['Biometric', 'EM lock', 'Attendance'],
+    icon: Fingerprint,
+    accent: 'text-signalGreen-700 bg-signalGreen-50',
+    bar: 'bg-signalGreen-600',
+  },
+  {
+    code: 'AFAS',
+    title: 'Fire Alarm System',
+    desc: 'Addressable & conventional fire panels, smoke & heat detectors, manual call points, hooters & loop wiring.',
+    tags: ['Fire panel', 'Detectors', 'MCP / hooter'],
     icon: Flame,
     accent: 'text-coral-600 bg-coral-50',
     bar: 'bg-coral-500',
-  },
-  {
-    code: 'OT SHIELD',
-    title: 'OT Shield & ICS',
-    desc: 'Industrial OT gateways, SCADA sensors, ruggedized plant switches & critical zone segmentation.',
-    tags: ['SCADA', 'OT Gateway', 'ICS'],
-    icon: Cpu,
-    accent: 'text-signalGreen-700 bg-signalGreen-50',
-    bar: 'bg-signalGreen-600',
   },
 ];
 
@@ -172,9 +172,9 @@ export default function LandingPage() {
 
             <p className="max-w-xl text-base leading-relaxed text-ink-700">
               OEM-backed field service across India for <strong className="text-ink-950">CCTV</strong>,{' '}
-              <strong className="text-ink-950">Routers</strong>,{' '}
-              <strong className="text-ink-950">Firewalls</strong>, and{' '}
-              <strong className="text-ink-950">OT Shield</strong>. Every ticket is triaged directly by{' '}
+              <strong className="text-ink-950">Intrusion Alarm</strong>,{' '}
+              <strong className="text-ink-950">Access Control &amp; Time Attendance</strong>, and{' '}
+              <strong className="text-ink-950">Fire Alarm</strong> systems. Every ticket is triaged directly by{' '}
               <strong className="text-navy-900">AnexSECURE</strong> and resolved by certified
               on-site engineers with GPS check-in, photo proof, and OTP sign-off.
             </p>
@@ -225,7 +225,7 @@ export default function LandingPage() {
               <div className="mt-5 space-y-2.5">
                 {[
                   {
-                    label: 'Critical (Firewall / OT / Site Down)',
+                    label: 'Critical (Fire Panel / Lockout / Site Down)',
                     sla: '4h On-Site · 24×7',
                     dot: 'bg-signalRed-600',
                     badge: 'text-signalRed-700 bg-signalRed-50',
@@ -286,8 +286,8 @@ export default function LandingPage() {
             Complete AnexGATE Coverage
           </h2>
           <p className="mx-auto mt-2 max-w-2xl text-sm text-ink-700">
-            One portal covering physical surveillance, enterprise networking, perimeter
-            cybersecurity, and industrial OT infrastructure across India.
+            One portal covering video surveillance, intrusion alarms, access control &amp; time
+            attendance, and fire alarm systems across India.
           </p>
         </div>
 
@@ -386,7 +386,7 @@ export default function LandingPage() {
               </div>
               <h3 className="mt-5 text-lg font-bold text-ink-950">Customer Support Portal</h3>
               <p className="mt-2 text-sm leading-relaxed text-ink-700">
-                Raise service tickets for CCTV, Routers, Firewalls, or OT Shield, track your assigned
+                Raise service tickets for CCTV, intrusion alarm, access control or fire alarm, track your assigned
                 AnexSECURE engineer live, and approve completion securely with OTP.
               </p>
               <ul className="mt-4 space-y-1.5 text-xs text-ink-700">
@@ -452,7 +452,7 @@ export default function LandingPage() {
                 24×7 Triage for Critical Infrastructure
               </h3>
               <p className="mt-2 text-sm text-ink-700">
-                Critical Firewall, OT Shield, Router, and full-site CCTV outages run on a 24×7
+                Critical fire panel faults, door lockouts, alarm panel failures and full-site CCTV outages run on a 24×7
                 AnexSECURE SLA clock with automated escalation if delayed.
               </p>
               <div className="mt-6 grid grid-cols-2 gap-3 text-xs">

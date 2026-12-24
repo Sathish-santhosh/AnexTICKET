@@ -5,10 +5,10 @@ import Link from 'next/link';
 import {
   Camera,
   CheckCircle2,
-  Cpu,
+  Fingerprint,
   Flame,
-  Router,
   ShieldCheck,
+  Siren,
   Smartphone,
   UserCheck,
 } from 'lucide-react';
@@ -127,7 +127,7 @@ export function SupportNetworkScene() {
             <span className="text-[#8BE3DC]">Every AnexGATE Device.</span>
           </h1>
           <p className="text-sm leading-relaxed text-white/75">
-            Raise and track support tickets for CCTV, Routers, Firewalls, and OT Shield across India.
+            Raise and track support tickets for CCTV, intrusion alarm, access control and fire alarm systems across India.
             Every service request is handled directly by AnexSECURE certified teams.
           </p>
         </div>
@@ -135,9 +135,9 @@ export function SupportNetworkScene() {
         <div className="flex flex-wrap gap-2">
           {[
             { label: 'CCTV', icon: Camera },
-            { label: 'Routers', icon: Router },
-            { label: 'Firewalls', icon: Flame },
-            { label: 'OT Shield', icon: Cpu },
+            { label: 'Intrusion Alarm', icon: Siren },
+            { label: 'Access Control', icon: Fingerprint },
+            { label: 'Fire Alarm', icon: Flame },
           ].map((p) => {
             const Icon = p.icon;
             return (

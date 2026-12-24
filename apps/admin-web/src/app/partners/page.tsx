@@ -22,6 +22,8 @@ import {
   AdminPartnerRow,
   PARTNER_ENTITY_TYPES,
   PARTNER_TIER_DEFAULTS,
+  PRODUCT_LINE_LABELS,
+  PRODUCT_LINE_SHORT_LABELS,
   SUPPORT_SERVICE_CATEGORIES,
 } from '@anexticket/shared';
 import { ApiClientError } from '@anexticket/api-client';
@@ -764,13 +766,15 @@ export default function AdminPartnersPage() {
                         key={cat}
                         type="button"
                         onClick={() => toggleCategory(cat)}
+                        title={PRODUCT_LINE_LABELS[cat]}
+                        aria-pressed={active}
                         className={`rounded-lg border px-3 py-1.5 font-bold transition ${
                           active
                             ? 'border-navy-900 bg-navy-900 text-white'
                             : 'border-line bg-canvas-well text-ink-700 hover:border-navy-900/40'
                         }`}
                       >
-                        {cat.replace('_', ' ')}
+                        {PRODUCT_LINE_SHORT_LABELS[cat]}
                       </button>
                     );
                   })}

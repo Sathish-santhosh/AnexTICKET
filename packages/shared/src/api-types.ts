@@ -56,6 +56,8 @@ export interface AuthUserProfile {
   roles: RoleCode[];
   permissions: PermissionCode[];
   lastLoginAt: string | null;
+  /** Signed in with a temporary password: must set their own before using anything else. */
+  mustChangePassword?: boolean;
 }
 
 export interface LoginResponseData {

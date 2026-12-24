@@ -13,9 +13,11 @@ AnexTicket is **not** limited to CCTV. It covers the full **AnexGATE / AnexSECUR
 | Code | Product Line | Representative Assets & Issues |
 |---|---|---|
 | `CCTV` | CCTV & Surveillance | IP/HD/PTZ cameras, DVR/NVR recorders, PoE switches, SMPS/UPS, cabling |
-| `ROUTER` | Routers & Networking | Enterprise routers, dual-WAN failover, managed switches, Wi-Fi APs, fiber |
-| `FIREWALL` | Firewalls & Network Security | NGFW/UTM appliances, HA clusters, site-to-site/SSL VPN, IPS/IDS, firmware |
-| `OT_SHIELD` | OT Shield & Industrial Security | OT/ICS gateways, SCADA sensors, ruggedized switches, plant segmentation |
+| `IAS` | Intrusion Alarm System | Burglar alarm panels, PIR/motion sensors, door & window contacts, glass-break detectors, sirens, keypads |
+| `ACS` | Access Control & Time Attendance | Biometric/face and card readers, door controllers, EM locks, boom barriers, turnstiles, attendance terminals |
+| `AFAS` | Fire Alarm System | Fire alarm panels, smoke & heat detectors, manual call points, hooters, response indicators, loop wiring |
+
+`ROUTER`, `FIREWALL` and `OT_SHIELD` are retired (migration `20261228000002_security_product_lines`): their rows stay inactive so old tickets keep their history, but they cannot be picked any more.
 
 ---
 
@@ -35,7 +37,7 @@ flowchart LR
 1. **Admin-First Intake (NO blind auto-broadcast to partners):** Every customer ticket lands **first** at the **AnexSECURE Admin Command Console** (`CREATED → ADMIN_TRIAGE`).
 2. **Nearby Partner Search & Allocation:** AnexSECURE Operations searches verified all-India Partners matching:
    - Active & approved status (`documents_valid = true`)
-   - Supported product line (`CCTV` / `ROUTER` / `FIREWALL` / `OT_SHIELD`)
+   - Supported product line (`CCTV` / `IAS` / `ACS` / `AFAS`)
    - PostGIS coverage (pincode match or `10 / 25 / 50 km` search rings)
    - Capacity (`open_ticket_count < max_open_tickets`) & ≥ 1 verified skilled Engineer
    - Not blocked for that customer

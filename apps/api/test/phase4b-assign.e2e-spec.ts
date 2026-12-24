@@ -227,7 +227,7 @@ describe('AnexTicket Phase 4b partner desk and engineer assignment E2E', () => {
       email: `ravi4b.${suffix}@e2e.anexticket.local`,
     });
     await makeEngineer('mani', P.Alpha, 'Mani Kandan');
-    await makeEngineer('router', P.Alpha, 'Rohit Router', { skill: 'ROUTER' });
+    await makeEngineer('router', P.Alpha, 'Rohit Alarm', { skill: 'IAS' });
     await makeEngineer('pending', P.Alpha, 'Pending Person', { status: 'PENDING' });
     await makeEngineer('beta', P.Beta, 'Bala Beta');
     desk.Alpha = await makeDeskUser('Alpha', P.Alpha);

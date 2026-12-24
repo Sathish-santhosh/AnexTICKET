@@ -54,6 +54,7 @@ export class AccessTokenVerifier {
       permissions: claims.permissions,
       sessionEpoch: claims.epoch,
       sessionId: claims.sid,
+      ...(claims.pwc === true ? { mustChangePassword: true } : {}),
     };
   }
 }

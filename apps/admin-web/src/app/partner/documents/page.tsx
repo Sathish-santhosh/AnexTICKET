@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Download, FileText, FileUp } from 'lucide-react';
 import { partnerDocumentTypes } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
+import { PartnerCertificateCard } from '@/components/partner-certificate-card';
 import { Notice, PartnerPageHeader } from '@/components/partner-desk-ui';
 import { Skeleton } from '@/components/skeleton';
 import { getPartnerSelfDocDownloadUrl, partnerUploadDocument, usePartnerSelfDossierQuery } from '@/lib/api-hooks';
@@ -68,6 +69,10 @@ export default function PartnerDocumentsPage() {
           <Notice kind="warn" text={`${dossier.expiringDocsCount} document(s) expire within 30 days.`} />
         )}
         {banner && <Notice kind={banner.kind} text={banner.text} />}
+
+        {isPartner && (
+          <PartnerCertificateCard scope={{ kind: 'partner' }} approved={dossier?.partner.approvalStatus === 'APPROVED'} />
+        )}
 
         {canUpload && (
           <section className="glass-panel p-5 text-xs">

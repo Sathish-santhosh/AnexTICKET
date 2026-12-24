@@ -209,10 +209,10 @@ describe('Atomic Partner Registration & Staged Document Verification E2E', () =>
         pincode: '560001',
         teamSize: 4,
         maxRadiusKm: 25,
-        serviceCategories: ['CCTV', 'FIREWALL'],
+        serviceCategories: ['CCTV', 'AFAS'],
         services: [
           { serviceCategoryCode: 'CCTV', experienceYears: 3 },
-          { serviceCategoryCode: 'FIREWALL', experienceYears: 2 },
+          { serviceCategoryCode: 'AFAS', experienceYears: 2 },
         ],
         coverages: [{ pincode: '560001', radiusKm: 25, label: 'Bengaluru Central' }],
         financials: {

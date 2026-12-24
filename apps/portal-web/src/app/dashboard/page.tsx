@@ -78,7 +78,7 @@ function CustomerHome({ enabled, fullName }: { enabled: boolean; fullName?: stri
               {firstName ? `Hi ${firstName}, how can we help?` : <Skeleton className="inline-block h-7 w-56 bg-white/20" />}
             </h1>
             <p className="mt-1 max-w-xl text-sm text-white/75">
-              Raise a service request for CCTV, routers, firewalls or OT Shield. A certified AnexSECURE engineer
+              Raise a service request for CCTV, intrusion alarm, access control or fire alarm systems. A certified AnexSECURE engineer
               is assigned after review — you can follow every step here, live.
             </p>
             <div className="mt-5 flex flex-wrap gap-2.5">

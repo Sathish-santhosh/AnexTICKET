@@ -24,6 +24,8 @@ export async function sendSmtpMail(params: {
   to: string;
   subject: string;
   text: string;
+  html?: string;
+  attachments?: Array<{ filename: string; content: Buffer; contentType?: string }>;
   strict: boolean;
 }): Promise<void> {
   const env = loadEnv();
@@ -47,6 +49,8 @@ export async function sendSmtpMail(params: {
       to: params.to,
       subject: params.subject,
       text: params.text,
+      ...(params.html ? { html: params.html } : {}),
+      ...(params.attachments?.length ? { attachments: params.attachments } : {}),
     });
   } catch (err) {
     if (params.strict) {

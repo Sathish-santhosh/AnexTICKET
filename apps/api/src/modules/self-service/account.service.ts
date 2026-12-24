@@ -109,7 +109,14 @@ export class AccountService {
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: userId },
-        data: { passwordHash, failedLoginCount: 0, lockedUntil: null, sessionEpoch: { increment: 1 } },
+        data: {
+          passwordHash,
+          failedLoginCount: 0,
+          lockedUntil: null,
+          mustChangePassword: false,
+          tempPasswordExpiresAt: null,
+          sessionEpoch: { increment: 1 },
+        },
       });
       await tx.session.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
     });

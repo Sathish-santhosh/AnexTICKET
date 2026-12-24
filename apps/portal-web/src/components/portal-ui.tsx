@@ -1,8 +1,16 @@
 'use client';
 
 import React, { useEffect, useId, useRef } from 'react';
-import { AlertTriangle, Camera, Clock3, Cpu, Flame, Loader2, Router, X } from 'lucide-react';
-import type { Priority, ProductLine, TicketSlaDto, TicketStatus } from '@anexticket/shared';
+import { AlertTriangle, Camera, Clock3, Fingerprint, Flame, Loader2, Package, Siren, X } from 'lucide-react';
+import {
+  isProductLine,
+  PRODUCT_LINE_LABELS,
+  productLineLabel,
+  type Priority,
+  type ProductLine,
+  type TicketSlaDto,
+  type TicketStatus,
+} from '@anexticket/shared';
 
 /* ---------------------------------------------------------------------------
    Status, priority and product-line presentation (customer wording only)
@@ -98,14 +106,20 @@ export const PRODUCT_LINE_META: Record<
   ProductLine,
   { label: string; icon: React.ComponentType<{ className?: string }>; tile: string }
 > = {
-  CCTV: { label: 'CCTV & Surveillance', icon: Camera, tile: 'bg-navy-50 text-navy-900' },
-  ROUTER: { label: 'Routers & Networking', icon: Router, tile: 'bg-tealBrand-50 text-tealBrand-700' },
-  FIREWALL: { label: 'Firewalls & Security', icon: Flame, tile: 'bg-brandOrange-50 text-brandOrange' },
-  OT_SHIELD: { label: 'OT Shield & ICS', icon: Cpu, tile: 'bg-signalGreen-50 text-signalGreen-700' },
+  CCTV: { label: PRODUCT_LINE_LABELS.CCTV, icon: Camera, tile: 'bg-navy-50 text-navy-900' },
+  IAS: { label: PRODUCT_LINE_LABELS.IAS, icon: Siren, tile: 'bg-tealBrand-50 text-tealBrand-700' },
+  ACS: { label: PRODUCT_LINE_LABELS.ACS, icon: Fingerprint, tile: 'bg-signalGreen-50 text-signalGreen-700' },
+  AFAS: { label: PRODUCT_LINE_LABELS.AFAS, icon: Flame, tile: 'bg-brandOrange-50 text-brandOrange' },
 };
 
+/** Meta for any product-line code; retired codes on old records get a neutral tile. */
+export function productLineMeta(code: string): { label: string; icon: React.ComponentType<{ className?: string }>; tile: string } {
+  if (isProductLine(code)) return PRODUCT_LINE_META[code];
+  return { label: productLineLabel(code), icon: Package, tile: 'bg-navy-50 text-ink-500' };
+}
+
 export function ProductIcon({ line, size = 'md' }: { line: ProductLine; size?: 'sm' | 'md' }) {
-  const meta = PRODUCT_LINE_META[line];
+  const meta = productLineMeta(line);
   const Icon = meta.icon;
   return (
     <span

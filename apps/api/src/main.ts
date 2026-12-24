@@ -88,7 +88,7 @@ async function bootstrap() {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('AnexTicket API')
       .setDescription(
-        'AnexGATE / AnexSECURE Unified Product Support & All-India Field Operations Platform (CCTV, Routers, Firewalls, OT Shield) — REST API v1 (Admin-first triage & partner allocation workflow v4.0)',
+        'AnexGATE / AnexSECURE Unified Product Support & All-India Field Operations Platform (CCTV, Intrusion Alarm, Access Control & Time Attendance, Fire Alarm) — REST API v1 (Admin-first triage & partner allocation workflow v4.0)',
       )
       .setVersion('1.0.0')
       .addBearerAuth()

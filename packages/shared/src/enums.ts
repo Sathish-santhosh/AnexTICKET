@@ -114,8 +114,48 @@ export const CUSTOMER_STATUS_LABELS: Record<TicketStatus, string> = {
   REOPENED: 'Reopened with AnexSECURE support',
 };
 
-export const PRODUCT_LINES = ['CCTV', 'ROUTER', 'FIREWALL', 'OT_SHIELD'] as const;
+/**
+ * Product lines AnexSECURE supports. CCTV = surveillance, IAS = intrusion alarm,
+ * ACS = access control & time attendance, AFAS = automatic fire alarm.
+ */
+export const PRODUCT_LINES = ['CCTV', 'IAS', 'ACS', 'AFAS'] as const;
 export type ProductLine = (typeof PRODUCT_LINES)[number];
+
+export const PRODUCT_LINE_LABELS: Record<ProductLine, string> = {
+  CCTV: 'CCTV & Surveillance',
+  IAS: 'Intrusion Alarm System',
+  ACS: 'Access Control & Time Attendance',
+  AFAS: 'Fire Alarm System',
+};
+
+/** Compact names for chips and filters, e.g. "Fire Alarm (AFAS)". */
+export const PRODUCT_LINE_SHORT_LABELS: Record<ProductLine, string> = {
+  CCTV: 'CCTV',
+  IAS: 'Intrusion Alarm (IAS)',
+  ACS: 'Access Control (ACS)',
+  AFAS: 'Fire Alarm (AFAS)',
+};
+
+/**
+ * Retired product lines. Their rows stay in the database (old tickets, rate cards and
+ * partner skills keep their history) but they can no longer be picked anywhere.
+ */
+export const RETIRED_PRODUCT_LINE_LABELS: Record<string, string> = {
+  ROUTER: 'Routers & Networking (retired)',
+  FIREWALL: 'Firewalls (retired)',
+  OT_SHIELD: 'OT Shield (retired)',
+};
+
+export function isProductLine(code: string | null | undefined): code is ProductLine {
+  return !!code && (PRODUCT_LINES as readonly string[]).includes(code);
+}
+
+/** Display name for any product-line code, including retired ones from old records. */
+export function productLineLabel(code: string | null | undefined): string {
+  if (!code) return 'Unknown';
+  if (isProductLine(code)) return PRODUCT_LINE_LABELS[code];
+  return RETIRED_PRODUCT_LINE_LABELS[code] ?? code.replace(/_/g, ' ');
+}
 
 export const PRIORITIES = ['CRITICAL', 'HIGH', 'NORMAL', 'LOW'] as const;
 export type Priority = (typeof PRIORITIES)[number];

@@ -203,7 +203,7 @@ describe('AnexTicket Phase 3 customer requests E2E', () => {
   it('shows the rate card for every product line before booking', async () => {
     const catalog = await http().get('/api/v1/catalog').set(auth(custA.token)).expect(200);
     const lines = catalog.body.data.productLines as Array<{ code: string; issueTypes: unknown[]; rateCard: Array<{ pricePaise: number }> }>;
-    expect(lines.map((l) => l.code)).toEqual(['CCTV', 'ROUTER', 'FIREWALL', 'OT_SHIELD']);
+    expect(lines.map((l) => l.code)).toEqual(['CCTV', 'IAS', 'ACS', 'AFAS']);
     for (const l of lines) {
       expect(l.issueTypes.length).toBeGreaterThan(0);
       expect(l.rateCard.length).toBeGreaterThan(0);
@@ -256,14 +256,14 @@ describe('AnexTicket Phase 3 customer requests E2E', () => {
       .set(auth(custA.token))
       .send(
         ticketBody(siteA2, {
-          productLine: 'ROUTER',
-          issueTypeCode: 'ROUTER_CONFIG_UPDATE',
+          productLine: 'IAS',
+          issueTypeCode: 'IAS_SENSOR_FAULT',
           priorityAnswers: { systemDown: false, securityRisk: true, affectedDevices: 1 },
           preferredSlot: 'ANYTIME',
         }),
       );
     if (res.status !== 201) {
-      throw new Error(`ROUTER issue create failed: ${res.status} ${JSON.stringify(res.body)}`);
+      throw new Error(`IAS issue create failed: ${res.status} ${JSON.stringify(res.body)}`);
     }
     ticket2 = res.body.data.id;
     expect(res.body.data.priority).toBe('HIGH'); // NORMAL raised by the security-risk answer
@@ -271,7 +271,7 @@ describe('AnexTicket Phase 3 customer requests E2E', () => {
     await http().post('/api/v1/tickets').set(auth(custA.token)).send(ticketBody(siteA1, { preferredDate: addDays(today, -1) })).expect(422);
     await http().post('/api/v1/tickets').set(auth(custA.token)).send(ticketBody(siteA1, { preferredDate: addDays(today, 31) })).expect(422);
     await http().post('/api/v1/tickets').set(auth(custA.token)).send(ticketBody(siteA1, { acceptRateCard: false })).expect(422);
-    await http().post('/api/v1/tickets').set(auth(custA.token)).send(ticketBody(siteA1, { issueTypeCode: 'FW_APPLIANCE_DOWN' })).expect(422);
+    await http().post('/api/v1/tickets').set(auth(custA.token)).send(ticketBody(siteA1, { issueTypeCode: 'AFAS_PANEL_FAULT' })).expect(422);
     await http().post('/api/v1/tickets').set(auth(custA.token)).send(ticketBody(siteA2, { deviceId: deviceA1 })).expect(400);
     await http().post('/api/v1/tickets').set(auth(custB.token)).send(ticketBody(siteA1)).expect(404);
     await http().post('/api/v1/tickets').set(auth(custA.token)).set('Idempotency-Key', 'bad key!').send(ticketBody(siteA1)).expect(400);

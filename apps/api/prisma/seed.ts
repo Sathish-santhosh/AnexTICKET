@@ -137,40 +137,42 @@ async function main() {
       ],
     },
     {
-      code: 'ROUTER',
-      name: 'Routers & Networking',
-      description: 'Enterprise routers, core/access switches, Wi-Fi APs, WAN failover & cabling',
+      code: 'IAS',
+      name: 'Intrusion Alarm System',
+      description: 'Burglar alarm panels, PIR and door sensors, glass-break detectors, sirens and keypads',
       sortOrder: 2,
       issues: [
-        { code: 'ROUTER_SITE_OFFLINE', name: 'Complete site network outage', priority: PriorityLevel.CRITICAL },
-        { code: 'ROUTER_WAN_FAILOVER', name: 'WAN / dual-ISP failover fault', priority: PriorityLevel.HIGH },
-        { code: 'ROUTER_CONFIG_UPDATE', name: 'Routing / VLAN configuration update', priority: PriorityLevel.NORMAL },
-        { code: 'SWITCH_PORT_FAULT', name: 'Switch port / PoE failure', priority: PriorityLevel.NORMAL },
-        { code: 'WIFI_COVERAGE_ISSUE', name: 'Access point drop / slow link', priority: PriorityLevel.LOW },
+        { code: 'IAS_PANEL_DOWN', name: 'Alarm panel offline / not arming', priority: PriorityLevel.CRITICAL },
+        { code: 'IAS_SIREN_FAULT', name: 'Siren / hooter not working', priority: PriorityLevel.HIGH },
+        { code: 'IAS_FALSE_ALARM', name: 'Frequent false alarms', priority: PriorityLevel.HIGH },
+        { code: 'IAS_SENSOR_FAULT', name: 'PIR / door contact / glass-break sensor fault', priority: PriorityLevel.NORMAL },
+        { code: 'IAS_NEW_INSTALL', name: 'New zone / sensor installation', priority: PriorityLevel.LOW },
       ],
     },
     {
-      code: 'FIREWALL',
-      name: 'Firewalls & Network Security',
-      description: 'NGFW/UTM appliances, VPN tunnels, IPS/IDS rules, HA cluster & firmware',
+      code: 'ACS',
+      name: 'Access Control & Time Attendance',
+      description: 'Biometric and card readers, door controllers, EM locks, boom barriers and attendance terminals',
       sortOrder: 3,
       issues: [
-        { code: 'FW_APPLIANCE_DOWN', name: 'Firewall appliance down / HA failed', priority: PriorityLevel.CRITICAL },
-        { code: 'FW_VPN_TUNNEL_DOWN', name: 'Site-to-site / SSL VPN tunnel down', priority: PriorityLevel.HIGH },
-        { code: 'FW_POLICY_CHANGE', name: 'Rule / NAT / security policy change', priority: PriorityLevel.NORMAL },
-        { code: 'FW_FIRMWARE_UPGRADE', name: 'Firmware & signature update', priority: PriorityLevel.LOW },
+        { code: 'ACS_DOOR_LOCKED_OUT', name: 'Door not opening / users locked out', priority: PriorityLevel.CRITICAL },
+        { code: 'ACS_READER_FAULT', name: 'Biometric / card reader not responding', priority: PriorityLevel.HIGH },
+        { code: 'ACS_LOCK_FAULT', name: 'EM lock / door controller fault', priority: PriorityLevel.HIGH },
+        { code: 'ACS_ATTENDANCE_SYNC', name: 'Attendance data not syncing', priority: PriorityLevel.NORMAL },
+        { code: 'ACS_USER_ENROLMENT', name: 'User enrolment / access rights update', priority: PriorityLevel.LOW },
       ],
     },
     {
-      code: 'OT_SHIELD',
-      name: 'OT Shield & Industrial Security',
-      description: 'Industrial OT/ICS gateways, SCADA security sensors, rugged switches & air-gap monitoring',
+      code: 'AFAS',
+      name: 'Fire Alarm System',
+      description: 'Fire alarm panels, smoke and heat detectors, manual call points, hooters and loop wiring',
       sortOrder: 4,
       issues: [
-        { code: 'OT_GATEWAY_OFFLINE', name: 'OT Shield gateway offline', priority: PriorityLevel.CRITICAL },
-        { code: 'OT_PROTOCOL_ALERT', name: 'ICS/SCADA anomaly or sensor fault', priority: PriorityLevel.HIGH },
-        { code: 'OT_SEGMENTATION_AUDIT', name: 'Plant network segmentation / commissioning', priority: PriorityLevel.NORMAL },
-        { code: 'OT_PREVENTIVE_CHECK', name: 'OT Shield preventive health check', priority: PriorityLevel.LOW },
+        { code: 'AFAS_PANEL_FAULT', name: 'Fire alarm panel fault / trouble signal', priority: PriorityLevel.CRITICAL },
+        { code: 'AFAS_DETECTOR_FAULT', name: 'Smoke / heat detector fault', priority: PriorityLevel.HIGH },
+        { code: 'AFAS_FALSE_ALARM', name: 'False fire alarm', priority: PriorityLevel.HIGH },
+        { code: 'AFAS_HOOTER_MCP', name: 'Hooter / manual call point not working', priority: PriorityLevel.HIGH },
+        { code: 'AFAS_PREVENTIVE_CHECK', name: 'Preventive maintenance / fire safety check', priority: PriorityLevel.LOW },
       ],
     },
   ];
@@ -204,9 +206,19 @@ async function main() {
     }
   }
 
-  // Deactivate legacy v3 CCTV-only category codes if present from earlier local seeds
+  // Deactivate retired product lines (v3 CCTV-only codes and the v4 network lines).
+  // Rows stay so old tickets keep their history; they just cannot be picked any more.
+  const retiredLines = ['REPAIR', 'INSTALLATION', 'MAINTENANCE', 'ROUTER', 'FIREWALL', 'OT_SHIELD'];
   await prisma.serviceCategory.updateMany({
-    where: { code: { in: ['REPAIR', 'INSTALLATION', 'MAINTENANCE'] } },
+    where: { code: { in: retiredLines } },
+    data: { isActive: false },
+  });
+  await prisma.issueType.updateMany({
+    where: { serviceCategory: { code: { in: retiredLines } } },
+    data: { isActive: false },
+  });
+  await prisma.rateCardItem.updateMany({
+    where: { serviceCategory: { code: { in: retiredLines } } },
     data: { isActive: false },
   });
   await prisma.issueType.updateMany({
@@ -230,37 +242,59 @@ async function main() {
     data: { isActive: false },
   });
 
-  // 4. Device types & OEM brands (AnexGATE ecosystem + multi-vendor field gear)
-  for (const [code, name] of [
-    ['CAMERA_IP', 'IP / Dome / Bullet Camera'],
-    ['CAMERA_PTZ', 'PTZ Camera'],
-    ['DVR_NVR', 'DVR / NVR Recorder'],
-    ['ROUTER', 'Enterprise Router'],
-    ['SWITCH_MANAGED', 'Managed / PoE Switch'],
-    ['WIFI_AP', 'Wireless Access Point'],
-    ['FIREWALL_NGFW', 'NGFW / UTM Firewall'],
-    ['OT_SHIELD_GATEWAY', 'OT Shield Industrial Gateway'],
-    ['OT_SENSOR', 'OT / SCADA Security Sensor'],
-    ['SMPS_UPS', 'Power Supply (SMPS / UPS)'],
-    ['CABLING', 'Structured Cabling & Fiber'],
+  // 4. Device types (tagged with their product line) & OEM brands
+  for (const [code, name, line] of [
+    ['CAMERA_IP', 'IP / Dome / Bullet Camera', 'CCTV'],
+    ['CAMERA_PTZ', 'PTZ Camera', 'CCTV'],
+    ['DVR_NVR', 'DVR / NVR Recorder', 'CCTV'],
+    ['IAS_CONTROL_PANEL', 'Intrusion Alarm Control Panel', 'IAS'],
+    ['IAS_KEYPAD', 'Alarm Keypad', 'IAS'],
+    ['IAS_MOTION_SENSOR', 'PIR / Motion Sensor', 'IAS'],
+    ['IAS_DOOR_CONTACT', 'Magnetic Door / Window Contact', 'IAS'],
+    ['IAS_GLASS_BREAK', 'Glass-break Detector', 'IAS'],
+    ['IAS_SIREN', 'Siren / Strobe', 'IAS'],
+    ['ACS_BIOMETRIC', 'Biometric / Face Reader', 'ACS'],
+    ['ACS_CARD_READER', 'RFID / Card Reader', 'ACS'],
+    ['ACS_CONTROLLER', 'Door Access Controller', 'ACS'],
+    ['ACS_EM_LOCK', 'EM Lock / Electric Strike', 'ACS'],
+    ['ACS_TA_TERMINAL', 'Time Attendance Terminal', 'ACS'],
+    ['ACS_BARRIER', 'Boom Barrier / Turnstile', 'ACS'],
+    ['AFAS_CONTROL_PANEL', 'Fire Alarm Control Panel', 'AFAS'],
+    ['AFAS_SMOKE_DETECTOR', 'Smoke Detector', 'AFAS'],
+    ['AFAS_HEAT_DETECTOR', 'Heat Detector', 'AFAS'],
+    ['AFAS_MCP', 'Manual Call Point', 'AFAS'],
+    ['AFAS_HOOTER', 'Hooter / Sounder Strobe', 'AFAS'],
+    ['AFAS_RESPONSE_INDICATOR', 'Response Indicator', 'AFAS'],
+    ['SMPS_UPS', 'Power Supply (SMPS / UPS)', null],
+    ['CABLING', 'Structured Cabling & Fiber', null],
   ] as const) {
     await prisma.deviceType.upsert({
       where: { code },
-      update: { name },
-      create: { id: newId(), code, name },
+      update: { name, serviceCategoryCode: line, isActive: true },
+      create: { id: newId(), code, name, serviceCategoryCode: line },
     });
   }
+  await prisma.deviceType.updateMany({
+    where: { code: { in: ['ROUTER', 'SWITCH_MANAGED', 'WIFI_AP', 'FIREWALL_NGFW', 'OT_SHIELD_GATEWAY', 'OT_SENSOR'] } },
+    data: { isActive: false },
+  });
 
   for (const [code, name] of [
     ['ANEXGATE', 'AnexGATE'],
     ['ANEXSECURE', 'AnexSECURE'],
-    ['OT_SHIELD', 'OT Shield'],
     ['HIKVISION', 'Hikvision'],
     ['CP_PLUS', 'CP Plus'],
     ['DAHUA', 'Dahua'],
-    ['CISCO', 'Cisco'],
-    ['FORTINET', 'Fortinet'],
-    ['MIKROTIK', 'MikroTik'],
+    ['HONEYWELL', 'Honeywell'],
+    ['BOSCH', 'Bosch'],
+    ['SIEMENS', 'Siemens'],
+    ['NOTIFIER', 'Notifier'],
+    ['RAVEL', 'Ravel'],
+    ['DSC', 'DSC'],
+    ['TEXECOM', 'Texecom'],
+    ['ZKTECO', 'ZKTeco'],
+    ['ESSL', 'eSSL'],
+    ['MATRIX', 'Matrix'],
     ['OTHER', 'Other / Generic'],
   ] as const) {
     await prisma.brand.upsert({
@@ -529,12 +563,15 @@ async function main() {
     ['CCTV', 'CCTV_VISIT', 'Site visit and diagnosis', 'Engineer visit, fault diagnosis and up to 30 minutes of work', 'VISIT', 49900, 1],
     ['CCTV', 'CCTV_LABOUR_HOUR', 'Additional labour', 'Each extra hour after the first 30 minutes', 'HOUR', 39900, 2],
     ['CCTV', 'CCTV_CAMERA_POINT', 'New camera point', 'Mounting, cabling up to 20 m and configuration (camera extra)', 'ITEM', 89900, 3],
-    ['ROUTER', 'ROUTER_VISIT', 'Site visit and diagnosis', 'Engineer visit, link and configuration check', 'VISIT', 59900, 1],
-    ['ROUTER', 'ROUTER_LABOUR_HOUR', 'Additional labour', 'Each extra hour after the first 30 minutes', 'HOUR', 49900, 2],
-    ['FIREWALL', 'FIREWALL_VISIT', 'Site visit and diagnosis', 'Engineer visit, appliance and policy health check', 'VISIT', 99900, 1],
-    ['FIREWALL', 'FIREWALL_LABOUR_HOUR', 'Additional labour', 'Each extra hour after the first 30 minutes', 'HOUR', 79900, 2],
-    ['OT_SHIELD', 'OT_SHIELD_VISIT', 'Site visit and diagnosis', 'Certified OT engineer visit and gateway health check', 'VISIT', 149900, 1],
-    ['OT_SHIELD', 'OT_SHIELD_LABOUR_HOUR', 'Additional labour', 'Each extra hour after the first 30 minutes', 'HOUR', 119900, 2],
+    ['IAS', 'IAS_VISIT', 'Site visit and diagnosis', 'Engineer visit, alarm panel and zone health check', 'VISIT', 49900, 1],
+    ['IAS', 'IAS_LABOUR_HOUR', 'Additional labour', 'Each extra hour after the first 30 minutes', 'HOUR', 39900, 2],
+    ['IAS', 'IAS_SENSOR_POINT', 'New sensor point', 'Mounting, wiring and zone programming (sensor extra)', 'ITEM', 69900, 3],
+    ['ACS', 'ACS_VISIT', 'Site visit and diagnosis', 'Engineer visit, reader, lock and controller check', 'VISIT', 59900, 1],
+    ['ACS', 'ACS_LABOUR_HOUR', 'Additional labour', 'Each extra hour after the first 30 minutes', 'HOUR', 49900, 2],
+    ['ACS', 'ACS_DOOR_SETUP', 'New door setup', 'Reader, lock and exit switch install with controller wiring (hardware extra)', 'ITEM', 149900, 3],
+    ['AFAS', 'AFAS_VISIT', 'Site visit and diagnosis', 'Engineer visit, fire panel and loop health check', 'VISIT', 59900, 1],
+    ['AFAS', 'AFAS_LABOUR_HOUR', 'Additional labour', 'Each extra hour after the first 30 minutes', 'HOUR', 49900, 2],
+    ['AFAS', 'AFAS_DETECTOR_POINT', 'New detector point', 'Mounting, loop wiring and panel programming (detector extra)', 'ITEM', 79900, 3],
   ];
   for (const [categoryCode, code, name, description, unit, pricePaise, sortOrder] of rateCard) {
     const category = await prisma.serviceCategory.findUnique({ where: { code: categoryCode } });
@@ -726,7 +763,7 @@ async function main() {
     });
 
     // Phase 4a allocation demo (idempotent):
-    //  - Sentinel Vision (Tier A): T Nagar coverage 25 km, CCTV + ROUTER, one verified CCTV engineer -> eligible
+    //  - Sentinel Vision (Tier A): T Nagar coverage 25 km, CCTV + IAS, one verified CCTV engineer -> eligible
     //  - Kavach Eye (Tier B): Velachery coverage 10 km, CCTV, no verified engineer -> shown as ineligible
     await prisma.partner.updateMany({
       where: { id: partnerA.id, pincode: null },
@@ -749,7 +786,7 @@ async function main() {
     }
     const demoServices = [
       { partnerId: partnerA.id, serviceCategoryCode: 'CCTV', experienceYears: 8 },
-      { partnerId: partnerA.id, serviceCategoryCode: 'ROUTER', experienceYears: 5 },
+      { partnerId: partnerA.id, serviceCategoryCode: 'IAS', experienceYears: 5 },
       { partnerId: partnerB.id, serviceCategoryCode: 'CCTV', experienceYears: 4 },
     ];
     for (const s of demoServices) {

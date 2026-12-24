@@ -1,6 +1,6 @@
 # AnexTicket — AnexGATE / AnexSECURE Unified Product Support Platform
 
-Enterprise multi-product support & all-India field operations platform covering **CCTV, Routers, Firewalls, and OT Shield** under **AnexGATE / AnexSECURE**.
+Enterprise multi-product support & all-India field operations platform covering **CCTV, Intrusion Alarm (IAS), Access Control & Time Attendance (ACS), and Fire Alarm (AFAS)** under **AnexGATE / AnexSECURE**.
 
 - **Authoritative Flow Spec (v4.0):** [`docs/ANEXTICKET_V4_FLOW_SPEC.md`](./docs/ANEXTICKET_V4_FLOW_SPEC.md) — **Admin-first triage & partner allocation** with strict customer white-labeling (customers never see intermediate Partner/Vendor companies).
 - **Design Pack Archive:** [`CCTV_Platform_Project_Pack/`](./CCTV_Platform_Project_Pack/) (v3.1 + v4.0 amendment notices).
@@ -43,7 +43,7 @@ AnexTicket/
   - **Anti-enumeration Password Reset:** Generic response, HMAC-hashed 6-digit code in Valkey (10 min TTL), max 5 attempts, and atomic `sessionEpoch` increment + session revocation on reset.
 - **Full Onboarding & Partner Approval Gate:**
   - **Customer Self-Registration (`customer_profiles`):** Individual/Business toggle (conditional Company Name & optional GSTIN), OTP-verified mobile, optional email/password, full primary service address & pincode, preferred language (**English + all 22 Eighth Schedule Indian languages**), and DPDP Act 2023 consent.
-  - **Partner Self-Registration:** Full organization details, entity type, contact, GSTIN/PAN, office address, product categories (`CCTV`, `ROUTER`, `FIREWALL`, `OT_SHIELD`), radius (`10/25/50 km`), and team size. Saved as **`PENDING_REVIEW`** with **no session issued**; login is blocked (`403 PARTNER_PENDING_APPROVAL`) until Admin approves.
+  - **Partner Self-Registration:** Full organization details, entity type, contact, GSTIN/PAN, office address, product categories (`CCTV`, `IAS`, `ACS`, `AFAS`), radius (`10/25/50 km`), and team size. Saved as **`PENDING_REVIEW`** with **no session issued**; login is blocked (`403 PARTNER_PENDING_APPROVAL`) until Admin approves.
   - **Admin Partner Console (`/partners`):** Filter by status (`ALL`, `PENDING_REVIEW`, `APPROVED`, `REJECTED`), approve with Tier & capacity, reject with reason (revoking active sessions), or **create a Partner directly (auto-approved immediately)**.
 - **Phone Input & OTP Delivery:**
   - Reusable `PhoneInput` with **245 countries** (`India +91` default), offline SVG flags (`country-flag-icons`), searchable/scrollable dropdown (`data-lenis-prevent`), and E.164 validation.

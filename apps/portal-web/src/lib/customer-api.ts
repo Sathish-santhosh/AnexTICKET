@@ -19,6 +19,7 @@ import type {
   CustomerSiteUpdateInput,
   CustomerTicketDetail,
   CustomerTicketSummary,
+  DeviceImportResult,
   Paginated,
   ProductLine,
   SiteContactInput,
@@ -156,6 +157,44 @@ export function useRemoveDevice() {
   return useSiteMutation(async (deviceId: string) =>
     (await apiRequest<{ removed: true }>(`/customers/me/devices/${deviceId}`, { method: 'DELETE' })).data,
   );
+}
+
+// --- Bulk product upload (.xlsx / .csv) -------------------------------------
+
+const importRequest = async (file: File, dryRun: boolean) => {
+  const body = new FormData();
+  body.append('file', file);
+  return (await apiRequest<DeviceImportResult>(`/customers/me/devices/import?dryRun=${dryRun}`, { method: 'POST', body })).data;
+};
+
+/** Checks the file and returns every row with its status; saves nothing. */
+export function usePreviewDeviceImport() {
+  return useMutation({ mutationFn: (file: File) => importRequest(file, true) });
+}
+
+/** Saves the valid rows of the file; rows with errors or duplicate serials are skipped. */
+export function useCommitDeviceImport() {
+  return useSiteMutation((file: File) => importRequest(file, false));
+}
+
+/** Excel template with the customer's own sites, device types and brands as dropdowns. */
+export async function downloadDeviceImportTemplate(): Promise<void> {
+  const t = (
+    await apiRequest<{ fileName: string; contentBase64: string; mimeType: string }>('/customers/me/devices/import/template')
+  ).data;
+  const bytes = Uint8Array.from(atob(t.contentBase64), (c) => c.charCodeAt(0));
+  saveBlob(new Blob([bytes], { type: t.mimeType }), t.fileName);
+}
+
+export function saveBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 // --- Catalog (product lines, issue types, rate card) ------------------------

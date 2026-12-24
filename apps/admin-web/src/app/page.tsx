@@ -9,14 +9,14 @@ import {
   Building2,
   Camera,
   CheckCircle2,
-  Cpu,
+  Fingerprint,
   Flame,
   Layers,
   MapPin,
   Maximize2,
   Minimize2,
   RotateCcw,
-  Router as RouterIcon,
+  Siren,
   Users,
   Wrench,
 } from 'lucide-react';
@@ -88,23 +88,23 @@ const CATEGORY_META: Record<
     color: 'var(--navy-m)',
     bg: 'var(--navy-50)',
   },
-  ROUTER: {
-    label: 'Routers & Networking',
-    icon: RouterIcon,
+  IAS: {
+    label: 'Intrusion Alarm System',
+    icon: Siren,
     color: 'var(--teal)',
     bg: 'var(--teal-50)',
   },
-  FIREWALL: {
-    label: 'Firewalls & Security',
+  ACS: {
+    label: 'Access Control & Time Attendance',
+    icon: Fingerprint,
+    color: 'var(--orange)',
+    bg: 'var(--orange-50)',
+  },
+  AFAS: {
+    label: 'Fire Alarm System',
     icon: Flame,
     color: 'var(--red)',
     bg: 'var(--red-50)',
-  },
-  OT_SHIELD: {
-    label: 'OT Shield & ICS',
-    icon: Cpu,
-    color: 'var(--orange)',
-    bg: 'var(--orange-50)',
   },
 };
 

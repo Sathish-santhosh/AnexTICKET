@@ -11,10 +11,11 @@ import {
   Put,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import {
   confirmDocumentUploadSchema,
-  createEngineerSchema,
+  createEngineerProfileSchema,
   partnerCoverageCreateSchema,
   partnerServicesUpdateSchema,
   presignEngineerDocumentSchema,
@@ -138,13 +139,26 @@ export class PartnerSelfController {
   @Post('engineers')
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions('engineer:manage_own_partner')
-  @ApiOperation({ summary: 'Add a field engineer (masked Aadhaar last 4, generates AXE ID & login user)' })
+  @ApiOperation({ summary: 'Add a field engineer with KYC (Aadhaar + bank encrypted, last 4 shown), generates AXE ID & login user' })
   async createEngineer(
     @CurrentUser() user: AuthenticatedPrincipal,
-    @Body(new ZodValidationPipe(createEngineerSchema)) body: z.infer<typeof createEngineerSchema>,
+    @Body(new ZodValidationPipe(createEngineerProfileSchema)) body: z.output<typeof createEngineerProfileSchema>,
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.partners.createEngineer(this.requirePartnerId(user), body, user.userId, meta);
+  }
+
+  @Post('engineers/:engId/onboarding-email')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @RequirePermissions('engineer:manage_own_partner')
+  @ApiOperation({ summary: 'Resend the onboarding email with a new temporary password (only before the engineer sets their own)' })
+  async resendEngineerOnboarding(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('engId', ParseUUIDPipe) engId: string,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.partners.resendEngineerOnboarding(this.requirePartnerId(user), engId, user.userId, meta);
   }
 
   @Post('engineers/:engId/documents/presign')

@@ -8,6 +8,8 @@ export interface AuthenticatedPrincipal {
   permissions: PermissionCode[];
   sessionEpoch: number;
   sessionId?: string;
+  /** Signed in with a temporary password; only password-change endpoints are open. */
+  mustChangePassword?: boolean;
 }
 
 export interface RequestMeta {

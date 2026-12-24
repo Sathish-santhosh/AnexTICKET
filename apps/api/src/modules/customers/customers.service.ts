@@ -11,6 +11,7 @@ import {
   CustomerSiteInput,
   CustomerSiteUpdateInput,
   OPEN_TICKET_STATUSES,
+  isProductLine,
   ProductLine,
   RateCardItemDto,
   SiteContactDto,
@@ -24,7 +25,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 
 const MAX_SITES_PER_CUSTOMER = 50;
-const MAX_DEVICES_PER_CUSTOMER = 500;
+export const MAX_DEVICES_PER_CUSTOMER = 500;
 const MAX_CONTACTS_PER_SITE = 5;
 
 const siteInclude = {
@@ -34,7 +35,7 @@ const siteInclude = {
 
 const deviceInclude = {
   site: { select: { label: true } },
-  deviceType: { select: { id: true, code: true, name: true } },
+  deviceType: { select: { id: true, code: true, name: true, serviceCategoryCode: true } },
   brand: { select: { id: true, code: true, name: true } },
 } satisfies Prisma.CustomerDeviceInclude;
 
@@ -64,7 +65,12 @@ export function toDeviceDto(d: DeviceRow): CustomerDeviceDto {
     id: d.id,
     siteId: d.siteId,
     siteLabel: d.site.label,
-    deviceType: d.deviceType,
+    deviceType: {
+      id: d.deviceType.id,
+      code: d.deviceType.code,
+      name: d.deviceType.name,
+      productLine: d.deviceType.serviceCategoryCode,
+    },
     brand: d.brand,
     model: d.model,
     serialNo: d.serialNo,
@@ -635,7 +641,7 @@ export class CustomersService {
       this.prisma.deviceType.findMany({
         where: { isActive: true },
         orderBy: { name: 'asc' },
-        select: { id: true, code: true, name: true },
+        select: { id: true, code: true, name: true, serviceCategoryCode: true },
       }),
       this.prisma.brand.findMany({
         where: { isActive: true },
@@ -655,7 +661,12 @@ export class CustomersService {
         })),
         rateCard: c.rateCardItems.map(toRateCardDto),
       })),
-      deviceTypes,
+      deviceTypes: deviceTypes.map((t) => ({
+        id: t.id,
+        code: t.code,
+        name: t.name,
+        productLine: isProductLine(t.serviceCategoryCode) ? t.serviceCategoryCode : null,
+      })),
       brands,
     };
   }

@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { BadgeCheck, Building2, FileText, Mail, Phone, Settings, ShieldAlert, Wrench } from 'lucide-react';
-import { ErrorNote, formatDate, PRODUCT_LINE_META } from '@/components/portal-ui';
+import { ErrorNote, formatDate, productLineMeta } from '@/components/portal-ui';
 import { Skeleton } from '@/components/skeleton';
 import { useEngineerProfile } from '@/lib/engineer-api';
 
@@ -113,14 +113,14 @@ export function EngineerProfileView({ enabled }: { enabled: boolean }) {
           ) : (
             <ul className="mt-3 space-y-2">
               {p.skills.map((s) => {
-                const meta = PRODUCT_LINE_META[s.productLine];
-                const Icon = meta?.icon ?? Wrench;
+                const meta = productLineMeta(s.productLine);
+                const Icon = meta.icon ?? Wrench;
                 return (
                   <li key={s.productLine} className="flex items-center gap-3">
-                    <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${meta?.tile ?? 'bg-navy-50 text-navy-900'}`}>
+                    <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${meta.tile}`}>
                       <Icon className="h-4 w-4" />
                     </span>
-                    <span className="text-sm font-semibold text-ink-950">{meta?.label ?? s.productLine}</span>
+                    <span className="text-sm font-semibold text-ink-950">{meta.label}</span>
                     <span className="ml-auto text-xs font-semibold text-ink-500">{s.level.charAt(0) + s.level.slice(1).toLowerCase()}</span>
                   </li>
                 );

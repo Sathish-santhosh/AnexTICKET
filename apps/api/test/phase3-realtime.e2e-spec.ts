@@ -155,9 +155,9 @@ describe('AnexTicket Phase 3 live updates and notifications E2E', () => {
         .set(auth(cust.token))
         .send({
           siteId,
-          productLine: 'FIREWALL',
-          issueTypeCode: 'FW_VPN_TUNNEL_DOWN',
-          description: 'Branch VPN tunnel to head office is down.',
+          productLine: 'AFAS',
+          issueTypeCode: 'AFAS_DETECTOR_FAULT',
+          description: 'Smoke detectors on the second floor show a fault.',
           priorityAnswers: { systemDown: false, securityRisk: false, affectedDevices: 1 },
           preferredDate: todayInIndia(),
           acceptRateCard: true,
@@ -170,7 +170,7 @@ describe('AnexTicket Phase 3 live updates and notifications E2E', () => {
       expect(c).toMatchObject({ ticketId, ticketNo, status: 'ADMIN_TRIAGE', statusLabel: 'AnexSECURE team reviewing your request' });
       for (const key of CUSTOMER_FORBIDDEN_TICKET_KEYS) expect(Object.keys(c)).not.toContain(key);
       const a = await adminFeed.waitFor((p) => p.ticketId === ticketId);
-      expect(a).toMatchObject({ ticketId, eventType: 'CREATED', productLine: 'FIREWALL', priority: 'HIGH' });
+      expect(a).toMatchObject({ ticketId, eventType: 'CREATED', productLine: 'AFAS', priority: 'HIGH' });
 
       await new Promise((r) => setTimeout(r, 600));
       expect(leaked).toEqual([]);

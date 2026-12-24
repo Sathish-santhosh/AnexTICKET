@@ -71,3 +71,20 @@ export function useChangePassword() {
     mutationFn: (input: ChangePasswordInput) => send<{ signedOut: true }>('/account/password', 'POST', input),
   });
 }
+
+/** Delivery result returned after adding an engineer or resending the invite (no password). */
+export interface EngineerOnboardingEmailResult {
+  sent: boolean;
+  email: string;
+  expiresAt: string;
+}
+
+/** Emails a fresh temporary password to an engineer who has not set their own password yet. */
+export function useResendEngineerOnboarding() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (engineerId: string) =>
+      send<EngineerOnboardingEmailResult>(`/partner/me/engineers/${engineerId}/onboarding-email`, 'POST', {}),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: partnerSelfKeys.dashboard }),
+  });
+}

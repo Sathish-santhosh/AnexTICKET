@@ -86,7 +86,15 @@ export class PartnerInsightsService {
           phone: true,
           verificationStatus: true,
           isActive: true,
-          user: { select: { status: true } },
+          createdAt: true,
+          // KYC presence only (never the encrypted values)
+          dateOfBirth: true,
+          addressLine: true,
+          emergencyContactPhone: true,
+          aadhaarHash: true,
+          bankAccountLast4: true,
+          onboardingEmailSentAt: true,
+          user: { select: { status: true, mustChangePassword: true, passwordHash: true } },
           skills: { select: { serviceCategoryCode: true } },
         },
         orderBy: { fullName: 'asc' },
@@ -182,6 +190,11 @@ export class PartnerInsightsService {
       ratingAvg: round1(ratings.get(e.id)?._avg.ratingStars ?? null),
       ratingCount: ratings.get(e.id)?._count.ratingStars ?? 0,
       lastCompletedAt: total.get(e.id)?._max.completedAt?.toISOString() ?? null,
+      profileComplete: Boolean(e.dateOfBirth && e.addressLine && e.emergencyContactPhone && e.aadhaarHash && e.bankAccountLast4),
+      createdAt: e.createdAt.toISOString(),
+      // Only whether a password exists is read, never the hash itself
+      loginPending: e.user.mustChangePassword || !e.user.passwordHash,
+      onboardingEmailSentAt: e.onboardingEmailSentAt?.toISOString() ?? null,
     }));
     const workforce = engineerRows.filter((e) => e.isActive && e.verificationStatus === 'VERIFIED');
     const busyCount = workforce.filter((e) => e.activeJobs > 0).length;

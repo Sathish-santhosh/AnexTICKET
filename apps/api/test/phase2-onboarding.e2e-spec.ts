@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { INestApplication, VersioningType } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DocumentReviewStatus, DocumentScanStatus, PartnerDocumentType } from '@prisma/client';
@@ -8,9 +9,14 @@ import { AppModule } from '../src/app.module';
 import { hmacSha256Hex } from '../src/common/crypto/crypto.util';
 import { generateTotpCode } from '../src/common/crypto/totp.util';
 import { newId } from '../src/common/utils/uuid';
+import { BrevoEmailService } from '../src/modules/notifications/brevo-email.service';
+
 import { DocumentExpiryJob } from '../src/modules/partners/document-expiry.job';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { RedisService } from '../src/redis/redis.service';
+import { engineerKyc } from './helpers/kyc';
+
+type SendEmailInput = Parameters<BrevoEmailService['sendEmail']>[0];
 
 const SEED_PASSWORD = process.env.SEED_DEMO_PASSWORD || 'AnexTicket@2027!';
 const SEED_TOTP_SECRET =
@@ -34,6 +40,7 @@ const RLS_TABLES = [
   'engineers',
   'engineer_documents',
   'engineer_skills',
+  'partner_certificates',
 ] as const;
 
 async function uploadToLocalStack(
@@ -98,7 +105,8 @@ describe('AnexTicket Phase 2 Partner Onboarding E2E (S3 + KYB + Financials + RLS
   const partnerBCompany = `AnexPhase2 TenantB LLP ${suffix}`;
   const engPhone = `+91984${suffix}`;
   const engEmail = `p2.eng.${suffix}@example.com`;
-  const engPassword = 'EngineerPass@2027!';
+  const engPassword = 'EngineerPass@2027!'; // chosen by the engineer after the temporary one
+  const engKyc = engineerKyc(`${suffix}1`);
 
   let partnerId = '';
   let partnerBId = '';
@@ -198,7 +206,7 @@ describe('AnexTicket Phase 2 Partner Onboarding E2E (S3 + KYB + Financials + RLS
         city: 'Bengaluru',
         state: 'Karnataka',
         pincode: '560001',
-        serviceCategories: ['CCTV', 'FIREWALL'],
+        serviceCategories: ['CCTV', 'AFAS'],
         maxRadiusKm: 25,
         teamSize: 5,
         acceptTerms: true,
@@ -220,7 +228,7 @@ describe('AnexTicket Phase 2 Partner Onboarding E2E (S3 + KYB + Financials + RLS
         city: 'Bengaluru',
         state: 'Karnataka',
         pincode: '560001',
-        serviceCategories: ['ROUTER'],
+        serviceCategories: ['IAS'],
         maxRadiusKm: 10,
         teamSize: 2,
         acceptTerms: true,
@@ -403,7 +411,7 @@ describe('AnexTicket Phase 2 Partner Onboarding E2E (S3 + KYB + Financials + RLS
       .send({
         services: [
           { serviceCategoryCode: 'CCTV', experienceYears: 4 },
-          { serviceCategoryCode: 'FIREWALL', experienceYears: 2 },
+          { serviceCategoryCode: 'AFAS', experienceYears: 2 },
         ],
       })
       .expect(200);
@@ -499,11 +507,60 @@ describe('AnexTicket Phase 2 Partner Onboarding E2E (S3 + KYB + Financials + RLS
       .send({ decision: 'APPROVED' })
       .expect(200);
 
-    await request(app.getHttpServer())
+    // Capture outgoing mail (NODE_ENV=test would otherwise skip sending)
+    const sentMail: SendEmailInput[] = [];
+    const sendSpy = jest.spyOn(app.get(BrevoEmailService), 'sendEmail').mockImplementation(async (input) => {
+      sentMail.push(input);
+      return { sent: true, provider: 'smtp' };
+    });
+
+    const approveRes = await request(app.getHttpServer())
       .post(`/api/v1/admin/partners/${partnerId}/approve`)
       .set('Authorization', `Bearer ${verifyOfficerToken}`)
       .send({ tier: 'B', maxOpenTickets: 15, maxRadiusKm: 25 })
       .expect(200);
+
+    // Approval issues a signed Authorized Partner certificate and attaches it to the email
+    const cert = approveRes.body.data.certificate;
+    expect(cert).toMatchObject({ status: 'VALID', signed: true, tier: 'B' });
+    expect(cert.certificateNo).toMatch(/^AXS-AP-\d{4}-[A-Z2-9]{8}$/);
+    expect(cert.sha256).toMatch(/^[0-9a-f]{64}$/);
+    const approvalMail = sentMail.find((m) => m.subject.includes('Approved'));
+    expect(approvalMail?.attachments?.[0]?.name).toBe(`AnexSECURE-Authorized-Partner-${cert.certificateNo}.pdf`);
+    const attached = approvalMail!.attachments![0].content;
+    expect(attached.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(createHash('sha256').update(attached).digest('hex')).toBe(cert.sha256);
+    expect(approvalMail?.textContent).toContain(cert.certificateNo);
+
+    // Stored: admin list + presigned download that serves the same bytes
+    const adminCerts = await request(app.getHttpServer())
+      .get(`/api/v1/admin/partners/${partnerId}/certificates`)
+      .set('Authorization', `Bearer ${verifyOfficerToken}`)
+      .expect(200);
+    expect(adminCerts.body.data).toHaveLength(1);
+    const dl = await request(app.getHttpServer())
+      .get(`/api/v1/admin/partners/${partnerId}/certificates/${cert.id}/download`)
+      .set('Authorization', `Bearer ${verifyOfficerToken}`)
+      .expect(200);
+    const stored = Buffer.from(await (await fetch(dl.body.data.url)).arrayBuffer());
+    expect(createHash('sha256').update(stored).digest('hex')).toBe(cert.sha256);
+
+    // Public verify page data (no auth); unknown token is a 404
+    const verifyToken = String(cert.verifyUrl).split('/').pop();
+    const pub = await request(app.getHttpServer()).get(`/api/v1/verify/partner-certificates/${verifyToken}`).expect(200);
+    expect(pub.body.data).toMatchObject({ certificateNo: cert.certificateNo, status: 'VALID', signed: true });
+    expect(pub.body.data.productLines.map((l: { code: string }) => l.code)).toEqual(expect.arrayContaining(['CCTV']));
+    await request(app.getHttpServer()).get('/api/v1/verify/partner-certificates/does-not-exist-000000').expect(404);
+
+    // Re-issue replaces the old certificate; the old QR now reports SUPERSEDED
+    const reissued = await request(app.getHttpServer())
+      .post(`/api/v1/admin/partners/${partnerId}/certificates`)
+      .set('Authorization', `Bearer ${verifyOfficerToken}`)
+      .send({})
+      .expect(201);
+    expect(reissued.body.data.certificateNo).not.toBe(cert.certificateNo);
+    const oldPub = await request(app.getHttpServer()).get(`/api/v1/verify/partner-certificates/${verifyToken}`).expect(200);
+    expect(oldPub.body.data.status).toBe('SUPERSEDED');
 
     // Now Partner logs in normally to operational desk
     const pLogin = await request(app.getHttpServer())
@@ -511,6 +568,22 @@ describe('AnexTicket Phase 2 Partner Onboarding E2E (S3 + KYB + Financials + RLS
       .send({ identifier: partnerEmail, password: 'PartnerPass@2027!', portal: 'PARTNER' })
       .expect(200);
     const partnerAccessToken = pLogin.body.data.accessToken as string;
+
+    // Partner sees its own certificates (newest first) and can download them
+    const ownCerts = await request(app.getHttpServer())
+      .get('/api/v1/partner/me/certificates')
+      .set('Authorization', `Bearer ${partnerAccessToken}`)
+      .expect(200);
+    expect(ownCerts.body.data.map((c: { status: string }) => c.status)).toEqual(['VALID', 'SUPERSEDED']);
+    await request(app.getHttpServer())
+      .get(`/api/v1/partner/me/certificates/${ownCerts.body.data[0].id}/download`)
+      .set('Authorization', `Bearer ${partnerAccessToken}`)
+      .expect(200);
+    // ...but not another partner's certificate download through the admin route
+    await request(app.getHttpServer())
+      .get(`/api/v1/admin/partners/${partnerId}/certificates`)
+      .set('Authorization', `Bearer ${partnerAccessToken}`)
+      .expect(403);
 
     // Add field engineer (masked Aadhaar last 4 only, generates AXE- ID)
     const engRes = await request(app.getHttpServer())
@@ -520,15 +593,21 @@ describe('AnexTicket Phase 2 Partner Onboarding E2E (S3 + KYB + Financials + RLS
         fullName: 'Rohan Kulkarni',
         phone: engPhone,
         email: engEmail,
-        password: engPassword,
         employeeCode: `E-${suffix}`,
-        aadhaarLast4: '4321',
         skills: ['CCTV'],
+        ...engKyc,
       })
       .expect(201);
     engineerId = engRes.body.data.id;
     expect(engRes.body.data.anexEngineerId).toMatch(/^AXE-/);
-    expect(engRes.body.data.aadhaarLast4).toBe('4321');
+    expect(engRes.body.data.aadhaarLast4).toBe(String(engKyc.aadhaarNumber).slice(-4));
+    expect(engRes.body.data.onboardingEmail).toMatchObject({ sent: true, email: engEmail });
+    expect(engRes.body.data).not.toHaveProperty('passwordHash');
+    const onboardingMail = sentMail.find((m) => m.to.includes(engEmail));
+    expect(onboardingMail?.htmlContent).toContain('/engineer/welcome?login=');
+    const tempPassword = /Temporary password: (\S+)/.exec(onboardingMail?.textContent ?? '')?.[1] ?? '';
+    expect(tempPassword).toHaveLength(12);
+    sendSpy.mockRestore();
 
     // Admin verifies engineer
     await request(app.getHttpServer())
@@ -537,12 +616,48 @@ describe('AnexTicket Phase 2 Partner Onboarding E2E (S3 + KYB + Financials + RLS
       .send({ decision: 'VERIFIED' })
       .expect(200);
 
-    // Engineer signs in seamlessly on Customer/Engineer PORTAL
+    // First sign-in with the emailed temporary password: only /auth/me and password change are allowed
+    const tempLogin = await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ identifier: engEmail, password: tempPassword, portal: 'PORTAL' })
+      .expect(200);
+    expect(tempLogin.body.data.user.mustChangePassword).toBe(true);
+    const tempToken = tempLogin.body.data.accessToken as string;
+    const blocked = await request(app.getHttpServer())
+      .get('/api/v1/engineer/me/profile')
+      .set('Authorization', `Bearer ${tempToken}`)
+      .expect(403);
+    expect(blocked.body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+    await request(app.getHttpServer()).get('/api/v1/auth/me').set('Authorization', `Bearer ${tempToken}`).expect(200);
+    await request(app.getHttpServer())
+      .post('/api/v1/account/password')
+      .set('Authorization', `Bearer ${tempToken}`)
+      .send({ currentPassword: tempPassword, newPassword: engPassword })
+      .expect(200);
+
+    // Temporary password no longer works; the engineer's own one does, with full access
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/login')
+      .send({ identifier: engEmail, password: tempPassword, portal: 'PORTAL' })
+      .expect(401);
     const engLogin = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ identifier: engEmail, password: engPassword, portal: 'PORTAL' })
       .expect(200);
     expect(engLogin.body.data.user.userType).toBe('ENGINEER');
+    expect(engLogin.body.data.user.mustChangePassword).toBe(false);
+    await request(app.getHttpServer())
+      .get('/api/v1/engineer/me/profile')
+      .set('Authorization', `Bearer ${engLogin.body.data.accessToken}`)
+      .expect(200);
+
+    // Invite cannot be re-sent once the engineer has set a password
+    const resend = await request(app.getHttpServer())
+      .post(`/api/v1/partner/me/engineers/${engineerId}/onboarding-email`)
+      .set('Authorization', `Bearer ${partnerAccessToken}`)
+      .send({})
+      .expect(409);
+    expect(resend.body.error.code).toBe('ENGINEER_ALREADY_ONBOARDED');
 
     // Add one approved doc expiring in 10 days + one expired mandatory doc, then run expiry job
     const refDate = new Date();
@@ -605,7 +720,7 @@ describe('AnexTicket Phase 2 Partner Onboarding E2E (S3 + KYB + Financials + RLS
     expect(updatedPartner?.documentsValid).toBe(false);
   });
 
-  it('enforces PostgreSQL RLS (app.partner_id) under app_rw across ALL 10 new partner-scoped tables', async () => {
+  it('enforces PostgreSQL RLS (app.partner_id) under app_rw across ALL partner-scoped tables', async () => {
     for (const table of RLS_TABLES) {
       const counts = await prisma.$transaction(async (tx) => {
         await tx.$executeRawUnsafe('SET LOCAL ROLE app_rw');

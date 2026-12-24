@@ -132,8 +132,8 @@ export class RegisterPartnerDto {
   @ApiProperty({ example: '600032' })
   pincode: string;
 
-  @ApiProperty({ isArray: true, enum: ['CCTV', 'ROUTER', 'FIREWALL', 'OT_SHIELD'] })
-  serviceCategories: Array<'CCTV' | 'ROUTER' | 'FIREWALL' | 'OT_SHIELD'>;
+  @ApiProperty({ isArray: true, enum: ['CCTV', 'IAS', 'ACS', 'AFAS'] })
+  serviceCategories: Array<'CCTV' | 'IAS' | 'ACS' | 'AFAS'>;
 
   @ApiPropertyOptional({ enum: [10, 25, 50], default: 10 })
   maxRadiusKm?: number;

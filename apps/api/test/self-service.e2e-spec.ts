@@ -1,10 +1,13 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { AccountSettings, EngineerProfile, EngineerStats, PartnerDashboard } from '@anexticket/shared';
+import { decryptSecret } from '../src/common/crypto/crypto.util';
 import { newId } from '../src/common/utils/uuid';
+import { loadEnv } from '../src/config/env.config';
 import { todayInIndia } from '../src/modules/tickets/tickets.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { RedisService } from '../src/redis/redis.service';
+import { engineerKyc } from './helpers/kyc';
 import { createTestApp, loginSeededAdmin, purgeCustomers, registerCustomer, setTestEnv } from './helpers/phase3';
 
 const SITE = { lat: 11.6234, lon: 92.7265, pincode: '744101', city: 'Port Blair', state: 'Andaman and Nicobar Islands' };
@@ -235,7 +238,7 @@ describe('AnexTicket self-service (partner dashboard, engineer stats, account se
     expect((await list(`status=ALL&engineerId=${eng.id}`)).total).toBe(2);
     expect((await list(`status=ALL&q=${ticketNo.active}`)).items.map((t) => t.id)).toEqual([T.active]);
     expect((await list('status=ALL&q=port%20blair')).total).toBe(3);
-    expect((await list('status=ALL&productLine=ROUTER')).total).toBe(0);
+    expect((await list('status=ALL&productLine=IAS')).total).toBe(0);
     expect((await list(`status=ALL&from=${todayInIndia()}&to=${todayInIndia()}`)).total).toBe(3);
     expect((await list(`status=ALL&from=${tomorrow()}`)).total).toBe(0);
 
@@ -260,7 +263,7 @@ describe('AnexTicket self-service (partner dashboard, engineer stats, account se
 
     const jobs = await http().get(`/api/v1/engineer/me/jobs?status=ALL&q=${ticketNo.done}`).set(auth(eng.token)).expect(200);
     expect(jobs.body.data.items.map((j: { id: string }) => j.id)).toEqual([T.done]);
-    const none = await http().get('/api/v1/engineer/me/jobs?status=ALL&productLine=FIREWALL').set(auth(eng.token)).expect(200);
+    const none = await http().get('/api/v1/engineer/me/jobs?status=ALL&productLine=AFAS').set(auth(eng.token)).expect(200);
     expect(none.body.data.total).toBe(0);
   });
 
@@ -270,7 +273,7 @@ describe('AnexTicket self-service (partner dashboard, engineer stats, account se
     expect((await mine(`q=${ticketNo.waiting}`)).items.map((t) => t.id)).toEqual([T.waiting]);
     expect((await mine('q=self-service%20test')).total).toBe(3);
     expect((await mine(`siteId=${siteId}`)).total).toBe(3);
-    expect((await mine('productLine=OT_SHIELD')).total).toBe(0);
+    expect((await mine('productLine=ACS')).total).toBe(0);
   });
 
   it('lets the partner change contact details and request a change to verified details', async () => {
@@ -308,6 +311,86 @@ describe('AnexTicket self-service (partner dashboard, engineer stats, account se
     await http().post('/api/v1/account/password').set(auth(eng.token)).send({ newPassword: NEW_PASSWORD }).expect(200);
     // Every session is signed out
     await http().get('/api/v1/account/settings').set(auth(eng.token)).expect(401);
+  });
+
+  it('adds an engineer with full KYC: field errors, encrypted Aadhaar and bank, duplicates, profile flag', async () => {
+    const add = () => http().post('/api/v1/partner/me/engineers').set(auth(desk.token));
+    const kyc = engineerKyc(`${suffix}5`);
+    const base = { fullName: 'Kiran Neil', phone: `+9188${suffix}3`, email: `kiran.${suffix}@example.com`, skills: ['CCTV'], ...kyc };
+    const aadhaar = String(kyc.aadhaarNumber);
+    const account = String(kyc.bankAccountNumber);
+
+    // Each bad value comes back on its own field
+    const bad = await add().send({ ...base, aadhaarNumber: '1234 5678 9012', bankIfsc: 'SBIN1234', aadhaarConsent: false }).expect(422);
+    expect((bad.body.error.details as Array<{ field?: string }>).map((x) => x.field).sort()).toEqual([
+      'aadhaarConsent',
+      'aadhaarNumber',
+      'bankIfsc',
+    ]);
+    const mismatch = await add().send({ ...base, bankAccountNumberConfirm: '999999999' }).expect(422);
+    expect(mismatch.body.error.details).toEqual([{ field: 'bankAccountNumberConfirm', message: 'Account numbers do not match' }]);
+    // Email is mandatory: login details are sent there
+    const noEmail = await add().send({ ...base, email: undefined }).expect(422);
+    expect((noEmail.body.error.details as Array<{ field?: string }>).map((x) => x.field)).toEqual(['email']);
+    // A malformed email is reported on the email field
+    expect((await add().send({ ...base, email: 'not-an-email' }).expect(422)).body.error.details[0].field).toBe('email');
+
+    const res = await add().send(base).expect(201);
+    const created = res.body.data as { id: string; userId: string; aadhaarLast4: string };
+    extraUserIds.push(created.userId);
+    expect(created.aadhaarLast4).toBe(aadhaar.slice(-4));
+    // Email delivery is skipped under NODE_ENV=test; the account still waits for a first-login password change
+    expect(res.body.data.onboardingEmail).toMatchObject({ sent: false, email: base.email });
+    const login = await prisma.user.findUniqueOrThrow({ where: { id: created.userId }, select: { mustChangePassword: true, tempPasswordExpiresAt: true, passwordHash: true } });
+    expect(login.mustChangePassword).toBe(true);
+    expect(login.passwordHash).toBeTruthy();
+    const ttlDays = ((login.tempPasswordExpiresAt?.getTime() ?? 0) - Date.now()) / 86_400_000;
+    expect(ttlDays).toBeGreaterThan(6.9);
+    expect(ttlDays).toBeLessThanOrEqual(7);
+    // Partner can re-send the invite (new temporary password) while login is pending
+    const resend = await http().post(`/api/v1/partner/me/engineers/${created.id}/onboarding-email`).set(auth(desk.token)).send({}).expect(200);
+    expect(resend.body.data).toMatchObject({ sent: false, email: base.email });
+    const afterResend = await prisma.user.findUniqueOrThrow({ where: { id: created.userId }, select: { passwordHash: true } });
+    expect(afterResend.passwordHash).not.toBe(login.passwordHash);
+    expect(JSON.stringify(res.body)).not.toContain(aadhaar);
+    expect(JSON.stringify(res.body)).not.toContain(account);
+
+    // Stored as ciphertext + last 4; the audit row holds no PII
+    const row = await prisma.engineer.findUniqueOrThrow({ where: { id: created.id } });
+    expect(row).toMatchObject({
+      verificationStatus: 'PENDING',
+      gender: 'MALE',
+      city: 'Bengaluru',
+      pincode: '560048',
+      bankIfsc: 'SBIN0001234',
+      bankAccountLast4: account.slice(-4),
+      aadhaarLast4: aadhaar.slice(-4),
+    });
+    expect(row.aadhaarConsentAt).toBeInstanceOf(Date);
+    expect(row.aadhaarEnc).not.toContain(aadhaar);
+    expect(row.bankAccountEnc).not.toContain(account);
+    expect(decryptSecret(row.aadhaarEnc ?? '', loadEnv().DATA_ENCRYPTION_KEY)).toBe(aadhaar);
+    expect(decryptSecret(row.bankAccountEnc ?? '', loadEnv().DATA_ENCRYPTION_KEY)).toBe(account);
+    const audit = await prisma.auditLog.findFirstOrThrow({
+      where: { entity: 'engineer', entityId: created.id, action: 'ENGINEER_CREATED' },
+      select: { before: true, after: true },
+    });
+    expect(JSON.stringify(audit)).not.toContain(aadhaar);
+    expect(JSON.stringify(audit)).not.toContain(account);
+
+    // Same Aadhaar or same phone again: 409 on that field
+    const dupAadhaar = await add().send({ ...base, phone: `+9188${suffix}4`, email: `kiran2.${suffix}@example.com` }).expect(409);
+    expect(dupAadhaar.body.error).toMatchObject({ code: 'AADHAAR_ALREADY_REGISTERED', details: [{ field: 'aadhaarNumber' }] });
+    const dupPhone = await add().send({ ...base, ...engineerKyc(`${suffix}6`), email: `kiran3.${suffix}@example.com` }).expect(409);
+    expect(dupPhone.body.error).toMatchObject({ code: 'PHONE_ALREADY_REGISTERED', details: [{ field: 'phone' }] });
+    const dupEmail = await add().send({ ...base, ...engineerKyc(`${suffix}7`), phone: `+9188${suffix}5`, email: base.email.toUpperCase() }).expect(409);
+    expect(dupEmail.body.error).toMatchObject({ code: 'EMAIL_ALREADY_REGISTERED', details: [{ field: 'email' }] });
+
+    // Dashboard rows flag who still lacks KYC
+    const d = (await http().get('/api/v1/partner/me/dashboard').set(auth(desk.token)).expect(200)).body.data as PartnerDashboard;
+    const rows = new Map(d.engineerRows.map((e) => [e.id, e]));
+    expect(rows.get(created.id)).toMatchObject({ profileComplete: true, verificationStatus: 'PENDING', loginPending: true });
+    expect(rows.get(eng.id)?.profileComplete).toBe(false);
   });
 
   it('changes the partner password only with the current one, then signs every session out', async () => {

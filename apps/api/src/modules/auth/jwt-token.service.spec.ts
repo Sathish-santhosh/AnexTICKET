@@ -27,6 +27,14 @@ describe('JwtTokenService (ES256)', () => {
     expect(verified.sub).toBe('user-123');
     expect(verified.epoch).toBe(3);
     expect(verified.roles).toEqual(['SUPER_ADMIN']);
+    expect(verified.pwc).toBeUndefined();
+  });
+
+  it('carries the pending-password-change flag through sign and verify', () => {
+    const svc = new JwtTokenService();
+    const base = { sub: 'eng-1', userType: 'ENGINEER' as const, partnerId: 'p-1', roles: [], permissions: [], epoch: 1, sid: 's' };
+    expect(svc.verifyAccessToken(svc.signAccessToken({ ...base, pwc: true }).token).pwc).toBe(true);
+    expect(svc.verifyAccessToken(svc.signAccessToken({ ...base, pwc: false }).token).pwc).toBeUndefined();
   });
 
   it('rejects tampered access tokens', () => {

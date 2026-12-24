@@ -35,7 +35,7 @@ export const totpCodeSchema = z
 
 export const authPortalSchema = z.enum(['ADMIN', 'PARTNER', 'CUSTOMER', 'ENGINEER', 'PORTAL']);
 
-export const SUPPORT_SERVICE_CATEGORIES = ['CCTV', 'ROUTER', 'FIREWALL', 'OT_SHIELD'] as const;
+export const SUPPORT_SERVICE_CATEGORIES = ['CCTV', 'IAS', 'ACS', 'AFAS'] as const;
 export const PARTNER_ENTITY_TYPES = [
   'PROPRIETORSHIP',
   'PARTNERSHIP',
@@ -262,6 +262,8 @@ export const engineerDocumentTypes = [
   'ID_CARD',
   'POLICE_VERIFICATION',
   'CERTIFICATE',
+  'DRIVING_LICENCE',
+  'BANK_PROOF',
 ] as const;
 
 export const allowedUploadMimeTypes = [

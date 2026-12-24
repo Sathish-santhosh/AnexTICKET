@@ -3,12 +3,19 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import {
@@ -17,6 +24,7 @@ import {
   customerProfileUpdateSchema,
   customerSiteSchema,
   customerSiteUpdateSchema,
+  DEVICE_IMPORT_MAX_BYTES,
   siteContactSchema,
 } from '@anexticket/shared';
 import { CurrentUser, RequirePermissions } from '../../common/decorators/auth.decorators';
@@ -24,6 +32,7 @@ import { ReqMeta } from '../../common/decorators/request-meta.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AuthenticatedPrincipal, RequestMeta } from '../../common/types/auth-principal';
 import { CustomersService } from './customers.service';
+import { DeviceImportService, UploadedImportFile } from './device-import/device-import.service';
 
 const optionalUuid = z.string().uuid().optional();
 
@@ -31,7 +40,10 @@ const optionalUuid = z.string().uuid().optional();
 @ApiBearerAuth()
 @Controller('customers/me')
 export class CustomersController {
-  constructor(private readonly customers: CustomersService) {}
+  constructor(
+    private readonly customers: CustomersService,
+    private readonly deviceImport: DeviceImportService,
+  ) {}
 
   @Get()
   @RequirePermissions('customer:read_own')
@@ -130,6 +142,29 @@ export class CustomersController {
     @Query('siteId', new ZodValidationPipe(optionalUuid)) siteId?: string,
   ) {
     return this.customers.listDevices(user.userId, siteId);
+  }
+
+  @Get('devices/import/template')
+  @RequirePermissions('customer:manage_own')
+  @ApiOperation({ summary: 'Excel template for bulk product upload, with own sites, device types and brands as dropdowns' })
+  importTemplate(@CurrentUser() user: AuthenticatedPrincipal) {
+    return this.deviceImport.buildTemplate(user.userId);
+  }
+
+  @Post('devices/import')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('customer:manage_own')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Bulk upload products from .xlsx or .csv. dryRun=true previews; dryRun=false saves the valid rows' })
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: DEVICE_IMPORT_MAX_BYTES, files: 1 } }))
+  importDevices(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @UploadedFile() file: UploadedImportFile,
+    @Query('dryRun', new ZodValidationPipe(z.enum(['true', 'false']).default('true'))) dryRun: 'true' | 'false',
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.deviceImport.importDevices(user.userId, file, dryRun !== 'false', meta);
   }
 
   @Post('devices')

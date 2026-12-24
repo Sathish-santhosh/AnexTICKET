@@ -12,7 +12,7 @@ export type AdminCreatePartnerDtoServiceCategoriesItem = typeof AdminCreatePartn
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export const AdminCreatePartnerDtoServiceCategoriesItem = {
   CCTV: 'CCTV',
-  ROUTER: 'ROUTER',
-  FIREWALL: 'FIREWALL',
-  OT_SHIELD: 'OT_SHIELD',
+  IAS: 'IAS',
+  ACS: 'ACS',
+  AFAS: 'AFAS',
 } as const;

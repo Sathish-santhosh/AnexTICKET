@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Activity, Building2, Camera, Cpu, Flame, Lock, Radar, Router, ShieldCheck } from 'lucide-react';
+import { Activity, Building2, Camera, Fingerprint, Flame, Lock, Radar, ShieldCheck, Siren } from 'lucide-react';
 
 interface AuthNetworkSceneProps {
   activeRole: 'ADMIN' | 'PARTNER';
@@ -163,7 +163,7 @@ export function AuthNetworkScene({ activeRole }: AuthNetworkSceneProps) {
           <p className="text-sm leading-relaxed text-white/75">
             {isPartner
               ? 'Receive verified AnexSECURE ticket allocations, assign skilled field technicians, and manage your regional service coverage inside one secure operations workspace.'
-              : 'Every CCTV, Router, Firewall, and OT Shield ticket lands at AnexSECURE first. Search nearby verified partners, allocate jobs atomically, and maintain immutable audit governance.'}
+              : 'Every CCTV, intrusion alarm, access control and fire alarm ticket lands at AnexSECURE first. Search nearby verified partners, allocate jobs atomically, and maintain immutable audit governance.'}
           </p>
         </div>
 
@@ -171,9 +171,9 @@ export function AuthNetworkScene({ activeRole }: AuthNetworkSceneProps) {
         <div className="flex flex-wrap gap-2">
           {[
             { label: 'CCTV', icon: Camera },
-            { label: 'Routers', icon: Router },
-            { label: 'Firewalls', icon: Flame },
-            { label: 'OT Shield', icon: Cpu },
+            { label: 'Intrusion Alarm', icon: Siren },
+            { label: 'Access Control', icon: Fingerprint },
+            { label: 'Fire Alarm', icon: Flame },
           ].map((p) => {
             const Icon = p.icon;
             return (

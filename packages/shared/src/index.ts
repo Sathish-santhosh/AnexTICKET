@@ -17,3 +17,6 @@ export * from './reassign';
 export * from './complaints';
 export * from './ops';
 export * from './self-service';
+export * from './engineer-kyc';
+export * from './partner-certificate';
+export * from './customer-device-import';

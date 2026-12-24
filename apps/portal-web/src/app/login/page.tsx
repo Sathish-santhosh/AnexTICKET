@@ -65,8 +65,10 @@ function SupportLoginContent() {
   useRootBackGuard(!loading && !user && !sessionOffline);
 
   const initialMode: AuthMode = params.get('mode') === 'register' ? 'REGISTER_CUSTOMER' : 'LOGIN';
+  // Engineer onboarding link (/engineer/welcome?login=...) lands here with the login email filled in
+  const prefillEmail = emailSchema.safeParse(params.get('login') ?? '').success ? (params.get('login') ?? '').trim().toLowerCase() : '';
 
-  const [method, setMethod] = useState<AuthMethod>('OTP');
+  const [method, setMethod] = useState<AuthMethod>(prefillEmail ? 'EMAIL' : 'OTP');
   const [forgotChannel, setForgotChannel] = useState<ForgotChannel>('EMAIL');
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [otpSent, setOtpSent] = useState(false);
@@ -76,7 +78,9 @@ function SupportLoginContent() {
   const dismissOtpToast = useCallback(() => setOtpToast(null), []);
   const [resetIdentifier, setResetIdentifier] = useState('');
   const [serverError, setServerError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(
+    params.get('passwordSet') === '1' ? 'Your password is set. Sign in with your new password.' : null,
+  );
   const [sendingRegOtp, setSendingRegOtp] = useState(false);
   const [resendingLoginOtp, setResendingLoginOtp] = useState(false);
   const [otpCooldown, setOtpCooldown] = useState(0);
@@ -100,7 +104,7 @@ function SupportLoginContent() {
 
   const passwordForm = useForm<z.infer<typeof emailLoginFormSchema>>({
     resolver: zodResolver(emailLoginFormSchema),
-    defaultValues: { identifier: '', password: '' },
+    defaultValues: { identifier: prefillEmail, password: '' },
   });
 
   const registerForm = useForm<
@@ -356,7 +360,8 @@ function SupportLoginContent() {
 
   useEffect(() => {
     if (!loading && user) {
-      router.replace(afterLoginPath);
+      // Signed in with an emailed temporary password: set your own before anything else
+      router.replace(user.mustChangePassword ? '/set-password' : afterLoginPath);
     }
   }, [loading, user, afterLoginPath, router]);
 
@@ -423,7 +428,7 @@ function SupportLoginContent() {
                 </h2>
                 <p className="text-xs text-ink-500">
                   {mode === 'REGISTER_CUSTOMER'
-                    ? 'Register once for CCTV, Router, Firewall & OT Shield care'
+                    ? 'Register once for CCTV, Alarm, Access Control & Fire Alarm care'
                     : mode === 'FORGOT'
                       ? 'Receive a 6-digit password reset code'
                       : mode === 'RESET'

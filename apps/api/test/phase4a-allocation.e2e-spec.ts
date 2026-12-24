@@ -237,7 +237,7 @@ describe('AnexTicket Phase 4a partner allocation E2E', () => {
     await makePartner('Mid', { kmNorth: 20, tier: 'B', maxRadiusKm: 25, maxOpenTickets: 1 });
     await makePartner('NoEng', { kmNorth: 2, engineer: 'PENDING' });
     await makePartner('Docs', { kmNorth: 3, documentsValid: false });
-    await makePartner('Router', { kmNorth: 4, services: ['ROUTER'] });
+    await makePartner('Alarm', { kmNorth: 4, services: ['IAS'] });
     await makePartner('Blocked', { kmNorth: 5 });
     await makePartner('Far', { kmNorth: 40, tier: 'C', maxRadiusKm: 10 });
     await makePartner('VeryFar', { kmNorth: 80 });
@@ -304,7 +304,7 @@ describe('AnexTicket Phase 4a partner allocation E2E', () => {
     expect(list.slice(0, 2).map((c) => c.partnerId)).toEqual([P.Near, P.Mid]);
     expect(byId.get(P.NoEng)?.reasons).toEqual(['NO_VERIFIED_ENGINEER']);
     expect(byId.get(P.Docs)?.reasons).toEqual(['DOCUMENTS_INVALID']);
-    expect(byId.get(P.Router)?.reasons).toEqual(['NO_SERVICE_FOR_PRODUCT']);
+    expect(byId.get(P.Alarm)?.reasons).toEqual(['NO_SERVICE_FOR_PRODUCT']);
     expect(byId.get(P.Blocked)?.reasons).toEqual(['BLOCKED_FOR_CUSTOMER']);
     expect(byId.get(P.Far)).toMatchObject({
       ringKm: 50,

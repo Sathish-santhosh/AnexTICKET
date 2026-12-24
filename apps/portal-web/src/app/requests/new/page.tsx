@@ -384,7 +384,7 @@ function NewRequestWizard() {
             <YesNo
               icon={ShieldAlert}
               question="Is there a safety or security risk right now?"
-              help="e.g. a blind spot at an entrance, or a firewall exposed to the internet."
+              help="e.g. a blind spot at an entrance, a door that will not lock, or a fire panel showing a fault."
               value={draft.securityRisk}
               onChange={(v) => set('securityRisk', v)}
               error={errors.securityRisk}

@@ -12,7 +12,7 @@ export type RegisterPartnerDtoServiceCategoriesItem = typeof RegisterPartnerDtoS
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export const RegisterPartnerDtoServiceCategoriesItem = {
   CCTV: 'CCTV',
-  ROUTER: 'ROUTER',
-  FIREWALL: 'FIREWALL',
-  OT_SHIELD: 'OT_SHIELD',
+  IAS: 'IAS',
+  ACS: 'ACS',
+  AFAS: 'AFAS',
 } as const;

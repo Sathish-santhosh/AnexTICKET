@@ -12,6 +12,8 @@ export interface AccessTokenClaims {
   permissions: PermissionCode[];
   epoch: number;
   sid?: string;
+  /** Password change pending (temporary password). */
+  pwc?: boolean;
 }
 
 export interface MfaChallengeClaims {
@@ -44,6 +46,8 @@ export class JwtTokenService {
         permissions: claims.permissions,
         epoch: claims.epoch,
         sid: claims.sid,
+        // Present only while a temporary password must be replaced (see JwtAuthGuard)
+        ...(claims.pwc ? { pwc: true } : {}),
         typ: 'access',
       },
       env.resolvedJwtPrivateKeyPem,
@@ -74,6 +78,7 @@ export class JwtTokenService {
         permissions: (payload.permissions as PermissionCode[]) ?? [],
         epoch: Number(payload.epoch ?? 0),
         sid: payload.sid as string | undefined,
+        ...(payload.pwc === true ? { pwc: true } : {}),
       };
     } catch {
       throw new AppException(

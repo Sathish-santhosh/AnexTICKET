@@ -76,6 +76,8 @@ export function PortalShell({
       const target = `${window.location.pathname}${window.location.search}`;
       router.replace(target && target !== '/' ? `/?next=${encodeURIComponent(target)}` : '/');
     }
+    // Temporary-password sign-in: the API refuses everything until a new password is set
+    else if (user.mustChangePassword) router.replace('/set-password');
     else if (wrongAudience) router.replace('/dashboard');
   }, [loading, user, sessionOffline, roleHint, wrongAudience, router]);
 
@@ -155,7 +157,7 @@ export function PortalShell({
     }
     return null;
   }
-  if (wrongAudience) return null;
+  if (user.mustChangePassword || wrongAudience) return null;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">

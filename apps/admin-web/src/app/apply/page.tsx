@@ -44,6 +44,7 @@ import {
   phoneSchema,
   pincodeSchema,
   strongPasswordSchema,
+  PRODUCT_LINE_LABELS,
   SUPPORT_SERVICE_CATEGORIES,
 } from '@anexticket/shared';
 import { ApiClientError } from '@anexticket/api-client';
@@ -216,17 +217,20 @@ function PartnerApplyContent() {
       confirmPassword: '',
     }));
 
-    if (data.services.length > 0) {
+    // Retired product lines (ROUTER, FIREWALL, OT_SHIELD) on older drafts are dropped so the
+    // next save only sends lines we still support.
+    const supportedLine = (code: string) => (SUPPORT_SERVICE_CATEGORIES as readonly string[]).includes(code);
+    const liveServices = data.services.filter((s) => supportedLine(s.serviceCategoryCode));
+    const liveCategories = data.partner.serviceCategories.filter(supportedLine);
+    if (liveServices.length > 0) {
       setServiceDrafts(
-        data.services.map((s) => ({
+        liveServices.map((s) => ({
           code: s.serviceCategoryCode,
           experienceYears: s.experienceYears || 1,
         })),
       );
-    } else if (data.partner.serviceCategories.length > 0) {
-      setServiceDrafts(
-        data.partner.serviceCategories.map((c) => ({ code: c, experienceYears: 2 })),
-      );
+    } else if (liveCategories.length > 0) {
+      setServiceDrafts(liveCategories.map((c) => ({ code: c, experienceYears: 2 })));
     }
 
     const fin = await onboardingRequest<PartnerFinancialMaskedView | null>(
@@ -1853,7 +1857,7 @@ function PartnerApplyContent() {
                             className="flex items-center gap-2 font-bold text-ink-950"
                           >
                             <input type="checkbox" readOnly checked={Boolean(existing)} className="accent-navy-900" />
-                            {cat.replace('_', ' ')}
+                            {PRODUCT_LINE_LABELS[cat]} <span className="font-semibold text-ink-500">({cat})</span>
                           </button>
                           {existing && (
                             <div className="flex items-center gap-1.5">

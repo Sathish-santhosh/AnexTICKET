@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Building2,
   Crosshair,
+  FileSpreadsheet,
   HardDrive,
   MapPin,
   Pencil,
@@ -18,10 +19,13 @@ import {
 import {
   customerDeviceSchema,
   customerSiteSchema,
+  PRODUCT_LINES,
+  PRODUCT_LINE_SHORT_LABELS,
   siteContactSchema,
   type CustomerDeviceDto,
   type CustomerSiteDto,
 } from '@anexticket/shared';
+import { DeviceImportModal } from '@/components/device-import-modal';
 import { PortalShell } from '@/components/portal-shell';
 import { PincodeLookupFeedback } from '@/components/pincode-lookup';
 import { PhoneInput } from '@/components/phone-input';
@@ -83,6 +87,7 @@ function SitesContent() {
   const [deviceModal, setDeviceModal] = useState<{ siteId: string; device: CustomerDeviceDto | null } | null>(null);
   const [contactSite, setContactSite] = useState<CustomerSiteDto | null>(null);
   const [archiveSite, setArchiveSite] = useState<CustomerSiteDto | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   useEffect(() => {
     if (params.get('new') === '1') setSiteModal({ site: null });
@@ -108,9 +113,16 @@ function SitesContent() {
             Where your equipment is installed. Engineers use the pin and site contacts to reach you.
           </p>
         </div>
-        <button type="button" onClick={() => setSiteModal({ site: null })} className="btn-royal self-start sm:self-auto">
-          <Plus className="h-4 w-4" /> Add site
-        </button>
+        <div className="flex flex-wrap gap-2 self-start sm:self-auto">
+          {sites.data && sites.data.length > 0 && (
+            <button type="button" onClick={() => setImportOpen(true)} className="btn-outline">
+              <FileSpreadsheet className="h-4 w-4" /> Bulk upload
+            </button>
+          )}
+          <button type="button" onClick={() => setSiteModal({ site: null })} className="btn-royal">
+            <Plus className="h-4 w-4" /> Add site
+          </button>
+        </div>
       </div>
 
       {sites.isError && <ErrorNote message={sites.error.message} />}
@@ -126,7 +138,7 @@ function SitesContent() {
           <EmptyState
             icon={MapPin}
             title="No sites yet"
-            body="Add the office, shop, plant or home where your CCTV, router, firewall or OT equipment is installed."
+            body="Add the office, shop, plant or home where your CCTV, intrusion alarm, access control or fire alarm equipment is installed."
             action={
               <button type="button" onClick={() => setSiteModal({ site: null })} className="btn-royal">
                 <Plus className="h-4 w-4" /> Add your first site
@@ -176,6 +188,7 @@ function SitesContent() {
       )}
       {contactSite && <ContactFormModal site={contactSite} onClose={() => setContactSite(null)} />}
       {archiveSite && <ArchiveSiteModal site={archiveSite} onClose={() => setArchiveSite(null)} />}
+      {importOpen && <DeviceImportModal onClose={() => setImportOpen(false)} />}
     </div>
   );
 }
@@ -306,7 +319,7 @@ function SiteCard({
         </div>
         {devices.length === 0 ? (
           <p className="mt-1.5 text-[11px] text-ink-500">
-            Optional — adding your NVR, cameras, router or firewall helps the engineer come prepared.
+            Optional — adding your NVR, cameras, alarm panel, readers or fire panel helps the engineer come prepared.
           </p>
         ) : (
           <ul className="mt-2 space-y-1.5">
@@ -637,7 +650,7 @@ function DeviceFormModal({
   siteId: string;
   device: CustomerDeviceDto | null;
   sites: CustomerSiteDto[];
-  deviceTypes: Array<{ id: string; name: string }>;
+  deviceTypes: Array<{ id: string; name: string; productLine: string | null }>;
   brands: Array<{ id: string; name: string }>;
   onClose: () => void;
 }) {
@@ -657,6 +670,17 @@ function DeviceFormModal({
   const [errors, setErrors] = useState<Errors>({});
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
   const mutation = device ? updateDevice : createDevice;
+  // Category narrows the device-type list; types without a category (cables, UPS) fit every category
+  const [category, setCategory] = useState<string>(device?.deviceType.productLine ?? '');
+  const visibleTypes = useMemo(
+    () => deviceTypes.filter((t) => !category || t.productLine === category || t.productLine === null),
+    [deviceTypes, category],
+  );
+  const changeCategory = (next: string) => {
+    setCategory(next);
+    const current = deviceTypes.find((t) => t.id === form.deviceTypeId);
+    if (current && next && current.productLine !== null && current.productLine !== next) set('deviceTypeId', '');
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -699,11 +723,23 @@ function DeviceFormModal({
               </select>
             )}
           </Field>
+          <Field label="Category">
+            {(p) => (
+              <select {...p} className="input-light" value={category} onChange={(e) => changeCategory(e.target.value)}>
+                <option value="">All categories</option>
+                {PRODUCT_LINES.map((line) => (
+                  <option key={line} value={line}>
+                    {PRODUCT_LINE_SHORT_LABELS[line]}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
           <Field label="Device type" required error={errors.deviceTypeId}>
             {(p) => (
               <select {...p} className="input-light" value={form.deviceTypeId} onChange={(e) => set('deviceTypeId', e.target.value)}>
                 <option value="">Choose…</option>
-                {deviceTypes.map((t) => (
+                {visibleTypes.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
                   </option>

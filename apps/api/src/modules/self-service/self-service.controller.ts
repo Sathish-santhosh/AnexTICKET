@@ -8,7 +8,7 @@ import {
   partnerChangeRequestSchema,
   partnerContactUpdateSchema,
 } from '@anexticket/shared';
-import { AuthenticatedOnly, CurrentUser, RequirePermissions } from '../../common/decorators/auth.decorators';
+import { AllowPendingPasswordChange, AuthenticatedOnly, CurrentUser, RequirePermissions } from '../../common/decorators/auth.decorators';
 import { ReqMeta } from '../../common/decorators/request-meta.decorator';
 import { AppException } from '../../common/exceptions/app-exception';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -122,6 +122,7 @@ export class AccountController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @AuthenticatedOnly()
+  @AllowPendingPasswordChange()
   @ApiOperation({ summary: 'Set or change your password; signs out every session' })
   changePassword(
     @CurrentUser() user: AuthenticatedPrincipal,

@@ -32,7 +32,7 @@ export class SettingsService {
       appName: env.APP_NAME,
       brandOwner: 'AnexGATE',
       supportDeskName: 'AnexSECURE',
-      tagline: 'Unified Support Platform for CCTV, Routers, Firewalls & OT Shield',
+      tagline: 'Unified Support Platform for CCTV, Intrusion Alarm, Access Control & Fire Alarm Systems',
       apiVersion: 'v1',
       environment: env.NODE_ENV,
       productLines: PRODUCT_LINES,
@@ -314,14 +314,15 @@ export class SettingsService {
     // Tier & Category real DB analytics
     const tierCounts: Record<'A' | 'B' | 'C', number> = { A: 0, B: 0, C: 0 };
     const categoryCounts = new Map<string, number>();
-    for (const line of ['CCTV', 'ROUTER', 'FIREWALL', 'OT_SHIELD']) {
+    for (const line of PRODUCT_LINES) {
       categoryCounts.set(line, 0);
     }
 
     for (const p of partners) {
       if (p.tier === 'A' || p.tier === 'B' || p.tier === 'C') tierCounts[p.tier] += 1;
       for (const cat of p.serviceCategories) {
-        categoryCounts.set(cat, (categoryCounts.get(cat) ?? 0) + 1);
+        // Retired product lines (ROUTER, FIREWALL, OT_SHIELD) on old partner records are not counted
+        if (categoryCounts.has(cat)) categoryCounts.set(cat, (categoryCounts.get(cat) ?? 0) + 1);
       }
     }
 

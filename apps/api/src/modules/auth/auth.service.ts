@@ -245,6 +245,16 @@ export class AuthService {
       data: { failedLoginCount: 0, lockedUntil: null },
     });
 
+    // An emailed temporary password only works until it expires; the partner can resend it
+    if (user.mustChangePassword && user.tempPasswordExpiresAt && user.tempPasswordExpiresAt.getTime() < Date.now()) {
+      await this.logLoginAttempt(user.id, normalized, 'PASSWORD', false, 'TEMP_PASSWORD_EXPIRED', meta);
+      throw new AppException(
+        'TEMP_PASSWORD_EXPIRED',
+        'Your temporary password has expired. Ask your service partner to resend the onboarding email.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
     // Enforce Admin approval gate before allowing Partner users to sign in
     if (user.userType === UserType.PARTNER_USER) {
       const partner = user.partnerLink?.partner;
@@ -712,6 +722,9 @@ export class AuthService {
           passwordHash: newHash,
           failedLoginCount: 0,
           lockedUntil: null,
+          // The user chose this password, so any temporary-password requirement is met
+          mustChangePassword: false,
+          tempPasswordExpiresAt: null,
           sessionEpoch: { increment: 1 },
         },
       });
@@ -882,6 +895,7 @@ export class AuthService {
           permissions: profile.permissions,
           epoch: user.sessionEpoch,
           sid: session.id,
+          ...(profile.mustChangePassword ? { pwc: true } : {}),
         });
         const maxAgeMs = Math.max(0, session.expiresAt.getTime() - Date.now());
         return {
@@ -966,6 +980,7 @@ export class AuthService {
       permissions: profile.permissions,
       epoch: user.sessionEpoch,
       sid: newSessionId,
+      ...(profile.mustChangePassword ? { pwc: true } : {}),
     });
     const csrfToken = generateOpaqueToken(24);
 
@@ -1072,6 +1087,7 @@ export class AuthService {
       permissions: profile.permissions,
       epoch: user.sessionEpoch,
       sid: sessionId,
+      ...(profile.mustChangePassword ? { pwc: true } : {}),
     });
     const csrfToken = generateOpaqueToken(24);
 
@@ -1144,6 +1160,7 @@ export class AuthService {
       roles,
       permissions: Array.from(permSet),
       lastLoginAt: user.lastLoginAt?.toISOString() ?? null,
+      mustChangePassword: user.mustChangePassword,
     };
   }
 

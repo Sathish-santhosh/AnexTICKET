@@ -58,6 +58,11 @@ const envSchema = z.object({
   EMAIL_SENDER_EMAIL: z.string().default('no-reply@anexticket.local'),
   ADMIN_NOTIFY_EMAIL: z.string().optional(),
   NEXT_PUBLIC_ADMIN_URL: z.string().default('http://localhost:3001'),
+  /** Customer & engineer portal; engineer onboarding links point here (universal-link host for the app). */
+  NEXT_PUBLIC_PORTAL_URL: z.string().default('http://localhost:3000'),
+  /** PKCS#12 (.p12/.pfx) signing certificate for partner certificates, base64. Dev self-signs when unset. */
+  PARTNER_CERT_P12_BASE64: z.string().optional(),
+  PARTNER_CERT_P12_PASSPHRASE: z.string().optional(),
   S3_ENDPOINT: z.string().optional(),
   S3_REGION: z.string().default('ap-south-1'),
   S3_FORCE_PATH_STYLE: z

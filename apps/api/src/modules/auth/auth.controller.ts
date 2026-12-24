@@ -13,7 +13,7 @@ import {
   verify2faSchema,
   verifyOtpSchema,
 } from '@anexticket/shared';
-import { AuthenticatedOnly, CurrentUser, Public } from '../../common/decorators/auth.decorators';
+import { AllowPendingPasswordChange, AuthenticatedOnly, CurrentUser, Public } from '../../common/decorators/auth.decorators';
 import { ReqMeta } from '../../common/decorators/request-meta.decorator';
 import { AppException } from '../../common/exceptions/app-exception';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -222,6 +222,7 @@ export class AuthController {
   @Get('me')
   @ApiBearerAuth()
   @AuthenticatedOnly()
+  @AllowPendingPasswordChange()
   @ApiOperation({ operationId: 'getMe', summary: 'Get authenticated user profile, roles, and permissions' })
   async me(@CurrentUser() user: AuthenticatedPrincipal) {
     return this.authService.getMe(user.userId);

@@ -857,7 +857,7 @@ export class TicketsService {
         device: {
           include: {
             site: { select: { label: true } },
-            deviceType: { select: { id: true, code: true, name: true } },
+            deviceType: { select: { id: true, code: true, name: true, serviceCategoryCode: true } },
             brand: { select: { id: true, code: true, name: true } },
           },
         },

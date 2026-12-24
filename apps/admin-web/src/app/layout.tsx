@@ -27,7 +27,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: 'AnexTicket — Operations Command Center',
   description:
-    'Unified AnexSECURE Admin command console and Authorized Service Partner operations desk for AnexGATE products (CCTV, Routers, Firewalls, OT Shield).',
+    'Unified AnexSECURE Admin command console and Authorized Service Partner operations desk for AnexGATE products (CCTV, Intrusion Alarm, Access Control & Time Attendance, Fire Alarm).',
 };
 
 // Runs before first paint to prevent theme flash on hard refresh (follows browser by default)

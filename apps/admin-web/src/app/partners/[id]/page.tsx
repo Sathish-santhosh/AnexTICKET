@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { PARTNER_TIER_DEFAULTS } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
+import { PartnerCertificateCard } from '@/components/partner-certificate-card';
 import { Skeleton } from '@/components/skeleton';
 import {
   getAdminPartnerDocDownloadUrl,
@@ -636,6 +637,12 @@ export default function AdminPartnerDossierPage() {
                 </div>
               )}
             </section>
+
+            <PartnerCertificateCard
+              scope={{ kind: 'admin', partnerId }}
+              approved={partner.approvalStatus === 'APPROVED'}
+              canReissue={canApprove}
+            />
 
             {/* Documents Review */}
             <section className="glass-panel p-5">

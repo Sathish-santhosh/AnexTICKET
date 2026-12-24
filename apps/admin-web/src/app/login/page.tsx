@@ -27,6 +27,8 @@ import {
   PartnerRegistrationResponseData,
   registerPartnerSchema,
   strongPasswordSchema,
+  PRODUCT_LINE_LABELS,
+  PRODUCT_LINE_SHORT_LABELS,
   SUPPORT_SERVICE_CATEGORIES,
   totpCodeSchema,
 } from '@anexticket/shared';
@@ -945,13 +947,15 @@ function OpsLoginContent() {
                             key={cat}
                             type="button"
                             onClick={() => togglePartnerCategory(cat)}
+                            title={PRODUCT_LINE_LABELS[cat]}
+                            aria-pressed={active}
                             className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
                               active
                                 ? 'border-navy-900 bg-navy-900 text-white'
                                 : 'border-line bg-canvas-well text-ink-700 hover:border-navy-900/40'
                             }`}
                           >
-                            {cat.replace('_', ' ')}
+                            {PRODUCT_LINE_SHORT_LABELS[cat]}
                           </button>
                         );
                       })}

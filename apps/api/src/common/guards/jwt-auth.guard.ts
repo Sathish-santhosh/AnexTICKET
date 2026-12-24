@@ -1,7 +1,7 @@
 import { CanActivate, ExecutionContext, HttpStatus, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
-import { IS_PUBLIC_KEY } from '../decorators/auth.decorators';
+import { ALLOW_PENDING_PASSWORD_KEY, IS_PUBLIC_KEY } from '../decorators/auth.decorators';
 import { AppException } from '../exceptions/app-exception';
 import { AuthenticatedPrincipal } from '../types/auth-principal';
 import { AccessTokenVerifier } from './access-token.verifier';
@@ -27,6 +27,21 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     req.user = await this.verifier.verify(authHeader.slice(7).trim());
+
+    // Temporary-password sessions may only set a new password (plus /auth/me and sign-out)
+    if (req.user.mustChangePassword) {
+      const allowed = this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_PASSWORD_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]);
+      if (!allowed) {
+        throw new AppException(
+          'PASSWORD_CHANGE_REQUIRED',
+          'Set your own password to continue.',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+    }
     return true;
   }
 }

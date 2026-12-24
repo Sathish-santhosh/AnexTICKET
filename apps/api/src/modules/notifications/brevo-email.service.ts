@@ -5,6 +5,13 @@ import { sendSmtpMail } from '../auth/otp-delivery.provider';
 const BREVO_ENDPOINT = 'https://api.brevo.com/v3/smtp/email';
 const BREVO_TIMEOUT_MS = 15_000;
 
+/** A file sent with an email (Brevo: base64 `attachment`; SMTP: nodemailer attachment). */
+export interface EmailAttachment {
+  name: string;
+  content: Buffer;
+  contentType?: string;
+}
+
 export interface SendEmailResult {
   sent: boolean;
   provider: 'brevo' | 'smtp' | 'skipped';
@@ -19,6 +26,8 @@ export interface PartnerApprovedEmailPayload {
   tier: string;
   maxOpenTickets: number;
   maxRadiusKm: number;
+  /** Authorized Service Partner certificate attached to the email, when issued. */
+  certificateNo?: string;
 }
 
 export interface PartnerSignupAdminEmailPayload {
@@ -77,6 +86,7 @@ export class BrevoEmailService {
     htmlContent: string;
     textContent: string;
     replyTo?: { email: string; name?: string };
+    attachments?: EmailAttachment[];
   }): Promise<SendEmailResult> {
     const env = loadEnv();
     const recipients = [...new Set(params.to.map((e) => e.trim()).filter((e) => e.includes('@')))];
@@ -114,6 +124,9 @@ export class BrevoEmailService {
             subject: params.subject,
             htmlContent: params.htmlContent,
             textContent: params.textContent,
+            ...(params.attachments?.length
+              ? { attachment: params.attachments.map((a) => ({ name: a.name, content: a.content.toString('base64') })) }
+              : {}),
             ...(params.replyTo?.email
               ? {
                   replyTo: {
@@ -147,6 +160,8 @@ export class BrevoEmailService {
         to: recipients.join(', '),
         subject: params.subject,
         text: params.textContent,
+        html: params.htmlContent,
+        attachments: params.attachments?.map((a) => ({ filename: a.name, content: a.content, contentType: a.contentType })),
         strict: false,
       });
       return { sent: true, provider: 'smtp' };
@@ -493,6 +508,7 @@ export class BrevoEmailService {
 
   async sendPartnerApprovedEmail(
     payload: PartnerApprovedEmailPayload,
+    attachments?: EmailAttachment[],
   ): Promise<SendEmailResult> {
     const env = loadEnv();
     const adminBase = (env.NEXT_PUBLIC_ADMIN_URL || 'http://localhost:3001').replace(/\/+$/, '');
@@ -585,7 +601,12 @@ export class BrevoEmailService {
                       <tr bgcolor="#ffffff"><td style="padding:8px 10px;border-bottom:1px solid #e6e8f2;font-size:11px;color:#5d6286;font-weight:700;width:38%;">Company</td><td style="padding:8px 10px;border-bottom:1px solid #e6e8f2;font-size:12px;color:#000066;font-weight:700;">${escapeHtml(payload.companyName)}</td></tr>
                       <tr bgcolor="#f7f8fc"><td style="padding:8px 10px;border-bottom:1px solid #e6e8f2;font-size:11px;color:#5d6286;font-weight:700;">Login Email</td><td style="padding:8px 10px;border-bottom:1px solid #e6e8f2;font-size:12px;color:#0000b8;font-weight:600;">${escapeHtml(payload.contactEmail)}</td></tr>
                       <tr bgcolor="#ffffff"><td style="padding:8px 10px;border-bottom:1px solid #e6e8f2;font-size:11px;color:#5d6286;font-weight:700;">Assigned Tier</td><td style="padding:8px 10px;border-bottom:1px solid #e6e8f2;font-size:12px;color:#0b0d3a;">Tier ${escapeHtml(payload.tier)} · Max ${payload.maxOpenTickets} open tickets</td></tr>
-                      <tr bgcolor="#f7f8fc"><td style="padding:8px 10px;font-size:11px;color:#5d6286;font-weight:700;">Status</td><td style="padding:8px 10px;font-size:12px;color:#167a75;font-weight:700;">ACTIVE &amp; READY</td></tr>
+                      <tr bgcolor="#f7f8fc"><td style="padding:8px 10px;${payload.certificateNo ? 'border-bottom:1px solid #e6e8f2;' : ''}font-size:11px;color:#5d6286;font-weight:700;">Status</td><td style="padding:8px 10px;${payload.certificateNo ? 'border-bottom:1px solid #e6e8f2;' : ''}font-size:12px;color:#167a75;font-weight:700;">ACTIVE &amp; READY</td></tr>${
+                        payload.certificateNo
+                          ? `
+                      <tr bgcolor="#ffffff"><td style="padding:8px 10px;font-size:11px;color:#5d6286;font-weight:700;">Certificate</td><td style="padding:8px 10px;font-size:12px;color:#000066;font-weight:700;">${escapeHtml(payload.certificateNo)} · signed PDF attached</td></tr>`
+                          : ''
+                      }
                     </table>
                   </td>
                   <td width="48%" style="vertical-align:top;padding-left:8px;">
@@ -633,6 +654,9 @@ export class BrevoEmailService {
       `Hi ${payload.contactName},`,
       `Your organization ${payload.companyName} has been approved by AnexSECURE Operations.`,
       `Assigned Tier: Tier ${payload.tier} | Max Open Tickets: ${payload.maxOpenTickets} | Radius: ${payload.maxRadiusKm} km`,
+      ...(payload.certificateNo
+        ? [`Authorized Service Partner certificate: ${payload.certificateNo} (digitally signed PDF attached)`]
+        : []),
       '',
       'Next steps:',
       '1. Sign in to the Partner Desk using your registered email and password.',
@@ -647,6 +671,7 @@ export class BrevoEmailService {
       subject,
       htmlContent,
       textContent,
+      attachments,
     });
   }
 

@@ -320,7 +320,7 @@ describe('AnexTicket Phase 4d quotes, rating, auto-close and SLA E2E', () => {
     const unknown = await http()
       .post(jobs(T.q, '/quotes'))
       .set(auth(tok))
-      .send({ lines: [{ kind: 'RATE_CARD', code: 'ROUTER_VISIT', quantity: 1 }] })
+      .send({ lines: [{ kind: 'RATE_CARD', code: 'IAS_VISIT', quantity: 1 }] })
       .expect(422);
     expect(unknown.body.error.code).toBe('QUOTE_LINE_INVALID');
     await http().post(jobs(T.q, '/quotes')).set(auth(tok)).send({ lines: [] }).expect(422);

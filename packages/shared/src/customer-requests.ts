@@ -302,7 +302,8 @@ export interface CustomerDeviceDto {
   id: string;
   siteId: string;
   siteLabel: string;
-  deviceType: { id: string; code: string; name: string };
+  /** productLine: the device type's product line code (null = shared gear such as power or cabling). */
+  deviceType: { id: string; code: string; name: string; productLine: string | null };
   brand: { id: string; code: string; name: string } | null;
   model: string | null;
   serialNo: string | null;
@@ -355,7 +356,8 @@ export interface CatalogProductLine {
 
 export interface CustomerCatalog {
   productLines: CatalogProductLine[];
-  deviceTypes: Array<{ id: string; code: string; name: string }>;
+  /** productLine null = shared gear (power supply, cabling) usable with every product line. */
+  deviceTypes: Array<{ id: string; code: string; name: string; productLine: ProductLine | null }>;
   brands: Array<{ id: string; code: string; name: string }>;
 }
 

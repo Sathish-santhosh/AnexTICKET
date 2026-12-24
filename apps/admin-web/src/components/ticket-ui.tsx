@@ -3,7 +3,9 @@
 import React from 'react';
 import { AlertTriangle, Clock3, FileText, Star } from 'lucide-react';
 import {
+  PRODUCT_LINE_LABELS,
   QUOTE_LINE_KIND_LABELS,
+  RETIRED_PRODUCT_LINE_LABELS,
   formatRupees,
   type Priority,
   type ProductLine,
@@ -15,11 +17,10 @@ import {
 
 /** Admin wording for service-request status / priority (internal view; customers see softer labels). */
 
-export const PRODUCT_LABEL: Record<ProductLine, string> = {
-  CCTV: 'CCTV & Surveillance',
-  ROUTER: 'Routers & Networking',
-  FIREWALL: 'Firewalls & Security',
-  OT_SHIELD: 'OT Shield & ICS',
+/** Product-line names. Retired codes (old tickets and skills) still resolve to a "(retired)" name. */
+export const PRODUCT_LABEL: Record<ProductLine, string> & Record<string, string | undefined> = {
+  ...RETIRED_PRODUCT_LINE_LABELS,
+  ...PRODUCT_LINE_LABELS,
 };
 
 const STATUS_CHIP: Record<TicketStatus, string> = {

@@ -20,7 +20,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: 'AnexTicket by AnexGATE — Customer & Field Engineer Support Portal',
   description:
-    'Official AnexSECURE pan-India support portal for CCTV surveillance, enterprise routers, firewalls, and OT Shield industrial security.',
+    'Official AnexSECURE pan-India support portal for CCTV surveillance, intrusion alarm, access control & time attendance, and fire alarm systems.',
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

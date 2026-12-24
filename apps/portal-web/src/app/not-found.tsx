@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Camera, Flame, Router, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Camera, Fingerprint, Flame, ShieldCheck } from 'lucide-react';
 
 export default function PortalNotFound() {
   return (
@@ -93,7 +93,7 @@ export default function PortalNotFound() {
                 </text>
               </g>
 
-              {/* Playful little router box sitting on the bottom right */}
+              {/* Playful little alarm panel sitting on the bottom right */}
               <g transform="translate(278, 122)">
                 <rect x="0" y="8" width="76" height="20" rx="5" fill="var(--ink)" />
                 <line x1="16" y1="8" x2="10" y2="-6" stroke="rgb(var(--navy-rgb))" strokeWidth="2.5" strokeLinecap="round" />
@@ -137,7 +137,7 @@ export default function PortalNotFound() {
             Even our CCTV couldn&apos;t spot this page.
           </h1>
           <p className="mt-2 max-w-md text-center text-sm leading-relaxed text-ink-700">
-            We panned 360&deg;, shook the router cable, and asked the firewall nicely — it still
+            We panned 360&deg;, tapped every access reader, and even pressed the fire panel test button — it still
             refuses to let this URL exist.
           </p>
 
@@ -147,10 +147,10 @@ export default function PortalNotFound() {
               <Camera className="h-3.5 w-3.5 text-navy-900" /> Camera: Sweeping…
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-canvas-well px-3 py-1 text-ink-700">
-              <Router className="h-3.5 w-3.5 text-tealBrand-600" /> Router: Unplug &amp; Replug?
+              <Fingerprint className="h-3.5 w-3.5 text-tealBrand-600" /> Reader: Access denied
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-coral-500/30 bg-coral-50 px-3 py-1 text-coral-600">
-              <Flame className="h-3.5 w-3.5" /> Firewall: &ldquo;Not today!&rdquo;
+              <Flame className="h-3.5 w-3.5" /> Fire panel: &ldquo;All clear!&rdquo;
             </span>
           </div>
 
