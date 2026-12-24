@@ -21,6 +21,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Wrench,
+  X,
   XCircle,
 } from 'lucide-react';
 import { PARTNER_TIER_DEFAULTS } from '@anexticket/shared';
@@ -55,6 +56,28 @@ const DOC_SCAN_BADGE: Record<string, string> = {
   PENDING: 'bg-canvas-well text-ink-600 border-line',
   QUARANTINED: 'bg-signalRed-50 text-signalRed-700 border-signalRed-500/25',
 };
+
+const KYB_ORDER: Record<string, number> = {
+  GST: 1,
+  PAN: 2,
+  MCA: 3,
+  UDYAM: 4,
+  BANK: 5,
+};
+
+const DOC_REVIEW_BADGE: Record<string, string> = {
+  APPROVED: 'bg-signalGreen-50 text-signalGreen-700 border-signalGreen-600/25',
+  PENDING: 'bg-coral-50 text-coral-600 border-coral-500/30',
+  REJECTED: 'bg-signalRed-50 text-signalRed-700 border-signalRed-500/25',
+};
+
+function humanizeStatus(raw: string | null | undefined): string {
+  if (!raw) return '—';
+  return raw
+    .replace(/_/g, ' ')
+    .toLowerCase()
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
 
 function formatInrFromPaise(paise: number | null): string {
   if (paise === null || paise === undefined) return '—';
@@ -109,17 +132,40 @@ export default function AdminPartnerDossierPage() {
   const dossier = dossierQuery.data;
   const partner = dossier?.partner;
 
-  // KYB runs accumulate (API returns newest first): show the latest result per check type and
-  // keep earlier runs one click away instead of an ever-growing wall of cards.
+  // KYB runs accumulate (API returns newest first): show the latest result per check type in a
+  // consistent order and group earlier runs behind a clean toggle.
   const allKybChecks = dossier?.kybChecks ?? [];
   const seenKybTypes = new Set<string>();
-  const latestKybChecks = allKybChecks.filter((chk) => {
-    if (seenKybTypes.has(chk.checkType)) return false;
-    seenKybTypes.add(chk.checkType);
-    return true;
-  });
+  const latestKybChecks = allKybChecks
+    .filter((chk) => {
+      if (seenKybTypes.has(chk.checkType)) return false;
+      seenKybTypes.add(chk.checkType);
+      return true;
+    })
+    .sort((a, b) => (KYB_ORDER[a.checkType] ?? 99) - (KYB_ORDER[b.checkType] ?? 99));
   const olderKybResults = allKybChecks.length - latestKybChecks.length;
-  const visibleKybChecks = showKybHistory ? allKybChecks : latestKybChecks;
+  const previousRunsCount =
+    olderKybResults > 0
+      ? Math.max(1, Math.ceil(olderKybResults / Math.max(1, latestKybChecks.length)))
+      : 0;
+  const latestCheckedAt = latestKybChecks.reduce<string | null>(
+    (acc, chk) => (chk.checkedAt && (!acc || chk.checkedAt > acc) ? chk.checkedAt : acc),
+    null,
+  );
+  const expiredApprovedDocs = (dossier?.documents ?? []).filter((d) => {
+    if (d.reviewStatus !== 'APPROVED' || !d.expiresAt) return false;
+    return d.expiresAt.slice(0, 10) < new Date().toISOString().slice(0, 10);
+  });
+  const showExpiredComplianceAlert =
+    Boolean(partner) &&
+    (expiredApprovedDocs.length > 0 ||
+      (partner!.approvalStatus === 'APPROVED' && !partner!.documentsValid));
+
+  useEffect(() => {
+    if (!banner) return;
+    const t = window.setTimeout(() => setBanner(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [banner]);
 
   useEffect(() => {
     if (!partner) return;
@@ -178,7 +224,7 @@ export default function AdminPartnerDossierPage() {
                 {partner ? partner.legalName : <Skeleton className="h-6 w-48" />}
               </h1>
               <p className="text-xs text-ink-500">
-                Verification Dossier · KYB checks never auto-reject (failures route to Manual Review)
+                Partner Profile &amp; Verification
               </p>
             </div>
           </div>
@@ -199,7 +245,7 @@ export default function AdminPartnerDossierPage() {
                             maxOpenTickets: capacityDraft,
                             maxRadiusKm: radiusDraft,
                           }),
-                        'Partner approved and login unlocked.',
+                        'Partner approved, login unlocked, and welcome email sent.',
                       )
                     }
                     className="rounded-xl bg-signalGreen-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-signalGreen-700 disabled:opacity-50"
@@ -249,21 +295,39 @@ export default function AdminPartnerDossierPage() {
           )}
         </div>
 
+        {/* Floating Toast Notification */}
         {banner && (
           <div
-            className={`rounded-xl border p-3 text-xs font-medium ${
+            role="alert"
+            aria-live="assertive"
+            className={`fixed right-4 top-4 z-50 w-[min(92vw,390px)] animate-fade-up rounded-2xl border p-3.5 text-xs font-medium shadow-panel backdrop-blur-sm ${
               banner.kind === 'ok'
-                ? 'border-signalGreen-600/30 bg-signalGreen-50 text-signalGreen-700'
-                : 'border-signalRed-500/30 bg-signalRed-50 text-signalRed-700'
+                ? 'border-signalGreen-600/35 bg-signalGreen-50/95 text-signalGreen-800'
+                : 'border-signalRed-500/35 bg-signalRed-50/95 text-signalRed-800'
             }`}
           >
-            {banner.text}
+            <div className="flex items-start gap-2.5">
+              {banner.kind === 'ok' ? (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-signalGreen-600" />
+              ) : (
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-signalRed-600" />
+              )}
+              <p className="min-w-0 flex-1 leading-snug">{banner.text}</p>
+              <button
+                type="button"
+                aria-label="Close notification"
+                onClick={() => setBanner(null)}
+                className="shrink-0 rounded-md p-0.5 opacity-60 transition hover:opacity-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
 
         {dossierQuery.isError && (
           <div className="rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-4 text-xs text-signalRed-700">
-            Unable to load partner dossier: {dossierQuery.error.message}
+            Unable to load partner details: {dossierQuery.error.message}
           </div>
         )}
 
@@ -276,10 +340,14 @@ export default function AdminPartnerDossierPage() {
 
         {dossier && partner && (
           <>
-            {!partner.documentsValid && (
+            {showExpiredComplianceAlert && (
               <div className="flex items-center gap-2 rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3 text-xs font-semibold text-signalRed-700">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
-                One or more mandatory approved documents are expired (`documentsValid = false`).
+                {expiredApprovedDocs.length > 0
+                  ? `Expired document(s): ${expiredApprovedDocs
+                      .map((d) => `${humanizeStatus(d.docType)} (expired ${d.expiresAt?.slice(0, 10)})`)
+                      .join(', ')}. Request updated copies from the partner.`
+                  : 'One or more mandatory compliance documents require renewal before new jobs can be dispatched.'}
               </div>
             )}
 
@@ -310,6 +378,11 @@ export default function AdminPartnerDossierPage() {
                     <div className="font-mono text-[10px] text-ink-500">
                       {partner.owner?.phone ?? partner.contactPhone}
                     </div>
+                    {(partner.contactEmail || partner.owner?.email) && (
+                      <div className="truncate text-[10px] text-royal-700">
+                        {partner.contactEmail || partner.owner?.email}
+                      </div>
+                    )}
                   </div>
                   <div className="surface-well p-3 sm:col-span-2">
                     <div className="text-[10px] font-semibold uppercase text-ink-500">
@@ -329,7 +402,7 @@ export default function AdminPartnerDossierPage() {
                       Tier {partner.tier} · {partner.openTicketCount}/{partner.maxOpenTickets} tickets
                     </div>
                     <div className="text-[10px] text-ink-500">
-                      Team: {partner.teamSize} · Radius: {partner.maxRadiusKm} km
+                      Declared team: {partner.teamSize} · Radius: {partner.maxRadiusKm} km
                     </div>
                   </div>
                 </div>
@@ -371,15 +444,18 @@ export default function AdminPartnerDossierPage() {
                         {(tiersQuery.data?.length
                           ? tiersQuery.data
                           : [
-                              { code: 'A', name: 'Tier A' },
-                              { code: 'B', name: 'Tier B' },
-                              { code: 'C', name: 'Tier C' },
+                              { code: 'A', name: 'Strategic' },
+                              { code: 'B', name: 'Standard' },
+                              { code: 'C', name: 'Starter' },
                             ]
-                        ).map((t) => (
-                          <option key={t.code} value={t.code}>
-                            {t.code} — {t.name}
-                          </option>
-                        ))}
+                        ).map((t) => {
+                          const cleanName = t.name.replace(/^Tier\s+[A-Z]\s*[—–-]\s*/i, '');
+                          return (
+                            <option key={t.code} value={t.code}>
+                              Tier {t.code} — {cleanName}
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
                     <div>
@@ -442,7 +518,19 @@ export default function AdminPartnerDossierPage() {
                     <RefreshCw className="h-4 w-4 text-navy-900" /> KYB Verification Checks
                   </h2>
                   <p className="text-[11px] text-ink-500">
-                    Provider outages or mismatches always route to MANUAL_REVIEW.
+                    Showing latest verification result per check
+                    {latestCheckedAt && (
+                      <>
+                        {' · Last run '}
+                        {new Date(latestCheckedAt).toLocaleString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                          hour: 'numeric',
+                          minute: '2-digit',
+                        })}
+                      </>
+                    )}
+                    {' · Outages or mismatches route to Manual Review.'}
                   </p>
                 </div>
                 {canApprove && (
@@ -452,25 +540,25 @@ export default function AdminPartnerDossierPage() {
                     onClick={() =>
                       void handleAction(
                         () => runKyb.mutateAsync(undefined),
-                        'KYB sandbox verification checks completed.',
+                        'KYB verification checks refreshed.',
                       )
                     }
                     className="btn-teal py-2 text-xs"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 ${runKyb.isPending ? 'animate-spin' : ''}`} />
-                    {runKyb.isPending ? 'Running…' : 'Run KYB Checks'}
+                    {runKyb.isPending ? 'Running…' : 'Re-run KYB Checks'}
                   </button>
                 )}
               </div>
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
                 {dossier.kybChecks.length === 0 ? (
                   <div className="col-span-full rounded-xl bg-canvas-well p-4 text-center text-xs text-ink-500">
-                    No KYB checks recorded yet. Click &ldquo;Run KYB Checks&rdquo; to evaluate.
+                    No KYB checks recorded yet. Click &ldquo;Re-run KYB Checks&rdquo; to evaluate.
                   </div>
                 ) : (
-                  visibleKybChecks.map((chk) => (
+                  latestKybChecks.map((chk) => (
                     <div key={chk.id} className="rounded-xl border border-line bg-canvas-card p-3">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-ink-950">{chk.checkType}</span>
                         <span
                           className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${CHECK_BADGE[chk.status] ?? CHECK_BADGE.PENDING}`}
@@ -479,37 +567,73 @@ export default function AdminPartnerDossierPage() {
                         </span>
                       </div>
                       <div className="mt-1.5 text-[10px] text-ink-500">
-                        Provider: {chk.provider}
-                        {chk.checkedAt && (
-                          <>
-                            {' · '}
-                            {new Date(chk.checkedAt).toLocaleString('en-IN', {
-                              day: 'numeric',
-                              month: 'short',
-                              hour: 'numeric',
-                              minute: '2-digit',
-                            })}
-                          </>
-                        )}
+                        Source: {chk.provider}
                       </div>
                       {chk.summary && typeof chk.summary.reason === 'string' && (
-                        <div className="mt-1 text-[10px] text-coral-700">{chk.summary.reason}</div>
+                        <div className="mt-1 text-[10px] leading-snug text-coral-700">
+                          {chk.summary.reason}
+                        </div>
                       )}
                     </div>
                   ))
                 )}
               </div>
-              {olderKybResults > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setShowKybHistory((v) => !v)}
-                  aria-expanded={showKybHistory}
-                  className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-1 text-xs font-bold text-royal-700 hover:underline"
-                >
-                  {showKybHistory
-                    ? 'Show latest result per check only'
-                    : `Show ${olderKybResults} earlier result${olderKybResults === 1 ? '' : 's'} from previous runs`}
-                </button>
+              {previousRunsCount > 0 && (
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowKybHistory((v) => !v)}
+                    aria-expanded={showKybHistory}
+                    className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-1 text-xs font-semibold text-royal-700 hover:underline"
+                  >
+                    {showKybHistory
+                      ? 'Hide previous run history'
+                      : `View audit history (${previousRunsCount} earlier run${previousRunsCount === 1 ? '' : 's'})`}
+                  </button>
+                  {showKybHistory && (
+                    <div className="mt-2 max-h-56 overflow-y-auto rounded-xl border border-line bg-canvas-well" data-lenis-prevent>
+                      <table className="w-full text-left text-[11px]">
+                        <thead className="sticky top-0 border-b border-line bg-canvas-card text-[10px] uppercase text-ink-500">
+                          <tr>
+                            <th className="px-3 py-2">Check</th>
+                            <th className="px-3 py-2">Status</th>
+                            <th className="px-3 py-2">Checked At</th>
+                            <th className="px-3 py-2">Note</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line-soft">
+                          {allKybChecks.slice(latestKybChecks.length).map((chk) => (
+                            <tr key={chk.id}>
+                              <td className="px-3 py-2 font-bold text-ink-900">{chk.checkType}</td>
+                              <td className="px-3 py-2">
+                                <span
+                                  className={`rounded-full border px-2 py-0.5 text-[9px] font-bold ${CHECK_BADGE[chk.status] ?? CHECK_BADGE.PENDING}`}
+                                >
+                                  {chk.status.replace(/_/g, ' ')}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 font-mono text-[10px] text-ink-500">
+                                {chk.checkedAt
+                                  ? new Date(chk.checkedAt).toLocaleString('en-IN', {
+                                      day: 'numeric',
+                                      month: 'short',
+                                      hour: 'numeric',
+                                      minute: '2-digit',
+                                    })
+                                  : '—'}
+                              </td>
+                              <td className="px-3 py-2 text-ink-600">
+                                {chk.summary && typeof chk.summary.reason === 'string'
+                                  ? chk.summary.reason
+                                  : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               )}
             </section>
 
@@ -560,9 +684,13 @@ export default function AdminPartnerDossierPage() {
                           </td>
                           <td data-label="Review" className="p-2.5">
                             <div>
-                              <span className="font-semibold text-ink-900">{doc.reviewStatus}</span>
+                              <span
+                                className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-bold ${DOC_REVIEW_BADGE[doc.reviewStatus] ?? DOC_REVIEW_BADGE.PENDING}`}
+                              >
+                                {doc.reviewStatus}
+                              </span>
                               {doc.rejectionReason && (
-                                <div className="text-[10px] text-signalRed-700">
+                                <div className="mt-0.5 text-[10px] text-signalRed-700">
                                   {doc.rejectionReason}
                                 </div>
                               )}
@@ -581,33 +709,37 @@ export default function AdminPartnerDossierPage() {
                               )}
                               {canApprove && doc.scanStatus === 'CLEAN' && (
                                 <>
-                                  <button
-                                    type="button"
-                                    disabled={reviewDoc.isPending}
-                                    onClick={() =>
-                                      void handleAction(
-                                        () =>
-                                          reviewDoc.mutateAsync({
-                                            docId: doc.id,
-                                            decision: 'APPROVED',
-                                          }),
-                                        'Document approved.',
-                                      )
-                                    }
-                                    className="rounded-lg bg-signalGreen-600 px-2 py-1 text-[10px] font-bold text-white"
-                                  >
-                                    Approve
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setRejectDocId(doc.id);
-                                      setRejectDocReason('');
-                                    }}
-                                    className="btn-ghost px-2 py-1 text-[10px] text-signalRed-700"
-                                  >
-                                    Reject
-                                  </button>
+                                  {doc.reviewStatus !== 'APPROVED' && (
+                                    <button
+                                      type="button"
+                                      disabled={reviewDoc.isPending}
+                                      onClick={() =>
+                                        void handleAction(
+                                          () =>
+                                            reviewDoc.mutateAsync({
+                                              docId: doc.id,
+                                              decision: 'APPROVED',
+                                            }),
+                                          'Document approved.',
+                                        )
+                                      }
+                                      className="rounded-lg bg-signalGreen-600 px-2 py-1 text-[10px] font-bold text-white"
+                                    >
+                                      Approve
+                                    </button>
+                                  )}
+                                  {doc.reviewStatus !== 'REJECTED' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setRejectDocId(doc.id);
+                                        setRejectDocReason('');
+                                      }}
+                                      className="btn-ghost px-2 py-1 text-[10px] text-signalRed-700"
+                                    >
+                                      Reject
+                                    </button>
+                                  )}
                                 </>
                               )}
                             </div>
@@ -626,11 +758,10 @@ export default function AdminPartnerDossierPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="flex items-center gap-2 text-sm font-bold text-navy-900">
-                      <Landmark className="h-4 w-4" /> Financial Review (Restricted · Audit Logged)
+                      <Landmark className="h-4 w-4" /> Financial Review (Optional · Restricted)
                     </h2>
                     <p className="text-[11px] text-ink-500">
-                      Visible only to Verification Officer &amp; Super Admin. Every view writes an
-                      immutable audit log entry.
+                      Visible only to Verification Officer &amp; Super Admin. Views are recorded in the audit log.
                     </p>
                   </div>
                   {!revealFinancials && (
@@ -639,7 +770,7 @@ export default function AdminPartnerDossierPage() {
                       onClick={() => setRevealFinancials(true)}
                       className="btn-royal py-1.5 text-xs"
                     >
-                      Load Financial Record (Logs Audit)
+                      View Financial Details
                     </button>
                   )}
                 </div>
@@ -764,7 +895,7 @@ export default function AdminPartnerDossierPage() {
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <section className="glass-panel p-5">
                 <h2 className="flex items-center gap-2 text-sm font-bold text-ink-950">
-                  <MapPin className="h-4 w-4 text-navy-900" /> PostGIS Coverage Areas (
+                  <MapPin className="h-4 w-4 text-navy-900" /> Service Coverage Areas (
                   {dossier.coverages.length})
                 </h2>
                 <div className="mt-3 space-y-2 text-xs">
@@ -797,7 +928,11 @@ export default function AdminPartnerDossierPage() {
                 </h2>
                 <div className="mt-3 space-y-2 text-xs">
                   {dossier.engineers.length === 0 ? (
-                    <div className="text-ink-500">No field engineers added yet.</div>
+                    <div className="text-ink-500">
+                      {partner.approvalStatus === 'APPROVED'
+                        ? 'No field engineers added yet. The partner can onboard technicians from their Partner Desk.'
+                        : `Declared team: ${partner.teamSize}. Field engineers can be added from the Partner Desk once this partner is approved.`}
+                    </div>
                   ) : (
                     dossier.engineers.map((eng) => (
                       <div
@@ -890,7 +1025,9 @@ export default function AdminPartnerDossierPage() {
                         <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-navy-900" />
                         <div>
                           <div className="font-semibold text-ink-950">
-                            {h.fromStatus ?? 'NEW'} → {h.toStatus}
+                            {h.fromStatus
+                              ? `${humanizeStatus(h.fromStatus)} → ${humanizeStatus(h.toStatus)}`
+                              : humanizeStatus(h.toStatus)}
                           </div>
                           {h.note && <div className="text-ink-600">{h.note}</div>}
                           <div className="text-[10px] text-ink-500">

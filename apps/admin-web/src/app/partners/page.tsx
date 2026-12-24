@@ -24,6 +24,7 @@ import {
   PARTNER_TIER_DEFAULTS,
   SUPPORT_SERVICE_CATEGORIES,
 } from '@anexticket/shared';
+import { ApiClientError } from '@anexticket/api-client';
 import { AdminShell } from '@/components/admin-shell';
 import { DataTable, DataTableColumn } from '@/components/data-table';
 import { PasswordField } from '@/components/password-field';
@@ -210,9 +211,9 @@ export default function AdminPartnersPage() {
               {p.status === 'SUSPENDED' && <PauseCircle className="h-3 w-3" />}
               {p.status === 'SUSPENDED' ? 'SUSPENDED' : p.approvalStatus.replace(/_/g, ' ')}
             </span>
-            {!p.documentsValid && (
+            {p.approvalStatus === 'APPROVED' && !p.documentsValid && (
               <div className="mt-1 text-[10px] font-semibold text-signalRed-700">
-                Docs expired / invalid
+                Docs expired / renewal needed
               </div>
             )}
             {p.rejectionReason && (
@@ -233,7 +234,7 @@ export default function AdminPartnersPage() {
               href={`/partners/${p.id}`}
               className="btn-ghost px-2.5 py-1.5 text-[11px] font-semibold text-navy-900"
             >
-              <Eye className="h-3.5 w-3.5" /> Dossier
+              <Eye className="h-3.5 w-3.5" /> View
             </Link>
             {canApprove && p.approvalStatus !== 'APPROVED' && (
               <>
@@ -295,6 +296,15 @@ export default function AdminPartnersPage() {
       createForm.reset();
       setShowCreateModal(false);
     } catch (err) {
+      if (err instanceof ApiClientError && err.details.length > 0) {
+        for (const d of err.details) {
+          if (d.field) {
+            createForm.setError(d.field as keyof z.input<typeof adminCreatePartnerSchema>, {
+              message: d.message,
+            });
+          }
+        }
+      }
       setCreateError(err instanceof Error ? err.message : 'Unable to create partner');
     }
   }
@@ -310,7 +320,7 @@ export default function AdminPartnersPage() {
       });
       setBanner({
         kind: 'ok',
-        text: `Approved "${approveTarget.legalName}" (Tier ${approveTier}). Partner login is now active.`,
+        text: `Approved "${approveTarget.legalName}" (Tier ${approveTier}). Partner login is active and approval email sent.`,
       });
       setApproveTarget(null);
     } catch (err) {

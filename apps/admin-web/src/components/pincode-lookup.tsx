@@ -74,14 +74,14 @@ export function PincodeLookupFeedback({
   return (
     <div
       className={`mt-1.5 rounded-lg border border-signalGreen-500/30 bg-signalGreen-50 ${
-        compact ? 'px-2 py-1.5' : 'px-2.5 py-2'
+        compact ? 'px-2.5 py-2' : 'px-3 py-2.5'
       } text-[10px] text-ink-800`}
     >
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <span className="inline-flex items-center gap-1 font-semibold text-signalGreen-700">
           <CheckCircle2 className="h-3 w-3 shrink-0 text-signalGreen-600" />
-          {active.district}, {active.state}
-          {offices.length > 1 ? ` · ${offices.length} post offices` : ''}
+          {active.officeName}, {active.district}, {active.state}
+          {offices.length > 1 ? ` · ${offices.length} areas found` : ''}
         </span>
         {active.latitude != null && active.longitude != null && (
           <span className="inline-flex items-center gap-0.5 font-mono text-[9px] text-ink-500">
@@ -90,16 +90,17 @@ export function PincodeLookupFeedback({
           </span>
         )}
       </div>
-      {offices.length > 1 && onOfficeSelected && (
+
+      {offices.length > 1 && (
         <div className="mt-1.5 flex items-center gap-2">
           <label className="shrink-0 font-semibold text-ink-600">Area:</label>
           <select
-            value={selectedOffice}
+            value={selectedOffice || active.officeName}
             onChange={(e) => {
               const name = e.target.value;
               setSelectedOffice(name);
               const match = offices.find((o) => o.officeName === name);
-              if (match) onOfficeSelected(match);
+              if (match) onOfficeSelected?.(match);
             }}
             className="w-full rounded-md border border-line bg-canvas-card px-2 py-1 text-[10px] font-medium text-ink-900 focus:border-navy-900 focus:outline-none"
           >

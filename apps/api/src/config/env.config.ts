@@ -53,6 +53,11 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_FROM: z.string().default('no-reply@anexticket.local'),
+  BREVO_API_KEY: z.string().optional(),
+  EMAIL_SENDER_NAME: z.string().default('AnexSecure Support'),
+  EMAIL_SENDER_EMAIL: z.string().default('no-reply@anexticket.local'),
+  ADMIN_NOTIFY_EMAIL: z.string().optional(),
+  NEXT_PUBLIC_ADMIN_URL: z.string().default('http://localhost:3001'),
   S3_ENDPOINT: z.string().optional(),
   S3_REGION: z.string().default('ap-south-1'),
   S3_FORCE_PATH_STYLE: z

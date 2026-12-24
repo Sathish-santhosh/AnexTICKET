@@ -186,7 +186,7 @@ export default function IndiaGeoMap({
               <strong>Tier ${escapeHtml(pin.tier)}</strong> · Radius ${radiusKm} km · Team ${teamSize}
             </div>
             <div style="font-size:10px;color:var(--navy-m);font-weight:600;margin-bottom:7px;">${categories}</div>
-            <a href="/partners/${encodeURIComponent(pin.partnerId)}" style="display:inline-block;background:var(--navy);color:#fff;padding:4px 10px;border-radius:999px;text-decoration:none;font-size:10px;font-weight:700;">Open Dossier →</a>
+            <a href="/partners/${encodeURIComponent(pin.partnerId)}" style="display:inline-block;background:var(--navy);color:#fff;padding:4px 10px;border-radius:999px;text-decoration:none;font-size:10px;font-weight:700;">View Partner →</a>
           </div>
         `;
 

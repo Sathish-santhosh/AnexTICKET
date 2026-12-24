@@ -39,6 +39,7 @@ import { useAdminPartnersQuery, useApiHealthQuery } from '@/lib/api-hooks';
 import { useAdminTicketsQuery } from '@/lib/ticket-hooks';
 import { usePartnerTicketsQuery } from '@/lib/partner-ticket-hooks';
 import { useAuth } from '@/lib/auth-context';
+import { isPartnerOnlyPath } from '@/lib/safe-path';
 import { useAdminUiStore } from '@/lib/ui-store';
 
 const ADMIN_NAV_ITEMS = [
@@ -69,7 +70,7 @@ const PARTNER_NAV_ITEMS = [
 const PUBLIC_PATHS = ['/login', '/apply'];
 
 export function PersistentOpsShell({ children }: { children: React.ReactNode }) {
-  const { user, loading, roleHint, logout, hasPermission } = useAuth();
+  const { user, loading, roleHint, sessionOffline, retrySession, logout, hasPermission } = useAuth();
   const {
     sidebarOpen,
     setSidebarOpen,
@@ -121,8 +122,13 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
   }, [setSidebarOpen]);
 
   const isPublicPath = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-  const isKnownSession = Boolean(user) || (loading && roleHint !== null);
+  const isKnownSession = Boolean(user) || ((loading || sessionOffline) && roleHint !== null);
   const shouldShowChrome = !isPublicPath && (pathname !== '/' || isKnownSession);
+  const roleMismatch = Boolean(
+    user &&
+      ((user.userType === 'PARTNER_USER' && !isPartnerOnlyPath(pathname)) ||
+        (user.userType === 'ADMIN' && isPartnerOnlyPath(pathname))),
+  );
 
   const effectiveRole = user?.userType ?? roleHint;
   const isPartner =
@@ -160,11 +166,20 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
   const totalAlerts = pendingCount + infoReqCount + (apiHealthy === false ? 1 : 0);
 
   useEffect(() => {
-    if (!shouldShowChrome || loading) return;
-    if (!user && pathname !== '/') {
-      router.replace('/');
+    if (isPublicPath || loading) return;
+    if (!user) {
+      // Never redirect to login on network/API outage when user already had an active session hint.
+      if (sessionOffline && roleHint !== null) return;
+      if (pathname !== '/') {
+        const target = `${window.location.pathname}${window.location.search}`;
+        router.replace(`/?next=${encodeURIComponent(target)}`);
+      }
+      return;
     }
-  }, [shouldShowChrome, loading, user, pathname, router]);
+    if (roleMismatch) {
+      router.replace(user.userType === 'PARTNER_USER' ? '/partner' : '/');
+    }
+  }, [isPublicPath, loading, user, sessionOffline, roleHint, roleMismatch, pathname, router]);
 
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
@@ -206,7 +221,61 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
     return <>{children}</>;
   }
 
-  if (!loading && !user && pathname !== '/') {
+  // Strictly block protected inner pages & sidebar until the user session is verified.
+  if (!user) {
+    if (sessionOffline && roleHint !== null) {
+      return (
+        <div className="flex min-h-screen w-full items-center justify-center bg-canvas p-6">
+          <div className="at-card w-full max-w-md space-y-4 p-6 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-signalRed-50 text-brandRed">
+              <WifiOff className="h-6 w-6" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-ink-950">
+                Connection to AnexTicket API paused
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-ink-500">
+                Your session is still safe. We&apos;ll automatically reconnect and reopen this page once the API is back online.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void retrySession()}
+                className="btn-royal px-4 py-2 text-xs"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                Retry Connection
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  window.location.replace('/');
+                }}
+                className="btn-ghost px-4 py-2 text-xs"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    if (loading) {
+      return (
+        <div className="flex min-h-screen w-full items-center justify-center bg-canvas">
+          <div className="flex flex-col items-center gap-3 text-xs font-semibold text-ink-500">
+            <RefreshCw className="h-5 w-5 animate-spin text-navy-900" />
+            Verifying session…
+          </div>
+        </div>
+      );
+    }
+    return null;
+  }
+
+  if (roleMismatch) {
     return null;
   }
 
@@ -665,7 +734,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
       )}
 
       {/* Floating Connection Banner */}
-      {!healthPending && apiHealthy === false && (
+      {(sessionOffline || (!healthPending && apiHealthy === false)) && (
         <div className="at-card fixed bottom-5 left-1/2 z-50 flex w-[calc(100%-2rem)] max-w-2xl -translate-x-1/2 items-center justify-between gap-4 border-brandRed/40 px-4 py-3">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-signalRed-50 text-brandRed">
@@ -676,13 +745,16 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
                 Connection to AnexTicket API degraded
               </div>
               <div className="text-[11px] text-ink-500">
-                Changes may pause until backend readiness recovers.
+                Your session stays active — changes pause until the backend reconnects.
               </div>
             </div>
           </div>
           <button
             type="button"
-            onClick={() => void healthQuery.refetch()}
+            onClick={() => {
+              void healthQuery.refetch();
+              if (sessionOffline) void retrySession();
+            }}
             className="btn-red rounded-full px-3.5 py-1.5 text-xs"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${healthQuery.isFetching ? 'animate-spin' : ''}`} />
@@ -817,8 +889,9 @@ export function AdminShell({
     }
   }, [loading, user, scope, router]);
 
-  if (user && scope === 'ADMIN' && user.userType !== 'ADMIN') return null;
-  if (loading && scope === 'ADMIN' && roleHint === 'PARTNER_USER') return null;
+  if (!user) return null;
+  if (scope === 'ADMIN' && user.userType !== 'ADMIN') return null;
+  if (scope === 'PARTNER' && user.userType !== 'PARTNER_USER' && user.userType !== 'ADMIN') return null;
 
   return <>{children}</>;
 }

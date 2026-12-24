@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AuthUserProfile, PermissionCode } from '@anexticket/shared';
-import { apiRequest, onSessionExpired, refreshSession, setAccessToken } from '@anexticket/api-client';
+import { ApiClientError, apiRequest, onSessionExpired, refreshSession, setAccessToken } from '@anexticket/api-client';
 import { preserveRootGuardOnNavigate } from '@/lib/use-root-back-guard';
 
 const OPS_HINT_KEY = 'at_ops_session_hint';
@@ -15,6 +15,8 @@ interface AuthContextValue {
   loading: boolean;
   hintChecked: boolean;
   roleHint: OpsRoleHint | null;
+  sessionOffline: boolean;
+  retrySession: () => Promise<void>;
   setSession: (accessToken: string, user: AuthUserProfile) => void;
   logout: () => Promise<void>;
   hasPermission: (perm: PermissionCode) => boolean;
@@ -58,6 +60,7 @@ export function AuthProvider({
   const [roleHint, setRoleHint] = useState<OpsRoleHint | null>(initialRoleHint);
   const [hintChecked, setHintChecked] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [sessionOffline, setSessionOffline] = useState(false);
   const hydrationStartedRef = useRef(false);
   const mountedRef = useRef(true);
   const retryWhenOnlineRef = useRef(false);
@@ -67,8 +70,8 @@ export function AuthProvider({
     if (!mountedRef.current) return;
     retryWhenOnlineRef.current = outcome === 'offline';
     if (outcome === 'offline') {
-      // Network/server error is not a logout: keep the current user and role hint
-      // (e.g. a bfcache restore without signal) and retry once the browser is back online.
+      // Network/API outage is NOT a logout: preserve existing user & roleHint so we NEVER show login.
+      setSessionOffline(true);
       setLoading(false);
       return;
     }
@@ -76,6 +79,8 @@ export function AuthProvider({
       try {
         const res = await apiRequest<AuthUserProfile>('/auth/me', {}, false);
         if (!mountedRef.current) return;
+        setSessionOffline(false);
+        retryWhenOnlineRef.current = false;
         if (isOperationsUser(res.data)) {
           const hint = res.data.userType === 'PARTNER_USER' ? 'PARTNER_USER' : 'ADMIN';
           writeHint(hint);
@@ -87,20 +92,38 @@ export function AuthProvider({
           setRoleHint(null);
           setUser(null);
         }
-      } catch {
+      } catch (err) {
         if (!mountedRef.current) return;
-        setAccessToken(null);
-        writeHint(null);
-        setRoleHint(null);
-        setUser(null);
+        const isAuthRejection =
+          err instanceof ApiClientError && (err.status === 401 || err.status === 403);
+        if (isAuthRejection) {
+          setSessionOffline(false);
+          retryWhenOnlineRef.current = false;
+          setAccessToken(null);
+          writeHint(null);
+          setRoleHint(null);
+          setUser(null);
+        } else {
+          // API stopped / 5xx / timeout while loading profile: keep session alive and wait to retry.
+          setSessionOffline(true);
+          retryWhenOnlineRef.current = true;
+        }
       }
     } else {
+      // Explicit 401/403 refresh rejection (expired or revoked token)
+      setSessionOffline(false);
+      retryWhenOnlineRef.current = false;
       writeHint(null);
       setRoleHint(null);
       setUser(null);
     }
     if (mountedRef.current) setLoading(false);
   }, []);
+
+  const retrySession = useCallback(async () => {
+    setLoading(true);
+    await hydrateSession();
+  }, [hydrateSession]);
 
   useIsomorphicLayoutEffect(() => {
     // Sync legacy localStorage hint into cookie for existing signed-in sessions
@@ -134,11 +157,16 @@ export function AuthProvider({
       if (retryWhenOnlineRef.current) void hydrateSession();
     };
     window.addEventListener('online', handleOnline);
+    // Periodically retry while API is down so returning online restores the protected page automatically
+    const retryTimer = window.setInterval(() => {
+      if (retryWhenOnlineRef.current) void hydrateSession();
+    }, 15_000);
 
     return () => {
       mountedRef.current = false;
       window.removeEventListener('pageshow', handlePageShow);
       window.removeEventListener('online', handleOnline);
+      window.clearInterval(retryTimer);
     };
   }, [hydrateSession]);
 
@@ -147,6 +175,8 @@ export function AuthProvider({
   useEffect(
     () =>
       onSessionExpired(() => {
+        setSessionOffline(false);
+        retryWhenOnlineRef.current = false;
         writeHint(null);
         setRoleHint(null);
         setUser(null);
@@ -159,6 +189,8 @@ export function AuthProvider({
     (accessToken: string, profile: AuthUserProfile) => {
       preserveRootGuardOnNavigate();
       const hint: OpsRoleHint = profile.userType === 'PARTNER_USER' ? 'PARTNER_USER' : 'ADMIN';
+      setSessionOffline(false);
+      retryWhenOnlineRef.current = false;
       setAccessToken(accessToken);
       writeHint(hint);
       setRoleHint(hint);
@@ -175,6 +207,8 @@ export function AuthProvider({
     } catch {
       // Ignore network errors during logout
     } finally {
+      setSessionOffline(false);
+      retryWhenOnlineRef.current = false;
       setAccessToken(null);
       writeHint(null);
       setRoleHint(null);
@@ -189,7 +223,7 @@ export function AuthProvider({
   );
 
   return (
-    <AuthContext.Provider value={{ user, loading, hintChecked, roleHint, setSession, logout, hasPermission }}>
+    <AuthContext.Provider value={{ user, loading, hintChecked, roleHint, sessionOffline, retrySession, setSession, logout, hasPermission }}>
       {children}
     </AuthContext.Provider>
   );

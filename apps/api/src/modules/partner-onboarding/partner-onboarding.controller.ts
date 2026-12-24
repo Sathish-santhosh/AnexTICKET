@@ -16,15 +16,23 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
 import {
+  completePartnerRegistrationSchema,
   confirmDocumentUploadSchema,
   onboardingSessionSchema,
   partnerCoverageCreateSchema,
   partnerFinancialsSchema,
   partnerMessageSchema,
   partnerOnboardingProfileSchema,
+  partnerRegistrationCheckSchema,
   partnerServicesUpdateSchema,
   presignPartnerDocumentSchema,
+  savePartnerDraftSchema,
+  verifyStagingDocumentSchema,
 } from '@anexticket/shared';
+
+const submitOnboardingSchema = z
+  .object({ strict: z.boolean().optional(), acceptTerms: z.boolean().optional() })
+  .optional();
 import { Public } from '../../common/decorators/auth.decorators';
 import { ReqMeta } from '../../common/decorators/request-meta.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -43,6 +51,72 @@ export class PartnerOnboardingController {
     private readonly onboarding: PartnerOnboardingService,
     private readonly tokens: OnboardingTokenService,
   ) {}
+
+  @Public()
+  @Post('check')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Pre-flight check for email, mobile, GSTIN & PAN (zero DB writes)' })
+  async checkRegistration(
+    @Body(new ZodValidationPipe(partnerRegistrationCheckSchema))
+    body: z.infer<typeof partnerRegistrationCheckSchema>,
+  ) {
+    return this.onboarding.checkRegistrationAvailability(body);
+  }
+
+  @Public()
+  @Post('draft')
+  @HttpCode(HttpStatus.CREATED)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Save validated Tab 1 details as a server-side DRAFT so applicant can resume from any tab',
+  })
+  async createDraft(
+    @Body(new ZodValidationPipe(savePartnerDraftSchema))
+    body: z.infer<typeof savePartnerDraftSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.onboarding.createDraft(body, meta);
+  }
+
+  @Public()
+  @Post('staging/presign')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Presign S3 upload for a document BEFORE creating Partner/User DB rows' })
+  async presignStagingDoc(
+    @Body(new ZodValidationPipe(presignPartnerDocumentSchema))
+    body: z.infer<typeof presignPartnerDocumentSchema>,
+  ) {
+    return this.onboarding.presignStagingDocument(body);
+  }
+
+  @Public()
+  @Post('staging/verify')
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @ApiOperation({ summary: 'Run magic-byte & malware scan on a staged S3 document BEFORE submit' })
+  async verifyStagingDoc(
+    @Body(new ZodValidationPipe(verifyStagingDocumentSchema))
+    body: z.infer<typeof verifyStagingDocumentSchema>,
+  ) {
+    return this.onboarding.verifyStagingDocument(body.stagingToken);
+  }
+
+  @Public()
+  @Post('register-complete')
+  @HttpCode(HttpStatus.CREATED)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Atomically create partner, verified documents, financials & coverage after all checks pass',
+  })
+  async registerComplete(
+    @Body(new ZodValidationPipe(completePartnerRegistrationSchema))
+    body: z.infer<typeof completePartnerRegistrationSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.onboarding.registerComplete(body, meta);
+  }
 
   @Public()
   @Post('session')
@@ -170,10 +244,15 @@ export class PartnerOnboardingController {
   @ApiOperation({ summary: 'Submit or resubmit onboarding dossier and trigger sandbox KYB checks' })
   async submit(
     @Headers('authorization') authHeader: string | undefined,
+    @Body(new ZodValidationPipe(submitOnboardingSchema))
+    body: z.infer<typeof submitOnboardingSchema>,
     @ReqMeta() meta: RequestMeta,
   ) {
     const claims = this.tokens.verifyFromHeader(authHeader);
-    return this.onboarding.submitForReview(claims.partnerId, claims.sub, meta);
+    return this.onboarding.submitForReview(claims.partnerId, claims.sub, meta, {
+      strict: body?.strict === true,
+      acceptTerms: body?.acceptTerms === true,
+    });
   }
 
   @Public()

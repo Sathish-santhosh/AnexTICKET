@@ -5,13 +5,18 @@ import {
   AdminGeoOverviewData,
   AdminPartnerRow,
   EngineerRow,
+  CompletePartnerRegistrationResponseData,
   OnboardingSessionData,
   PartnerCoverageRow,
   PartnerDocumentRow,
   PartnerDossierData,
   PartnerFinancialMaskedView,
+  PartnerRegistrationCheckResult,
   PresignedPostPayload,
+  SavePartnerDraftResponseData,
+  StagingPresignedPostPayload,
   VerificationCheckRow,
+  VerifiedStagedDocument,
 } from '@anexticket/shared';
 import { apiRequest, checkApiReady, queryKeys } from '@anexticket/api-client';
 
@@ -257,7 +262,7 @@ export function usePublicPincodeLookupQuery(pincode: string, enabled = true) {
   return useQuery({
     queryKey: ['geo', 'public', 'pincode', clean] as const,
     queryFn: async () =>
-      (await apiRequest<PincodeRow[]>(`/geo/public/pincodes/${clean}`)).data,
+      (await apiRequest<PincodeRow[]>(`/geo/public/pincodes/${clean}`, {}, false)).data,
     enabled: enabled && isValid,
     staleTime: 10 * 60_000,
     retry: 1,
@@ -552,7 +557,7 @@ export function usePartnerCreateEngineerMutation() {
 }
 
 export async function uploadFileToPresignedPost(
-  presigned: PresignedPostPayload,
+  presigned: Pick<PresignedPostPayload, 'uploadUrl' | 'fields'>,
   file: File,
 ): Promise<void> {
   const form = new FormData();
@@ -653,6 +658,59 @@ export function startOnboardingSession(email: string, password: string) {
   return onboardingRequest<OnboardingSessionData>('/session', null, {
     method: 'POST',
     body: JSON.stringify({ email, password }),
+  });
+}
+
+export function savePartnerDraft(payload: Record<string, unknown>) {
+  return onboardingRequest<SavePartnerDraftResponseData>('/draft', null, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function checkPartnerRegistration(payload: {
+  email: string;
+  phone: string;
+  gstin?: string;
+  pan?: string;
+  companyName?: string;
+}) {
+  return onboardingRequest<PartnerRegistrationCheckResult>('/check', null, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function stagingUploadAndVerifyDocument(
+  file: File,
+  meta: { docType: string; docNumberMasked?: string; expiresAt?: string },
+): Promise<VerifiedStagedDocument> {
+  const presigned = await onboardingRequest<StagingPresignedPostPayload>(
+    '/staging/presign',
+    null,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        docType: meta.docType,
+        fileName: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        ...(meta.docNumberMasked ? { docNumberMasked: meta.docNumberMasked } : {}),
+        ...(meta.expiresAt ? { expiresAt: meta.expiresAt } : {}),
+      }),
+    },
+  );
+  await uploadFileToPresignedPost(presigned, file);
+  return onboardingRequest<VerifiedStagedDocument>('/staging/verify', null, {
+    method: 'POST',
+    body: JSON.stringify({ stagingToken: presigned.stagingToken }),
+  });
+}
+
+export function submitCompletePartnerRegistration(payload: Record<string, unknown>) {
+  return onboardingRequest<CompletePartnerRegistrationResponseData>('/register-complete', null, {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 }
 

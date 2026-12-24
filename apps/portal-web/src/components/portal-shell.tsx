@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useIsFetching } from '@tanstack/react-query';
-import { BellRing, Building2, ClipboardList, LayoutDashboard, LogOut, Settings, ShieldCheck, UserRound, Wrench, X } from 'lucide-react';
+import { BellRing, Building2, ClipboardList, LayoutDashboard, LogOut, RefreshCw, Settings, ShieldCheck, UserRound, WifiOff, Wrench, X } from 'lucide-react';
 import { ENGINEER_STATUS_LABELS, type CustomerTicketRealtimeEvent, type EngineerJobRealtimeEvent } from '@anexticket/shared';
 import { useLiveJobs } from '@/lib/engineer-api';
 import { useOutboxSync } from '@/lib/offline-sync';
@@ -54,7 +54,7 @@ export function PortalShell({
   /** Pages for field engineers only (jobs). Customers are sent to the dashboard. */
   engineerOnly?: boolean;
 }) {
-  const { user, loading, roleHint, logout } = useAuth();
+  const { user, loading, roleHint, sessionOffline, retrySession, logout } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const isFetching = useIsFetching();
@@ -69,13 +69,15 @@ export function PortalShell({
   const workspaceLabel = isCustomer ? 'AnexSECURE Support Portal' : 'AnexSECURE Field Engineer Hub';
 
   useEffect(() => {
-    if (!loading && !user) {
+    if (loading) return;
+    if (!user) {
+      if (sessionOffline && roleHint !== null) return;
       // keep the deep link (e.g. an SMS link to /jobs/abc) so login can return there
       const target = `${window.location.pathname}${window.location.search}`;
       router.replace(target && target !== '/' ? `/?next=${encodeURIComponent(target)}` : '/');
     }
-    else if (!loading && wrongAudience) router.replace('/dashboard');
-  }, [loading, user, wrongAudience, router]);
+    else if (wrongAudience) router.replace('/dashboard');
+  }, [loading, user, sessionOffline, roleHint, wrongAudience, router]);
 
   const onCustomerUpdate = useCallback(
     (e: CustomerTicketRealtimeEvent) =>
@@ -108,8 +110,52 @@ export function PortalShell({
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  if (!loading && !user) return null;
-  if (!loading && wrongAudience) return null;
+  if (!user) {
+    if (sessionOffline && roleHint !== null) {
+      return (
+        <div className="flex min-h-screen w-full items-center justify-center bg-canvas p-6">
+          <div className="at-card w-full max-w-md space-y-4 p-6 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-signalRed-50 text-brandRed">
+              <WifiOff className="h-6 w-6" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-ink-950">Connection to AnexTicket API paused</h2>
+              <p className="mt-1 text-xs leading-relaxed text-ink-500">
+                Your session is still safe. We&apos;ll automatically reconnect and reopen this page once the API is back online.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button type="button" onClick={() => void retrySession()} className="btn-royal px-4 py-2 text-xs">
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Retry Connection
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await logout();
+                  window.location.replace('/');
+                }}
+                className="btn-ghost px-4 py-2 text-xs"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    if (loading) {
+      return (
+        <div className="flex min-h-screen w-full items-center justify-center bg-canvas">
+          <div className="flex flex-col items-center gap-3 text-xs font-semibold text-ink-500">
+            <RefreshCw className="h-5 w-5 animate-spin text-navy-900" />
+            Verifying session…
+          </div>
+        </div>
+      );
+    }
+    return null;
+  }
+  if (wrongAudience) return null;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -186,6 +232,14 @@ export function PortalShell({
       </header>
 
       <main data-lenis-prevent className="custom-scrollbar flex-1 overflow-y-auto">
+        {sessionOffline && (
+          <div className="border-b border-brandRed/30 bg-signalRed-50 px-4 py-2 text-center text-xs font-semibold text-signalRed-700">
+            API temporarily unreachable — your session stays active. Reconnecting…{' '}
+            <button type="button" onClick={() => void retrySession()} className="underline">
+              Retry now
+            </button>
+          </div>
+        )}
         <div className={`mx-auto max-w-6xl p-4 sm:p-6 lg:py-8 ${isCustomer || user ? 'pb-24 md:pb-8' : ''}`}>{user ? (
             children
           ) : (

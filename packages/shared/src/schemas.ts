@@ -49,6 +49,39 @@ export const pincodeSchema = z
   .trim()
   .regex(/^\d{6}$/, 'Enter a valid 6-digit pincode');
 
+export const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+export const PAN_REGEX = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
+export const IFSC_REGEX = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+
+const GST_CHECKSUM_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+/** Valid Indian GST state/UT codes (01-38, 97 = Other Territory, 99 = Centre Jurisdiction). */
+export function isValidGstinStateCode(gstin: string): boolean {
+  const code = Number(gstin.slice(0, 2));
+  return (Number.isInteger(code) && code >= 1 && code <= 38) || code === 97 || code === 99;
+}
+
+/** In India, characters 3..12 (index 2..12) of a GSTIN embed the entity's 10-char PAN. */
+export function gstinMatchesPan(gstin: string, pan: string): boolean {
+  return gstin.trim().toUpperCase().slice(2, 12) === pan.trim().toUpperCase();
+}
+
+/** Official GST mod-36 check-digit validator (useful as strict UI warning; syntax + state code enforced everywhere). */
+export function hasValidGstinChecksum(raw: string): boolean {
+  const gstin = raw.trim().toUpperCase();
+  if (!GSTIN_REGEX.test(gstin)) return false;
+  let sum = 0;
+  for (let i = 0; i < 14; i += 1) {
+    const val = GST_CHECKSUM_CHARS.indexOf(gstin[i]);
+    if (val < 0) return false;
+    const factor = i % 2 === 0 ? 1 : 2;
+    const product = val * factor;
+    sum += Math.floor(product / 36) + (product % 36);
+  }
+  const checkIndex = (36 - (sum % 36)) % 36;
+  return GST_CHECKSUM_CHARS[checkIndex] === gstin[14];
+}
+
 export const optionalGstinSchema = z
   .string()
   .trim()
@@ -56,8 +89,8 @@ export const optionalGstinSchema = z
   .optional()
   .transform((v) => (v ? v : undefined))
   .refine(
-    (v) => !v || /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(v),
-    'Enter a valid 15-character GSTIN',
+    (v) => !v || (GSTIN_REGEX.test(v) && isValidGstinStateCode(v)),
+    'Enter a valid 15-character Indian GSTIN (valid state code + format, e.g. 33AAACA1234A1Z5)',
   );
 
 export const optionalPanSchema = z
@@ -66,7 +99,20 @@ export const optionalPanSchema = z
   .toUpperCase()
   .optional()
   .transform((v) => (v ? v : undefined))
-  .refine((v) => !v || /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/.test(v), 'Enter a valid 10-character PAN');
+  .refine((v) => !v || PAN_REGEX.test(v), 'Enter a valid 10-character PAN (e.g. AAACA1234A)');
+
+function addGstinPanMismatchIssue(
+  data: { gstin?: string; pan?: string },
+  ctx: z.RefinementCtx,
+): void {
+  if (data.gstin && data.pan && !gstinMatchesPan(data.gstin, data.pan)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['gstin'],
+      message: `GSTIN characters 3–12 (${data.gstin.slice(2, 12)}) must match PAN (${data.pan})`,
+    });
+  }
+}
 
 export const sendOtpSchema = z.object({
   phone: phoneSchema,
@@ -157,19 +203,23 @@ const partnerBaseFields = {
   teamSize: z.coerce.number().int().min(1, 'At least 1 technician required').max(5000).default(1),
 };
 
-export const registerPartnerSchema = z.object({
-  ...partnerBaseFields,
-  acceptTerms: z.literal(true, {
-    errorMap: () => ({ message: 'Please accept Partner Onboarding & Verification terms' }),
-  }),
-  deviceId: z.string().trim().min(1).max(128).optional(),
-});
+export const registerPartnerSchema = z
+  .object({
+    ...partnerBaseFields,
+    acceptTerms: z.literal(true, {
+      errorMap: () => ({ message: 'Please accept Partner Onboarding & Verification terms' }),
+    }),
+    deviceId: z.string().trim().min(1).max(128).optional(),
+  })
+  .superRefine(addGstinPanMismatchIssue);
 
-export const adminCreatePartnerSchema = z.object({
-  ...partnerBaseFields,
-  tier: z.enum(['A', 'B', 'C']).default('B'),
-  maxOpenTickets: z.coerce.number().int().min(1).max(500).default(10),
-});
+export const adminCreatePartnerSchema = z
+  .object({
+    ...partnerBaseFields,
+    tier: z.enum(['A', 'B', 'C']).default('B'),
+    maxOpenTickets: z.coerce.number().int().min(1).max(500).default(10),
+  })
+  .superRefine(addGstinPanMismatchIssue);
 
 export const adminApprovePartnerSchema = z.object({
   tier: z.enum(['A', 'B', 'C']).default('C'),
@@ -269,17 +319,89 @@ export const reviewFinancialsSchema = z.object({
   extractedFiguresJson: z.record(z.unknown()).optional(),
 });
 
-export const partnerOnboardingProfileSchema = z.object({
-  companyName: z.string().trim().min(2).max(200).optional(),
-  tradeName: z.string().trim().max(200).optional(),
-  entityType: z.enum(PARTNER_ENTITY_TYPES).optional(),
-  gstin: optionalGstinSchema,
-  pan: optionalPanSchema,
-  addressLine: z.string().trim().min(5).max(300).optional(),
-  city: z.string().trim().min(2).max(100).optional(),
-  state: z.string().trim().min(2).max(100).optional(),
-  pincode: pincodeSchema.optional(),
-  teamSize: z.coerce.number().int().min(1).max(5000).optional(),
+export const savePartnerDraftSchema = z
+  .object({
+    companyName: partnerBaseFields.companyName,
+    tradeName: partnerBaseFields.tradeName,
+    entityType: partnerBaseFields.entityType,
+    contactName: partnerBaseFields.contactName,
+    email: partnerBaseFields.email,
+    phone: partnerBaseFields.phone,
+    password: partnerBaseFields.password,
+    gstin: partnerBaseFields.gstin,
+    pan: partnerBaseFields.pan,
+    addressLine: partnerBaseFields.addressLine,
+    city: partnerBaseFields.city,
+    state: partnerBaseFields.state,
+    pincode: partnerBaseFields.pincode,
+    teamSize: partnerBaseFields.teamSize,
+    maxRadiusKm: partnerBaseFields.maxRadiusKm.optional().default(25),
+  })
+  .superRefine(addGstinPanMismatchIssue);
+
+export const partnerOnboardingProfileSchema = z
+  .object({
+    companyName: z.string().trim().min(2).max(200).optional(),
+    tradeName: z.string().trim().max(200).optional(),
+    entityType: z.enum(PARTNER_ENTITY_TYPES).optional(),
+    contactName: z.string().trim().min(2).max(120).optional(),
+    gstin: optionalGstinSchema,
+    pan: optionalPanSchema,
+    addressLine: z.string().trim().min(5).max(300).optional(),
+    city: z.string().trim().min(2).max(100).optional(),
+    state: z.string().trim().min(2).max(100).optional(),
+    pincode: pincodeSchema.optional(),
+    teamSize: z.coerce.number().int().min(1).max(5000).optional(),
+    maxRadiusKm: z.coerce
+      .number()
+      .int()
+      .refine((v) => v === 10 || v === 25 || v === 50, {
+        message: 'Radius must be 10, 25, or 50 km',
+      })
+      .optional(),
+  })
+  .superRefine(addGstinPanMismatchIssue);
+
+/** Required partner KYC documents based on entity type and GSTIN presence (BANK_PROOF is optional since financials are optional). */
+export function getRequiredPartnerDocTypes(
+  entityType: string,
+  hasGstin: boolean,
+): Array<(typeof partnerDocumentTypes)[number]> {
+  const required: Array<(typeof partnerDocumentTypes)[number]> = ['PAN_CARD'];
+  if (hasGstin) required.unshift('GST_CERTIFICATE');
+  if (entityType !== 'PROPRIETORSHIP') required.push('INCORPORATION_CERTIFICATE');
+  return required;
+}
+
+/** Read-only pre-flight check for partner email, mobile, GSTIN & PAN before final submission. */
+export const partnerRegistrationCheckSchema = z
+  .object({
+    email: emailSchema,
+    phone: phoneSchema,
+    gstin: optionalGstinSchema,
+    pan: optionalPanSchema,
+    companyName: z.string().trim().min(2).max(200).optional(),
+  })
+  .superRefine(addGstinPanMismatchIssue);
+
+export const verifyStagingDocumentSchema = z.object({
+  stagingToken: z.string().min(20, 'Invalid document staging token'),
+});
+
+export const verifiedPartnerDocRefSchema = z.object({
+  docType: z.enum(partnerDocumentTypes),
+  verificationToken: z.string().min(20, 'Document must be uploaded and verified before submit'),
+});
+
+export const partnerCoverageCreateSchema = z.object({
+  pincode: pincodeSchema,
+  radiusKm: z.coerce
+    .number()
+    .int()
+    .refine((v) => v === 10 || v === 25 || v === 50, {
+      message: 'Radius must be 10, 25, or 50 km',
+    }),
+  label: z.string().trim().max(120).optional(),
 });
 
 export const partnerServicesUpdateSchema = z.object({
@@ -294,16 +416,51 @@ export const partnerServicesUpdateSchema = z.object({
     .min(1, 'Select at least one service category'),
 });
 
-export const partnerCoverageCreateSchema = z.object({
-  pincode: pincodeSchema,
-  radiusKm: z.coerce
-    .number()
-    .int()
-    .refine((v) => v === 10 || v === 25 || v === 50, {
-      message: 'Radius must be 10, 25, or 50 km',
+export const completePartnerRegistrationSchema = z
+  .object({
+    companyName: partnerBaseFields.companyName,
+    tradeName: partnerBaseFields.tradeName,
+    entityType: partnerBaseFields.entityType,
+    contactName: partnerBaseFields.contactName,
+    email: partnerBaseFields.email,
+    phone: partnerBaseFields.phone,
+    password: partnerBaseFields.password,
+    gstin: partnerBaseFields.gstin,
+    pan: partnerBaseFields.pan,
+    addressLine: partnerBaseFields.addressLine,
+    city: partnerBaseFields.city,
+    state: partnerBaseFields.state,
+    pincode: partnerBaseFields.pincode,
+    teamSize: partnerBaseFields.teamSize,
+    maxRadiusKm: partnerBaseFields.maxRadiusKm,
+    serviceCategories: partnerBaseFields.serviceCategories,
+    services: partnerServicesUpdateSchema.shape.services,
+    coverages: z
+      .array(partnerCoverageCreateSchema)
+      .min(1, 'Add at least one service coverage pincode'),
+    financials: partnerFinancialsSchema.optional(),
+    documents: z
+      .array(verifiedPartnerDocRefSchema)
+      .min(1, 'Upload and verify required KYB documents before submitting'),
+    acceptTerms: z.literal(true, {
+      errorMap: () => ({ message: 'Please accept Partner Onboarding & Verification terms' }),
     }),
-  label: z.string().trim().max(120).optional(),
-});
+    deviceId: z.string().trim().min(1).max(128).optional(),
+  })
+  .superRefine((data, ctx) => {
+    addGstinPanMismatchIssue(data, ctx);
+    const requiredDocs = getRequiredPartnerDocTypes(data.entityType, Boolean(data.gstin));
+    const uploaded = new Set(data.documents.map((d) => d.docType));
+    for (const req of requiredDocs) {
+      if (!uploaded.has(req)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['documents'],
+          message: `Missing required document: ${req.replace(/_/g, ' ')}`,
+        });
+      }
+    }
+  });
 
 export const partnerMessageSchema = z.object({
   message: z.string().trim().min(2, 'Message cannot be empty').max(1000),

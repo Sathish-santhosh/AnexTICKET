@@ -41,6 +41,7 @@ import {
   useMasterDataQuery,
 } from '@/lib/api-hooks';
 import { useAuth } from '@/lib/auth-context';
+import { resolveOpsPostLoginPath } from '@/lib/safe-path';
 
 const IndiaGeoMap = dynamic(() => import('@/components/india-geo-map'), {
   ssr: false,
@@ -123,7 +124,7 @@ function entityChipClass(entity: string): string {
 }
 
 export default function AdminIndexOrDashboardPage() {
-  const { user, loading, hintChecked, roleHint, hasPermission } = useAuth();
+  const { user, loading, hintChecked, roleHint, sessionOffline, hasPermission } = useAuth();
   const router = useRouter();
   const [geoTab, setGeoTab] = useState<'RINGS' | 'HONEYCOMB'>('RINGS');
   const [partnerMapFilter, setPartnerMapFilter] = useState<PartnerMapFilter>('ALL');
@@ -143,9 +144,10 @@ export default function AdminIndexOrDashboardPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [fullscreenMap]);
 
-  const isAdminSession = user?.userType === 'ADMIN' || (loading && roleHint === 'ADMIN');
+  const isAdminSession =
+    user?.userType === 'ADMIN' || ((loading || sessionOffline) && roleHint === 'ADMIN');
   const isPartnerSession =
-    user?.userType === 'PARTNER_USER' || (loading && roleHint === 'PARTNER_USER');
+    user?.userType === 'PARTNER_USER' || ((loading || sessionOffline) && roleHint === 'PARTNER_USER');
 
   const isAuthedAdmin = Boolean(user && user.userType === 'ADMIN');
   const canReadPartners = isAuthedAdmin && hasPermission('partner:read_all');
@@ -156,8 +158,11 @@ export default function AdminIndexOrDashboardPage() {
   const partnersQuery = useAdminPartnersQuery('ALL', canReadPartners);
 
   useEffect(() => {
-    if (!loading && user?.userType === 'PARTNER_USER') {
-      router.replace('/partner');
+    if (loading || !user) return;
+    const rawNext = new URLSearchParams(window.location.search).get('next');
+    const dest = resolveOpsPostLoginPath(user.userType, rawNext);
+    if (dest !== '/') {
+      router.replace(dest);
     }
   }, [loading, user, router]);
 
@@ -517,7 +522,7 @@ export default function AdminIndexOrDashboardPage() {
                             { label: 'Location', value: place || '—' },
                             { label: 'Products', value: p.serviceCategories.length || '—' },
                           ],
-                          hint: 'Click to open the partner dossier',
+                          hint: 'Click to view partner profile',
                         })}
                         aria-label={`${p.legalName} (${status})`}
                         className={`chart-mark aspect-square rounded-[6px] transition-transform duration-150 hover:scale-110 focus-visible:outline-white ${

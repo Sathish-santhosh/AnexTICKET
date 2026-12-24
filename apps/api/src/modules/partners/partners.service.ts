@@ -32,6 +32,7 @@ import { loadEnv } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { AuditService } from '../audit/audit.service';
+import { BrevoEmailService } from '../notifications/brevo-email.service';
 import { computeDocumentsValid, utcDay } from './document-expiry.job';
 import { StorageService } from '../storage/storage.service';
 
@@ -48,6 +49,7 @@ export class PartnersService {
     private readonly redis: RedisService,
     private readonly audit: AuditService,
     private readonly storage: StorageService,
+    private readonly brevoEmail: BrevoEmailService,
   ) {}
 
   async listPartners(params: { status?: string }): Promise<{
@@ -61,12 +63,12 @@ export class PartnersService {
         ? (params.status as PartnerApprovalStatus)
         : undefined;
 
-    const where: Prisma.PartnerWhereInput | undefined =
+    const where: Prisma.PartnerWhereInput =
       params.status === 'SUSPENDED'
         ? { status: PartnerStatus.SUSPENDED }
         : validStatus
           ? { approvalStatus: validStatus }
-          : undefined;
+          : { approvalStatus: { not: PartnerApprovalStatus.DRAFT } };
 
     const [rows, pendingCount, infoRequestedCount] = await Promise.all([
       this.prisma.partner.findMany({
@@ -147,25 +149,34 @@ export class PartnersService {
       this.prisma.role.findUnique({ where: { code: 'PARTNER_OWNER' } }),
     ]);
 
+    const conflicts: Array<{ field: string; message: string; code: string }> = [];
     if (existingEmail) {
-      throw new AppException(
-        'EMAIL_ALREADY_REGISTERED',
-        'A user with this business email already exists.',
-        HttpStatus.CONFLICT,
-      );
+      conflicts.push({
+        field: 'email',
+        code: 'EMAIL_ALREADY_REGISTERED',
+        message: 'A user with this business email already exists.',
+      });
     }
     if (existingPhone) {
-      throw new AppException(
-        'PHONE_ALREADY_REGISTERED',
-        'A user with this mobile number already exists.',
-        HttpStatus.CONFLICT,
-      );
+      conflicts.push({
+        field: 'phone',
+        code: 'PHONE_ALREADY_REGISTERED',
+        message: 'A user with this mobile number already exists.',
+      });
     }
     if (existingGstin) {
+      conflicts.push({
+        field: 'gstin',
+        code: 'GSTIN_ALREADY_REGISTERED',
+        message: 'A partner with this GSTIN is already registered.',
+      });
+    }
+    if (conflicts.length > 0) {
       throw new AppException(
-        'GSTIN_ALREADY_REGISTERED',
-        'A partner with this GSTIN is already registered.',
+        conflicts.length === 1 ? conflicts[0].code : 'REGISTRATION_CONFLICT',
+        conflicts.map((c) => c.message).join(' '),
         HttpStatus.CONFLICT,
+        conflicts.map(({ field, message }) => ({ field, message })),
       );
     }
     if (!ownerRole) {
@@ -312,7 +323,16 @@ export class PartnersService {
     actorUserId: string,
     meta: RequestMeta,
   ) {
-    const existing = await this.prisma.partner.findUnique({ where: { id: partnerId } });
+    const existing = await this.prisma.partner.findUnique({
+      where: { id: partnerId },
+      include: {
+        partnerUsers: {
+          orderBy: [{ isOwner: 'desc' }, { createdAt: 'asc' }],
+          take: 1,
+          include: { user: { select: { fullName: true, email: true } } },
+        },
+      },
+    });
     if (!existing) {
       throw new AppException('NOT_FOUND', 'Partner not found', HttpStatus.NOT_FOUND);
     }
@@ -379,7 +399,21 @@ export class PartnersService {
       requestId: meta.requestId,
     });
 
-    return updated;
+    const owner = existing.partnerUsers[0]?.user;
+    const recipientEmail = existing.contactEmail || owner?.email || '';
+    const emailResult = recipientEmail
+      ? await this.brevoEmail.sendPartnerApprovedEmail({
+          partnerId,
+          companyName: updated.legalName,
+          contactName: owner?.fullName || updated.legalName,
+          contactEmail: recipientEmail,
+          tier: updated.tier,
+          maxOpenTickets: updated.maxOpenTickets,
+          maxRadiusKm: updated.maxRadiusKm,
+        })
+      : { sent: false, provider: 'skipped' as const };
+
+    return { ...updated, emailNotified: emailResult.sent };
   }
 
   async requestInfo(partnerId: string, message: string, actorUserId: string, meta: RequestMeta) {

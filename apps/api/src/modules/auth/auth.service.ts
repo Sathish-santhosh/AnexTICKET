@@ -34,6 +34,7 @@ import { loadEnv } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { AuditService } from '../audit/audit.service';
+import { BrevoEmailService } from '../notifications/brevo-email.service';
 import { JwtTokenService } from './jwt-token.service';
 import { OTP_DELIVERY_PROVIDER, OtpDeliveryProvider } from './otp-delivery.provider';
 import { OtpService } from './otp.service';
@@ -67,6 +68,7 @@ export class AuthService {
     private readonly jwtTokens: JwtTokenService,
     private readonly otpService: OtpService,
     private readonly audit: AuditService,
+    private readonly brevoEmail: BrevoEmailService,
     @Inject(OTP_DELIVERY_PROVIDER)
     private readonly deliveryProvider: OtpDeliveryProvider,
   ) {}
@@ -427,25 +429,34 @@ export class AuthService {
       this.prisma.role.findUnique({ where: { code: 'PARTNER_OWNER' } }),
     ]);
 
+    const conflicts: Array<{ field: string; message: string; code: string }> = [];
     if (existingEmail) {
-      throw new AppException(
-        'EMAIL_ALREADY_REGISTERED',
-        'An account with this work email already exists. Please sign in instead.',
-        HttpStatus.CONFLICT,
-      );
+      conflicts.push({
+        field: 'email',
+        code: 'EMAIL_ALREADY_REGISTERED',
+        message: 'An account with this work email already exists. Please sign in instead.',
+      });
     }
     if (existingPhone) {
-      throw new AppException(
-        'PHONE_ALREADY_REGISTERED',
-        'An account with this mobile number already exists.',
-        HttpStatus.CONFLICT,
-      );
+      conflicts.push({
+        field: 'phone',
+        code: 'PHONE_ALREADY_REGISTERED',
+        message: 'An account with this mobile number already exists.',
+      });
     }
     if (existingGstin) {
+      conflicts.push({
+        field: 'gstin',
+        code: 'GSTIN_ALREADY_REGISTERED',
+        message: 'A partner organization with this GSTIN is already registered.',
+      });
+    }
+    if (conflicts.length > 0) {
       throw new AppException(
-        'GSTIN_ALREADY_REGISTERED',
-        'A partner organization with this GSTIN is already registered.',
+        conflicts.length === 1 ? conflicts[0].code : 'REGISTRATION_CONFLICT',
+        conflicts.map((c) => c.message).join(' '),
         HttpStatus.CONFLICT,
+        conflicts.map(({ field, message }) => ({ field, message })),
       );
     }
     if (!ownerRole) {
@@ -522,10 +533,29 @@ export class AuthService {
       requestId: meta.requestId,
     });
 
+    const emailResult = await this.brevoEmail.sendPartnerSignupAdminNotification({
+      partnerId,
+      companyName: params.companyName.trim(),
+      tradeName: params.tradeName?.trim() || null,
+      entityType: params.entityType,
+      contactName: params.contactName.trim(),
+      contactEmail: normalizedEmail,
+      contactPhone: params.phone,
+      gstin: params.gstin ?? null,
+      pan: params.pan ?? null,
+      addressLine: params.addressLine.trim(),
+      city: params.city.trim(),
+      state: params.state.trim(),
+      pincode: params.pincode,
+      teamSize: params.teamSize,
+      serviceCategories: params.serviceCategories,
+    });
+
     return {
       submitted: true,
       status: 'PENDING_REVIEW',
       partnerId,
+      adminNotified: emailResult.sent,
       message:
         'Partner registration submitted! Your account will be activated after AnexSECURE Admin reviews and approves your application.',
     };
@@ -541,6 +571,15 @@ export class AuthService {
   ): Promise<{ message: string; expiresInSeconds: number }> {
     const env = loadEnv();
     const { normalized, isEmail, phoneNormalized } = this.normalizeIdentifier(params.identifier);
+
+    // Partner & Admin password resets are strictly email OTP only (no mobile option).
+    if ((params.portal === 'PARTNER' || params.portal === 'ADMIN') && !isEmail) {
+      throw new AppException(
+        'EMAIL_REQUIRED',
+        'Please enter your registered email address to receive the 6-digit password reset OTP.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
 
     const [idCount, ipCount] = await Promise.all([
       this.redis.incrementWindow(`pwdreset:req:15m:${params.portal}:${normalized}`, 15 * 60),
@@ -560,7 +599,7 @@ export class AuthService {
         : [this.portalToUserType(params.portal)];
     const user = await this.prisma.user.findFirst({
       where: isEmail ? { email: normalized } : { phone: phoneNormalized },
-      select: { id: true, email: true, phone: true, status: true, userType: true, deletedAt: true },
+      select: { id: true, fullName: true, email: true, phone: true, status: true, userType: true, deletedAt: true },
     });
 
     if (user && !user.deletedAt && user.status === UserStatus.ACTIVE && allowedResetTypes.includes(user.userType)) {
@@ -578,7 +617,18 @@ export class AuthService {
 
       const channel = isEmail ? 'email' : 'phone';
       const target = isEmail ? (user.email ?? normalized) : (user.phone ?? phoneNormalized);
-      await this.deliveryProvider.deliverPasswordResetCode(target, code, channel);
+      if (channel === 'email' && env.BREVO_API_KEY?.trim() && env.NODE_ENV !== 'test') {
+        await this.brevoEmail.sendPasswordResetOtpEmail({
+          toEmail: target,
+          recipientName: user.fullName,
+          code,
+          expiresMinutes: Math.round(RESET_CODE_TTL_SECONDS / 60),
+          portalLabel:
+            params.portal === 'ADMIN' ? 'AnexTicket Admin Console' : 'AnexTicket Partner Desk',
+        });
+      } else {
+        await this.deliveryProvider.deliverPasswordResetCode(target, code, channel);
+      }
 
       await this.audit.record({
         actorUserId: user.id,
@@ -607,7 +657,14 @@ export class AuthService {
     meta: RequestMeta,
   ): Promise<{ reset: true }> {
     const env = loadEnv();
-    const { normalized } = this.normalizeIdentifier(params.identifier);
+    const { normalized, isEmail } = this.normalizeIdentifier(params.identifier);
+    if ((params.portal === 'PARTNER' || params.portal === 'ADMIN') && !isEmail) {
+      throw new AppException(
+        'EMAIL_REQUIRED',
+        'Please use your registered email address to reset your password.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
     const key = `pwdreset:code:${params.portal}:${normalized}`;
     const raw = await this.redis.getString(key);
 

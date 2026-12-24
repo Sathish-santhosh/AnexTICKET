@@ -1,5 +1,6 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
@@ -48,6 +49,10 @@ export class StorageService {
 
   buildPartnerDocKey(partnerId: string, docId: string, originalName: string): string {
     return `partners/${partnerId}/docs/${docId}-${sanitizeFileName(originalName)}`;
+  }
+
+  buildStagingDocKey(stagingId: string, docId: string, originalName: string): string {
+    return `staging/${stagingId}/${docId}-${sanitizeFileName(originalName)}`;
   }
 
   buildEngineerDocKey(partnerId: string, engineerId: string, docId: string, originalName: string): string {
@@ -167,6 +172,19 @@ export class StorageService {
         Body: params.body,
         ContentType: params.contentType,
         ServerSideEncryption: 'AES256',
+      }),
+    );
+  }
+
+  async copyObject(params: { bucket: string; sourceKey: string; destinationKey: string }): Promise<void> {
+    await this.getClient().send(
+      new CopyObjectCommand({
+        Bucket: params.bucket,
+        CopySource: `${params.bucket}/${params.sourceKey
+          .split('/')
+          .map((seg) => encodeURIComponent(seg))
+          .join('/')}`,
+        Key: params.destinationKey,
       }),
     );
   }

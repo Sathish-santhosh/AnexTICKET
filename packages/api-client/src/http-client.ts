@@ -1,4 +1,4 @@
-import type { ApiErrorResponse, ApiSuccessResponse } from '@anexticket/shared';
+import type { ApiErrorDetail, ApiErrorResponse, ApiSuccessResponse } from '@anexticket/shared';
 
 const DEFAULT_API_BASE = 'http://localhost:4000/api/v1';
 
@@ -59,6 +59,7 @@ export class ApiClientError extends Error {
     message: string,
     public readonly status: number,
     public readonly requestId?: string,
+    public readonly details: ApiErrorDetail[] = [],
   ) {
     super(message);
     this.name = 'ApiClientError';
@@ -170,6 +171,7 @@ export async function apiRequest<T>(
       errPayload?.error?.message || 'Request failed',
       res.status,
       errPayload?.requestId,
+      Array.isArray(errPayload?.error?.details) ? errPayload.error.details : [],
     );
   }
   return json as ApiSuccessResponse<T>;

@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { AuthUserProfile } from '@anexticket/shared';
-import { apiRequest, onSessionExpired, refreshSession, setAccessToken } from '@anexticket/api-client';
+import { ApiClientError, apiRequest, onSessionExpired, refreshSession, setAccessToken } from '@anexticket/api-client';
 import { preserveRootGuardOnNavigate } from '@/lib/use-root-back-guard';
 import { clearCachedJobs } from '@/lib/offline-outbox';
 
@@ -16,6 +16,8 @@ interface AuthContextValue {
   loading: boolean;
   hintChecked: boolean;
   roleHint: PortalRoleHint | null;
+  sessionOffline: boolean;
+  retrySession: () => Promise<void>;
   setSession: (accessToken: string, user: AuthUserProfile) => void;
   /** Patch the signed-in profile after a self-service edit (e.g. name) so headers/greetings update. */
   updateUser: (patch: Partial<AuthUserProfile>) => void;
@@ -60,6 +62,7 @@ export function AuthProvider({
   const [roleHint, setRoleHint] = useState<PortalRoleHint | null>(initialRoleHint);
   const [hintChecked, setHintChecked] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [sessionOffline, setSessionOffline] = useState(false);
   const hydrationStartedRef = useRef(false);
   const mountedRef = useRef(true);
   const retryWhenOnlineRef = useRef(false);
@@ -69,8 +72,8 @@ export function AuthProvider({
     if (!mountedRef.current) return;
     retryWhenOnlineRef.current = outcome === 'offline';
     if (outcome === 'offline') {
-      // Network/server error is not a logout: keep the current user and role hint
-      // (e.g. a bfcache restore without signal) and retry once the browser is back online.
+      // Network/API outage is NOT a logout: preserve existing user & roleHint so we NEVER show login.
+      setSessionOffline(true);
       setLoading(false);
       return;
     }
@@ -78,6 +81,8 @@ export function AuthProvider({
       try {
         const res = await apiRequest<AuthUserProfile>('/auth/me', {}, false);
         if (!mountedRef.current) return;
+        setSessionOffline(false);
+        retryWhenOnlineRef.current = false;
         if (isFieldOrCustomerUser(res.data)) {
           const hint = res.data.userType === 'ENGINEER' ? 'ENGINEER' : 'CUSTOMER';
           writeHint(hint);
@@ -89,20 +94,36 @@ export function AuthProvider({
           setRoleHint(null);
           setUser(null);
         }
-      } catch {
+      } catch (err) {
         if (!mountedRef.current) return;
-        setAccessToken(null);
-        writeHint(null);
-        setRoleHint(null);
-        setUser(null);
+        const isAuthRejection =
+          err instanceof ApiClientError && (err.status === 401 || err.status === 403);
+        if (isAuthRejection) {
+          setSessionOffline(false);
+          retryWhenOnlineRef.current = false;
+          setAccessToken(null);
+          writeHint(null);
+          setRoleHint(null);
+          setUser(null);
+        } else {
+          setSessionOffline(true);
+          retryWhenOnlineRef.current = true;
+        }
       }
     } else {
+      setSessionOffline(false);
+      retryWhenOnlineRef.current = false;
       writeHint(null);
       setRoleHint(null);
       setUser(null);
     }
     if (mountedRef.current) setLoading(false);
   }, []);
+
+  const retrySession = useCallback(async () => {
+    setLoading(true);
+    await hydrateSession();
+  }, [hydrateSession]);
 
   useIsomorphicLayoutEffect(() => {
     const stored = readHint();
@@ -133,11 +154,15 @@ export function AuthProvider({
       if (retryWhenOnlineRef.current) void hydrateSession();
     };
     window.addEventListener('online', handleOnline);
+    const retryTimer = window.setInterval(() => {
+      if (retryWhenOnlineRef.current) void hydrateSession();
+    }, 15_000);
 
     return () => {
       mountedRef.current = false;
       window.removeEventListener('pageshow', handlePageShow);
       window.removeEventListener('online', handleOnline);
+      window.clearInterval(retryTimer);
     };
   }, [hydrateSession]);
 
@@ -146,6 +171,8 @@ export function AuthProvider({
   useEffect(
     () =>
       onSessionExpired(() => {
+        setSessionOffline(false);
+        retryWhenOnlineRef.current = false;
         writeHint(null);
         setRoleHint(null);
         setUser(null);
@@ -158,6 +185,8 @@ export function AuthProvider({
     (accessToken: string, profile: AuthUserProfile) => {
       preserveRootGuardOnNavigate();
       const hint: PortalRoleHint = profile.userType === 'ENGINEER' ? 'ENGINEER' : 'CUSTOMER';
+      setSessionOffline(false);
+      retryWhenOnlineRef.current = false;
       setAccessToken(accessToken);
       writeHint(hint);
       setRoleHint(hint);
@@ -174,6 +203,8 @@ export function AuthProvider({
     } catch {
       // Ignore network errors
     } finally {
+      setSessionOffline(false);
+      retryWhenOnlineRef.current = false;
       setAccessToken(null);
       writeHint(null);
       setRoleHint(null);
@@ -189,7 +220,7 @@ export function AuthProvider({
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, loading, hintChecked, roleHint, setSession, updateUser, logout }}>
+    <AuthContext.Provider value={{ user, loading, hintChecked, roleHint, sessionOffline, retrySession, setSession, updateUser, logout }}>
       {children}
     </AuthContext.Provider>
   );

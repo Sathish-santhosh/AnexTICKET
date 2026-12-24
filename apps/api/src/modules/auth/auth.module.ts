@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { AccessTokenVerifier } from '../../common/guards/access-token.verifier';
 import { loadEnv } from '../../config/env.config';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { CaslAbilityFactory } from './casl-ability.factory';
@@ -14,6 +15,7 @@ import { OtpService } from './otp.service';
 
 @Global()
 @Module({
+  imports: [NotificationsModule],
   controllers: [AuthController],
   providers: [
     AuthService,

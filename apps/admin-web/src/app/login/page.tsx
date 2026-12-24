@@ -17,7 +17,6 @@ import {
   Mail,
   ShieldAlert,
   ShieldCheck,
-  Smartphone,
   UserPlus,
 } from 'lucide-react';
 import {
@@ -26,7 +25,6 @@ import {
   otpCodeSchema,
   PARTNER_ENTITY_TYPES,
   PartnerRegistrationResponseData,
-  phoneSchema,
   registerPartnerSchema,
   strongPasswordSchema,
   SUPPORT_SERVICE_CATEGORIES,
@@ -38,10 +36,10 @@ import { PasswordField } from '@/components/password-field';
 import { PhoneInput } from '@/components/phone-input';
 import { PincodeLookupFeedback } from '@/components/pincode-lookup';
 import { useAuth } from '@/lib/auth-context';
+import { isPartnerOnlyPath, resolveOpsPostLoginPath, safeAppPath } from '@/lib/safe-path';
 import { useRootBackGuard } from '@/lib/use-root-back-guard';
 
 type RoleTab = 'ADMIN' | 'PARTNER';
-type ForgotChannel = 'EMAIL' | 'MOBILE';
 type AuthMode = 'LOGIN' | 'MFA' | 'REGISTER_PARTNER' | 'PARTNER_SUBMITTED' | 'FORGOT' | 'RESET';
 
 const loginFormSchema = z.object({
@@ -57,29 +55,33 @@ const forgotEmailSchema = z.object({
   email: emailSchema,
 });
 
-const forgotPhoneSchema = z.object({
-  phone: phoneSchema,
-});
-
-const resetSchema = z.object({
-  code: otpCodeSchema,
-  newPassword: strongPasswordSchema,
-});
+const resetSchema = z
+  .object({
+    code: otpCodeSchema,
+    newPassword: strongPasswordSchema,
+    confirmPassword: z.string().min(1, 'Please confirm your new password'),
+  })
+  .refine((data) => data.newPassword === data.confirmPassword, {
+    path: ['confirmPassword'],
+    message: 'Passwords do not match',
+  });
 
 function OpsLoginContent() {
   const router = useRouter();
   const params = useSearchParams();
-  const { user, loading, setSession } = useAuth();
-  useRootBackGuard(!loading && !user);
+  const { user, loading, roleHint, sessionOffline, setSession } = useAuth();
+  const nextParam = safeAppPath(params.get('next'));
+  useRootBackGuard(!loading && !user && !sessionOffline);
 
-  const initialTab: RoleTab = params.get('tab') === 'PARTNER' ? 'PARTNER' : 'ADMIN';
-  const initialMode: AuthMode =
-    initialTab === 'PARTNER' && params.get('mode') === 'register'
-      ? 'REGISTER_PARTNER'
-      : 'LOGIN';
+  const initialTab: RoleTab =
+    params.get('tab') === 'PARTNER' || (nextParam && isPartnerOnlyPath(nextParam))
+      ? 'PARTNER'
+      : 'ADMIN';
+  const wantsPartnerRegister =
+    initialTab === 'PARTNER' && params.get('mode') === 'register';
+  const initialMode: AuthMode = 'LOGIN';
 
   const [tab, setTab] = useState<RoleTab>(initialTab);
-  const [forgotChannel, setForgotChannel] = useState<ForgotChannel>('EMAIL');
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [challengeToken, setChallengeToken] = useState('');
   const [setupSecret, setSetupSecret] = useState<string | null>(null);
@@ -135,14 +137,9 @@ function OpsLoginContent() {
     defaultValues: { email: '' },
   });
 
-  const forgotPhoneForm = useForm<z.infer<typeof forgotPhoneSchema>>({
-    resolver: zodResolver(forgotPhoneSchema),
-    defaultValues: { phone: '' },
-  });
-
   const resetForm = useForm<z.infer<typeof resetSchema>>({
     resolver: zodResolver(resetSchema),
-    defaultValues: { code: '', newPassword: '' },
+    defaultValues: { code: '', newPassword: '', confirmPassword: '' },
   });
 
   const registerPassword = registerForm.watch('password');
@@ -159,7 +156,6 @@ function OpsLoginContent() {
 
   function switchTab(next: RoleTab) {
     setTab(next);
-    setForgotChannel('EMAIL');
     setMode('LOGIN');
     setServerError(null);
     setNotice(null);
@@ -171,7 +167,6 @@ function OpsLoginContent() {
     });
     mfaForm.reset();
     forgotEmailForm.reset();
-    forgotPhoneForm.reset();
     resetForm.reset();
   }
 
@@ -212,7 +207,7 @@ function OpsLoginContent() {
         setMode('MFA');
       } else if (res.data.accessToken && res.data.user) {
         setSession(res.data.accessToken, res.data.user);
-        router.replace(res.data.user.userType === 'PARTNER_USER' ? '/partner' : '/');
+        router.replace(resolveOpsPostLoginPath(res.data.user.userType, nextParam));
       }
     } catch (err) {
       setServerError(
@@ -235,7 +230,7 @@ function OpsLoginContent() {
       );
       if (res.data.accessToken && res.data.user) {
         setSession(res.data.accessToken, res.data.user);
-        router.replace(res.data.user.userType === 'PARTNER_USER' ? '/partner' : '/');
+        router.replace(resolveOpsPostLoginPath(res.data.user.userType, nextParam));
       }
     } catch (err) {
       setServerError(err instanceof ApiClientError ? err.message : 'Invalid verification code');
@@ -259,6 +254,15 @@ function OpsLoginContent() {
       registerForm.reset();
       setMode('PARTNER_SUBMITTED');
     } catch (err) {
+      if (err instanceof ApiClientError && err.details.length > 0) {
+        for (const d of err.details) {
+          if (d.field) {
+            registerForm.setError(d.field as keyof z.input<typeof registerPartnerSchema>, {
+              message: d.message,
+            });
+          }
+        }
+      }
       setServerError(
         err instanceof ApiClientError ? err.message : 'Unable to submit partner registration',
       );
@@ -279,7 +283,7 @@ function OpsLoginContent() {
       );
       setResetIdentifier(identifier);
       setNotice(
-        `${res.data.message}${process.env.NODE_ENV !== 'production' ? ' (Local Dev: check Mailpit at http://localhost:8025 or API console log.)' : ''}`,
+        `${res.data.message} Please check your email inbox (and Spam/Promotions folder).`,
       );
       setMode('RESET');
     } catch (err) {
@@ -317,13 +321,19 @@ function OpsLoginContent() {
   const showDevHints = process.env.NODE_ENV !== 'production';
 
   useEffect(() => {
-    if (!loading && user) {
-      router.replace(user.userType === 'PARTNER_USER' ? '/partner' : '/');
+    if (!loading && !user && wantsPartnerRegister) {
+      router.replace('/apply?mode=new');
     }
-  }, [loading, user, router]);
+  }, [loading, user, wantsPartnerRegister, router]);
 
-  // Never render the login screen for an already-authenticated session
-  if (!loading && user) {
+  useEffect(() => {
+    if (!loading && user) {
+      router.replace(resolveOpsPostLoginPath(user.userType, nextParam));
+    }
+  }, [loading, user, nextParam, router]);
+
+  // Never render the login screen for an already-authenticated/offline session or redirecting register link
+  if (user || ((loading || sessionOffline) && roleHint !== null) || (!loading && wantsPartnerRegister)) {
     return null;
   }
 
@@ -471,7 +481,7 @@ function OpsLoginContent() {
                 </div>
                 {serverErrorCode === 'PARTNER_PENDING_APPROVAL' && (
                   <Link
-                    href="/apply"
+                    href="/apply?mode=resume"
                     className="ml-6 inline-flex w-fit items-center gap-1 rounded-lg bg-navy-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-navy-800"
                   >
                     Continue KYB Onboarding &amp; Reply to Admin <ArrowRight className="h-3 w-3" />
@@ -526,15 +536,7 @@ function OpsLoginContent() {
                         setServerError(null);
                         setNotice(null);
                         const current = loginForm.getValues('identifier');
-                        if (current.includes('@')) {
-                          setForgotChannel('EMAIL');
-                          forgotEmailForm.setValue('email', current);
-                        } else if (tab === 'PARTNER' && current.trim()) {
-                          setForgotChannel('MOBILE');
-                          forgotPhoneForm.setValue('phone', current);
-                        } else {
-                          setForgotChannel('EMAIL');
-                        }
+                        forgotEmailForm.setValue('email', current.includes('@') ? current : '');
                         setMode('FORGOT');
                       }}
                       className="text-[11px] font-semibold text-royal-700 hover:underline"
@@ -562,23 +564,17 @@ function OpsLoginContent() {
                   <div className="space-y-1.5 pt-2 text-center text-xs text-ink-500">
                     <div>
                       New service partner?{' '}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setServerError(null);
-                          setServerErrorCode(null);
-                          setNotice(null);
-                          setMode('REGISTER_PARTNER');
-                        }}
+                      <Link
+                        href="/apply?mode=new"
                         className="font-bold text-navy-900 hover:underline"
                       >
                         Register your company
-                      </button>
+                      </Link>
                     </div>
                     <div>
-                      Already registered &amp; awaiting review?{' '}
-                      <Link href="/apply" className="font-semibold text-tealBrand-700 hover:underline">
-                        Complete KYB Onboarding
+                      Saved a draft or awaiting approval?{' '}
+                      <Link href="/apply?mode=resume" className="font-semibold text-tealBrand-700 hover:underline">
+                        Resume Application / Check Status
                       </Link>
                     </div>
                   </div>
@@ -1066,108 +1062,43 @@ function OpsLoginContent() {
               </div>
             )}
 
-            {/* FORGOT PASSWORD */}
+            {/* FORGOT PASSWORD — Email OTP only for Partner & Admin */}
             {mode === 'FORGOT' && (
               <div className="animate-fade-up space-y-4">
-                {tab === 'PARTNER' && (
-                  <div className="flex items-center justify-between rounded-xl border border-line-soft bg-canvas-well p-1 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForgotChannel('EMAIL');
-                        setServerError(null);
-                      }}
-                      className={`flex-1 rounded-lg py-1.5 font-semibold transition ${
-                        forgotChannel === 'EMAIL'
-                          ? 'bg-canvas-card text-ink-950 shadow-sm'
-                          : 'text-ink-500 hover:text-ink-950'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <Mail className="h-3.5 w-3.5" /> Email
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setForgotChannel('MOBILE');
-                        setServerError(null);
-                      }}
-                      className={`flex-1 rounded-lg py-1.5 font-semibold transition ${
-                        forgotChannel === 'MOBILE'
-                          ? 'bg-canvas-card text-ink-950 shadow-sm'
-                          : 'text-ink-500 hover:text-ink-950'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-1.5">
-                        <Smartphone className="h-3.5 w-3.5" /> Mobile
-                      </span>
-                    </button>
-                  </div>
-                )}
-
-                {tab === 'ADMIN' || forgotChannel === 'EMAIL' ? (
-                  <form
-                    onSubmit={forgotEmailForm.handleSubmit((v) => submitForgotIdentifier(v.email))}
-                    className="space-y-4"
-                  >
-                    <div>
-                      <label htmlFor="fp-email" className="mb-1.5 block text-xs font-semibold text-ink-900">
-                        {tab === 'ADMIN' ? 'Registered Work Email' : 'Registered Email Address'}
-                      </label>
-                      <input
-                        id="fp-email"
-                        type="email"
-                        className="input-light"
-                        placeholder={tab === 'ADMIN' ? 'admin@anexticket.local' : 'partner@anexticket.local'}
-                        {...forgotEmailForm.register('email')}
-                      />
-                      {forgotEmailForm.formState.errors.email && (
-                        <p className="mt-1 text-[11px] text-signalRed-600">
-                          {forgotEmailForm.formState.errors.email.message}
-                        </p>
-                      )}
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={forgotEmailForm.formState.isSubmitting}
-                      className="btn-royal w-full"
-                    >
-                      {forgotEmailForm.formState.isSubmitting ? 'Sending Code…' : 'Send 6-Digit Reset Code'}
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
-                  </form>
-                ) : (
-                  <form
-                    onSubmit={forgotPhoneForm.handleSubmit((v) => submitForgotIdentifier(v.phone))}
-                    className="space-y-4"
-                  >
-                    <Controller
-                      control={forgotPhoneForm.control}
-                      name="phone"
-                      render={({ field }) => (
-                        <PhoneInput
-                          id="fp-phone"
-                          label="Registered Mobile Number"
-                          value={field.value}
-                          onChange={field.onChange}
-                          onBlur={field.onBlur}
-                          error={forgotPhoneForm.formState.errors.phone?.message}
-                        />
-                      )}
+                <form
+                  onSubmit={forgotEmailForm.handleSubmit((v) => submitForgotIdentifier(v.email))}
+                  className="space-y-4"
+                >
+                  <div>
+                    <label htmlFor="fp-email" className="mb-1.5 block text-xs font-semibold text-ink-900">
+                      {tab === 'ADMIN' ? 'Registered Work Email' : 'Registered Business Email'}
+                    </label>
+                    <input
+                      id="fp-email"
+                      type="email"
+                      className="input-light"
+                      placeholder={tab === 'ADMIN' ? 'admin@company.com' : 'ops@yourcompany.in'}
+                      {...forgotEmailForm.register('email')}
                     />
+                    {forgotEmailForm.formState.errors.email && (
+                      <p className="mt-1 text-[11px] text-signalRed-600">
+                        {forgotEmailForm.formState.errors.email.message}
+                      </p>
+                    )}
+                    <p className="mt-1.5 text-[11px] text-ink-500">
+                      We&apos;ll send a 6-digit OTP to this email address to reset your password.
+                    </p>
+                  </div>
 
-                    <button
-                      type="submit"
-                      disabled={forgotPhoneForm.formState.isSubmitting}
-                      className="btn-royal w-full"
-                    >
-                      {forgotPhoneForm.formState.isSubmitting ? 'Sending Code…' : 'Send 6-Digit Reset Code'}
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
-                  </form>
-                )}
+                  <button
+                    type="submit"
+                    disabled={forgotEmailForm.formState.isSubmitting}
+                    className="btn-royal w-full"
+                  >
+                    {forgotEmailForm.formState.isSubmitting ? 'Sending OTP…' : 'Send 6-Digit Email OTP'}
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </form>
 
                 <button
                   type="button"
@@ -1188,7 +1119,7 @@ function OpsLoginContent() {
               <form onSubmit={resetForm.handleSubmit(onSubmitReset)} className="animate-fade-up space-y-4">
                 <div>
                   <label htmlFor="rp-code" className="mb-1.5 block text-xs font-semibold text-ink-900">
-                    6-Digit Reset Code
+                    6-Digit Email OTP
                   </label>
                   <input
                     id="rp-code"
@@ -1219,6 +1150,15 @@ function OpsLoginContent() {
                   strengthValue={resetPasswordValue}
                   error={resetForm.formState.errors.newPassword?.message}
                   {...resetForm.register('newPassword')}
+                />
+
+                <PasswordField
+                  id="rp-confirm-password"
+                  label="Confirm New Password"
+                  placeholder="Re-enter new password"
+                  autoComplete="new-password"
+                  error={resetForm.formState.errors.confirmPassword?.message}
+                  {...resetForm.register('confirmPassword')}
                 />
 
                 <button

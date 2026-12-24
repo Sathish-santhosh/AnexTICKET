@@ -59,10 +59,10 @@ const resetSchema = z.object({
 function SupportLoginContent() {
   const router = useRouter();
   const params = useSearchParams();
-  const { user, loading, setSession } = useAuth();
+  const { user, loading, roleHint, sessionOffline, setSession } = useAuth();
   // Return to the page that sent the visitor here (validated same-origin path), else the dashboard
   const afterLoginPath = safeAppPath(params.get('next')) ?? '/dashboard';
-  useRootBackGuard(!loading && !user);
+  useRootBackGuard(!loading && !user && !sessionOffline);
 
   const initialMode: AuthMode = params.get('mode') === 'register' ? 'REGISTER_CUSTOMER' : 'LOGIN';
 
@@ -358,9 +358,9 @@ function SupportLoginContent() {
     if (!loading && user) {
       router.replace(afterLoginPath);
     }
-  }, [loading, user, router]);
+  }, [loading, user, afterLoginPath, router]);
 
-  if (!loading && user) {
+  if (user || ((loading || sessionOffline) && roleHint !== null)) {
     return null;
   }
 

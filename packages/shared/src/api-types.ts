@@ -73,6 +73,65 @@ export interface PartnerRegistrationResponseData {
   status: 'PENDING_REVIEW';
   partnerId: string;
   message: string;
+  adminNotified?: boolean;
+}
+
+export interface PartnerRegistrationCheckResult {
+  valid: boolean;
+  hasExistingDraft?: boolean;
+  conflicts: ApiErrorDetail[];
+  warnings: ApiErrorDetail[];
+}
+
+export interface PartnerOnboardingProgress {
+  companyComplete: boolean;
+  documentsComplete: boolean;
+  financialsComplete: boolean;
+  coverageComplete: boolean;
+  missingDocTypes: string[];
+  resumeStep: 1 | 2 | 3 | 4 | 5;
+  completedSteps: number;
+}
+
+export interface SavePartnerDraftResponseData {
+  onboardingToken: string;
+  expiresInSeconds: number;
+  partner: AdminPartnerRow;
+  onboardingProgress: PartnerOnboardingProgress;
+}
+
+export interface StagingPresignedPostPayload {
+  stagingToken: string;
+  uploadUrl: string;
+  fields: Record<string, string>;
+  bucket: string;
+  s3Key: string;
+  expiresInSeconds: number;
+}
+
+export interface VerifiedStagedDocument {
+  verificationToken: string;
+  docType: string;
+  originalName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  scanStatus: 'CLEAN' | 'QUARANTINED';
+  docNumberMasked: string | null;
+  expiresAt: string | null;
+}
+
+export interface CompletePartnerRegistrationResponseData {
+  submitted: true;
+  status: 'PENDING_REVIEW';
+  partnerId: string;
+  onboardingToken: string;
+  expiresInSeconds: number;
+  documentsCount: number;
+  coverageCount: number;
+  adminNotified: boolean;
+  kybChecks: VerificationCheckRow[];
+  message: string;
 }
 
 export interface AdminPartnerRow {
@@ -215,6 +274,7 @@ export interface PartnerDossierData {
   engineers: EngineerRow[];
   hasFinancials: boolean;
   expiringDocsCount: number;
+  onboardingProgress?: PartnerOnboardingProgress;
 }
 
 export interface PresignedPostPayload {
