@@ -11,7 +11,7 @@ import type {
   SiteContactDto,
   TicketPhotoDto,
 } from './customer-requests';
-import { Priority, ProductLine, TicketStatus } from './enums';
+import { PRODUCT_LINES, Priority, ProductLine, TicketStatus } from './enums';
 import type { HoldReason, WorkPhotoDto } from './field-flow';
 import type { TicketQuoteDto, TicketRatingDto, TicketSlaDto } from './service-close';
 
@@ -67,11 +67,26 @@ export const PARTNER_STATUS_LABELS: Record<TicketStatus, string> = {
 // Requests
 // -----------------------------------------------------------------------------
 
-export const partnerTicketListQuerySchema = z.object({
-  status: z.enum(PARTNER_TICKET_FILTERS).default('ACTIVE'),
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(25),
-});
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+
+export const partnerTicketListQuerySchema = z
+  .object({
+    status: z.enum(PARTNER_TICKET_FILTERS).default('ACTIVE'),
+    /** Ticket no, city, pincode or customer name. */
+    q: z.string().trim().max(100).optional(),
+    priority: z.enum(['CRITICAL', 'HIGH', 'NORMAL', 'LOW']).optional(),
+    productLine: z.enum(PRODUCT_LINES).optional(),
+    /** An engineer id, or UNASSIGNED for requests with no engineer yet. */
+    engineerId: z.union([z.string().uuid(), z.literal('UNASSIGNED')]).optional(),
+    /** BREACHED: the running SLA clock is past due. MISSED: any SLA step was missed. */
+    sla: z.enum(['BREACHED', 'MISSED']).optional(),
+    /** Allocation date range (IST), inclusive. */
+    from: isoDate.optional(),
+    to: isoDate.optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  })
+  .refine((v) => !v.from || !v.to || v.from <= v.to, { message: '"From" must be on or before "To"', path: ['to'] });
 export type PartnerTicketListQuery = z.infer<typeof partnerTicketListQuerySchema>;
 
 export const assignEngineerSchema = z.object({

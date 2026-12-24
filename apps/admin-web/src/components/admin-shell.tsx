@@ -10,6 +10,7 @@ import {
   Building2,
   ChevronRight,
   FileSearch,
+  FileText,
   ClipboardList,
   LayoutDashboard,
   LogOut,
@@ -55,9 +56,14 @@ const ADMIN_NAV_ITEMS = [
 ];
 
 const PARTNER_NAV_ITEMS = [
-  { href: '/partner', label: 'Partner Desk', shortLabel: 'Desk', icon: Building2 },
+  { href: '/partner', label: 'Dashboard', shortLabel: 'Home', icon: LayoutDashboard },
   { href: '/partner/requests', label: 'Service Requests', shortLabel: 'Requests', icon: ClipboardList },
-  { href: '/partner#coverage', label: 'Coverage Areas', shortLabel: 'Coverage', icon: MapPin },
+  { href: '/partner/engineers', label: 'Engineers', shortLabel: 'Engineers', icon: Wrench },
+  { href: '/partner/performance', label: 'Performance', shortLabel: 'Performance', icon: Trophy },
+  { href: '/partner/coverage', label: 'Coverage Areas', shortLabel: 'Coverage', icon: MapPin },
+  { href: '/partner/documents', label: 'Documents', shortLabel: 'Docs', icon: FileText },
+  { href: '/partner/profile', label: 'Company Profile', shortLabel: 'Profile', icon: Building2 },
+  { href: '/partner/settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
 ];
 
 const PUBLIC_PATHS = ['/login', '/apply'];

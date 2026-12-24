@@ -2,20 +2,23 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, ChevronLeft, ChevronRight, MapPin, WifiOff, Wrench } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, MapPin, Search, WifiOff, Wrench } from 'lucide-react';
 import {
   ENGINEER_ACTIVE_STATUSES,
   ENGINEER_DONE_STATUSES,
   ENGINEER_STATUS_LABELS,
   PREFERRED_SLOT_LABELS,
+  PRODUCT_LINES,
+  type ProductLine,
   type EngineerJobSummary,
 } from '@anexticket/shared';
 import { PortalShell } from '@/components/portal-shell';
-import { EmptyState, ErrorNote, formatDate, PriorityChip, ProductIcon, SlaChip, StatusChip, timeAgo } from '@/components/portal-ui';
+import { EmptyState, ErrorNote, formatDate, PriorityChip, PRODUCT_LINE_META, ProductIcon, SlaChip, StatusChip, timeAgo } from '@/components/portal-ui';
 import { Skeleton } from '@/components/skeleton';
 import { useAuth } from '@/lib/auth-context';
 import { isRetryable, type JobListFilter, useMyJobs } from '@/lib/engineer-api';
 import { listCachedJobs } from '@/lib/offline-outbox';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 /** Phase 4f: without signal, the jobs opened on this phone before (newest first). */
 function useSavedJobs(enabled: boolean, tab: JobListFilter): EngineerJobSummary[] | null {
@@ -63,7 +66,15 @@ function JobList() {
   const { user } = useAuth();
   const [tab, setTab] = useState<JobListFilter>('ACTIVE');
   const [page, setPage] = useState(1);
-  const jobs = useMyJobs(tab, page, Boolean(user && user.userType === 'ENGINEER'));
+  const [qInput, setQInput] = useState('');
+  const [productLine, setProductLine] = useState<ProductLine | ''>('');
+  const q = useDebouncedValue(qInput.trim(), 300);
+  useEffect(() => setPage(1), [q, productLine]);
+  const filtered = Boolean(q || productLine);
+  const jobs = useMyJobs(tab, page, Boolean(user && user.userType === 'ENGINEER'), {
+    q: q || undefined,
+    productLine: productLine || undefined,
+  });
   const totalPages = jobs.data ? Math.max(1, Math.ceil(jobs.data.total / JOBS_PAGE_SIZE)) : 1;
   const noSignal = !jobs.data && (jobs.fetchStatus === 'paused' || (jobs.isError && isRetryable(jobs.error)));
   const saved = useSavedJobs(noSignal, tab);
@@ -97,6 +108,32 @@ function JobList() {
         </div>
       </div>
 
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_200px]">
+        <div className="relative">
+          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden="true" />
+          <input
+            value={qInput}
+            onChange={(e) => setQInput(e.target.value)}
+            placeholder="Search ticket no, site, city or pincode"
+            aria-label="Search jobs"
+            className="input-light min-h-[44px] pl-10 text-sm"
+          />
+        </div>
+        <select
+          aria-label="Product"
+          value={productLine}
+          onChange={(e) => setProductLine(e.target.value as ProductLine | '')}
+          className="input-light min-h-[44px] text-sm"
+        >
+          <option value="">All products</option>
+          {PRODUCT_LINES.map((p) => (
+            <option key={p} value={p}>
+              {PRODUCT_LINE_META[p].label}
+            </option>
+          ))}
+        </select>
+      </div>
+
       {noSignal && saved && (
         <div className="flex items-start gap-2.5 rounded-2xl bg-brandOrange-50 p-3.5 text-sm text-ink-700 ring-1 ring-brandOrange/20" role="status">
           <WifiOff className="mt-0.5 h-4 w-4 shrink-0 text-brandOrange" aria-hidden="true" />
@@ -119,11 +156,13 @@ function JobList() {
         <section className="glass-panel">
           <EmptyState
             icon={Wrench}
-            title={tab === 'ACTIVE' ? 'No active jobs' : 'No jobs here yet'}
+            title={filtered ? 'No jobs match' : tab === 'ACTIVE' ? 'No active jobs' : 'No jobs here yet'}
             body={
-              tab === 'ACTIVE'
-                ? 'When your service desk assigns you a visit, it appears here and you get an SMS.'
-                : 'Completed and cancelled jobs are listed here.'
+              filtered
+                ? 'Try another search or product.'
+                : tab === 'ACTIVE'
+                  ? 'When your service desk assigns you a visit, it appears here and you get an SMS.'
+                  : 'Completed and cancelled jobs are listed here.'
             }
           />
         </section>

@@ -20,6 +20,7 @@ import type {
   CustomerTicketDetail,
   CustomerTicketSummary,
   Paginated,
+  ProductLine,
   SiteContactInput,
   TicketPhotoUploadTicket,
 } from '@anexticket/shared';
@@ -30,6 +31,8 @@ import type {
  */
 
 export type TicketListFilter = 'OPEN' | 'CLOSED' | 'ALL';
+/** Search, product and site filters on top of the Open/Closed tab. */
+export type TicketListExtraFilters = { q?: string; productLine?: ProductLine; siteId?: string };
 
 export const customerKeys = {
   all: ['customer'] as const,
@@ -38,8 +41,8 @@ export const customerKeys = {
   devices: (siteId?: string) => ['customer', 'devices', siteId ?? 'all'] as const,
   catalog: () => ['customer', 'catalog'] as const,
   tickets: () => ['customer', 'tickets'] as const,
-  ticketList: (status: TicketListFilter, page: number, pageSize: number) =>
-    ['customer', 'tickets', 'list', status, page, pageSize] as const,
+  ticketList: (status: TicketListFilter, page: number, pageSize: number, filters: TicketListExtraFilters = {}) =>
+    ['customer', 'tickets', 'list', status, page, pageSize, filters] as const,
   ticket: (id: string) => ['customer', 'tickets', 'detail', id] as const,
 };
 
@@ -168,15 +171,22 @@ export function useCustomerCatalog(enabled = true) {
 
 // --- Service requests ----------------------------------------------------------
 
-export function useMyTickets(status: TicketListFilter, page = 1, pageSize = 10, enabled = true) {
+export function useMyTickets(
+  status: TicketListFilter,
+  page = 1,
+  pageSize = 10,
+  enabled = true,
+  filters: TicketListExtraFilters = {},
+) {
   return useQuery({
-    queryKey: customerKeys.ticketList(status, page, pageSize),
-    queryFn: async () =>
-      (
-        await apiRequest<Paginated<CustomerTicketSummary>>(
-          `/tickets/my?status=${status}&page=${page}&pageSize=${pageSize}`,
-        )
-      ).data,
+    queryKey: customerKeys.ticketList(status, page, pageSize, filters),
+    queryFn: async () => {
+      const params = new URLSearchParams({ status, page: String(page), pageSize: String(pageSize) });
+      if (filters.q) params.set('q', filters.q);
+      if (filters.productLine) params.set('productLine', filters.productLine);
+      if (filters.siteId) params.set('siteId', filters.siteId);
+      return (await apiRequest<Paginated<CustomerTicketSummary>>(`/tickets/my?${params.toString()}`)).data;
+    },
     enabled,
     // Keep the old rows only while paging within the same filter; switching Open -> Closed
     // must show a loading state, not the previous filter's requests.

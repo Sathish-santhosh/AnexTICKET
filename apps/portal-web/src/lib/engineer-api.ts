@@ -10,8 +10,11 @@ import {
   type EngineerJobDetail,
   type EngineerJobRealtimeEvent,
   type EngineerJobSummary,
+  type EngineerProfile,
+  type EngineerStats,
   type OfflineActionType,
   type Paginated,
+  type ProductLine,
   type TicketStatus,
   type TicketPhotoUploadTicket,
   type WorkPhotoStage,
@@ -26,20 +29,47 @@ export type JobListFilter = 'ACTIVE' | 'DONE' | 'ALL';
 
 export const engineerKeys = {
   jobs: () => ['engineer', 'jobs'] as const,
-  jobList: (status: JobListFilter, page: number) => ['engineer', 'jobs', 'list', status, page] as const,
+  jobList: (status: JobListFilter, page: number, filters: JobListExtraFilters = {}) =>
+    ['engineer', 'jobs', 'list', status, page, filters] as const,
   job: (id: string) => ['engineer', 'jobs', 'detail', id] as const,
+  stats: ['engineer', 'me', 'stats'] as const,
+  profile: ['engineer', 'me', 'profile'] as const,
 };
+
+/** Search and product filters on top of the status tab. */
+export type JobListExtraFilters = { q?: string; productLine?: ProductLine };
 
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
 const base = (id: string) => `/engineer/me/jobs/${id}`;
 
-export function useMyJobs(status: JobListFilter, page = 1, enabled = true) {
+export function useMyJobs(status: JobListFilter, page = 1, enabled = true, filters: JobListExtraFilters = {}) {
   return useQuery({
-    queryKey: engineerKeys.jobList(status, page),
-    queryFn: async () =>
-      (await apiRequest<Paginated<EngineerJobSummary>>(`/engineer/me/jobs?status=${status}&page=${page}&pageSize=25`)).data,
+    queryKey: engineerKeys.jobList(status, page, filters),
+    queryFn: async () => {
+      const params = new URLSearchParams({ status, page: String(page), pageSize: '25' });
+      if (filters.q) params.set('q', filters.q);
+      if (filters.productLine) params.set('productLine', filters.productLine);
+      return (await apiRequest<Paginated<EngineerJobSummary>>(`/engineer/me/jobs?${params.toString()}`)).data;
+    },
     enabled,
     placeholderData: (prev) => prev,
+  });
+}
+
+export function useEngineerStats(enabled = true) {
+  return useQuery({
+    queryKey: engineerKeys.stats,
+    queryFn: async () => (await apiRequest<EngineerStats>('/engineer/me/stats')).data,
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useEngineerProfile(enabled = true) {
+  return useQuery({
+    queryKey: engineerKeys.profile,
+    queryFn: async () => (await apiRequest<EngineerProfile>('/engineer/me/profile')).data,
+    enabled,
   });
 }
 
@@ -237,6 +267,7 @@ export function useLiveJobs(enabled: boolean, onUpdate?: (e: EngineerJobRealtime
           const e = payload as EngineerJobRealtimeEvent;
           void qc.invalidateQueries({ queryKey: engineerKeys.job(e.ticketId) });
           void qc.invalidateQueries({ queryKey: ['engineer', 'jobs', 'list'] });
+          void qc.invalidateQueries({ queryKey: engineerKeys.stats });
           onUpdateRef.current?.(e);
         },
       },

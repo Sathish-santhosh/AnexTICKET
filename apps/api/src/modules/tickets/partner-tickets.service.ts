@@ -27,7 +27,8 @@ import { AuditService } from '../audit/audit.service';
 import { toContactDto, toDeviceDto } from '../customers/customers.service';
 import { TICKET_OUTBOX_TYPES, appendTicketEvent, writeTicketOutbox } from './ticket-events';
 import { toWorkPhotoDto } from './work-photos';
-import { SlaService, stampIfLate, toSlaDto } from './sla.service';
+import { SLA_MISSED_WHERE, SlaService, slaBreachedWhere, stampIfLate, toSlaDto } from './sla.service';
+import { istDateStart } from '../self-service/ist-time';
 import { toQuoteDto, toRatingDto, withdrawPendingQuote } from './service-close.service';
 
 /** Statuses in which an engineer is busy with a request. */
@@ -121,11 +122,42 @@ export class PartnerTicketsService {
     partnerId: string,
     query: PartnerTicketListQuery,
   ): Promise<Paginated<PartnerTicketSummary>> {
+    const q = query.q?.trim();
+    const and: Prisma.TicketWhereInput[] = [];
+    if (query.sla === 'BREACHED') and.push(slaBreachedWhere(new Date()));
+    if (query.sla === 'MISSED') and.push(SLA_MISSED_WHERE);
+    if (q) {
+      and.push({
+        OR: [
+          { ticketNo: { contains: q, mode: 'insensitive' } },
+          { pincode: { startsWith: q } },
+          { site: { city: { contains: q, mode: 'insensitive' } } },
+          { customer: { user: { fullName: { contains: q, mode: 'insensitive' } } } },
+          { customer: { companyName: { contains: q, mode: 'insensitive' } } },
+        ],
+      });
+    }
     const where: Prisma.TicketWhereInput = {
       partnerId,
       ...(query.status === 'ALL'
         ? {}
         : { status: { in: [...PARTNER_TICKET_FILTER_STATUSES[query.status]] } }),
+      ...(query.priority ? { priority: query.priority } : {}),
+      ...(query.productLine ? { serviceCategory: { code: query.productLine } } : {}),
+      ...(query.engineerId === 'UNASSIGNED'
+        ? { engineerId: null }
+        : query.engineerId
+          ? { engineerId: query.engineerId }
+          : {}),
+      ...(query.from || query.to
+        ? {
+            allocatedAt: {
+              ...(query.from ? { gte: istDateStart(query.from) } : {}),
+              ...(query.to ? { lt: istDateStart(query.to, 1) } : {}),
+            },
+          }
+        : {}),
+      ...(and.length ? { AND: and } : {}),
     };
     const [total, rows] = await Promise.all([
       this.prisma.ticket.count({ where }),

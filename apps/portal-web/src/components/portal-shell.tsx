@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useIsFetching } from '@tanstack/react-query';
-import { BellRing, Building2, ClipboardList, LayoutDashboard, LogOut, ShieldCheck, UserRound, Wrench, X } from 'lucide-react';
+import { BellRing, Building2, ClipboardList, LayoutDashboard, LogOut, Settings, ShieldCheck, UserRound, Wrench, X } from 'lucide-react';
 import { ENGINEER_STATUS_LABELS, type CustomerTicketRealtimeEvent, type EngineerJobRealtimeEvent } from '@anexticket/shared';
 import { useLiveJobs } from '@/lib/engineer-api';
 import { useOutboxSync } from '@/lib/offline-sync';
@@ -18,11 +18,14 @@ const CUSTOMER_NAV = [
   { href: '/requests', label: 'Requests', icon: ClipboardList },
   { href: '/sites', label: 'Sites & devices', short: 'Sites', icon: Building2 },
   { href: '/profile', label: 'Profile', icon: UserRound },
+  { href: '/settings', label: 'Settings', icon: Settings },
 ] as const;
 
 const ENGINEER_NAV = [
   { href: '/dashboard', label: 'Home', icon: LayoutDashboard },
   { href: '/jobs', label: 'My jobs', short: 'Jobs', icon: Wrench },
+  { href: '/profile', label: 'My profile', short: 'Profile', icon: UserRound },
+  { href: '/settings', label: 'Settings', icon: Settings },
 ] as const;
 
 interface ToastItem {

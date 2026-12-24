@@ -70,6 +70,15 @@ const ON_SITE_STATUSES: TicketStatus[] = ['REACHED', 'IN_PROGRESS'];
 /** Open statuses an SLA reminder / escalation still applies to (ON_HOLD is paused). */
 const SLA_OPEN_STATUSES: TicketStatus[] = [...ASSIGN_STATUSES, ...TRAVEL_STATUSES, ...ON_SITE_STATUSES];
 
+/** Any SLA step (assign, reach, complete) was stamped as missed. */
+export const SLA_MISSED_WHERE: Prisma.TicketWhereInput = {
+  OR: [
+    { slaAssignBreachedAt: { not: null } },
+    { slaReachBreachedAt: { not: null } },
+    { slaCompleteBreachedAt: { not: null } },
+  ],
+};
+
 /** Admin queue filter: the running SLA clock is past due at `now`. */
 export function slaBreachedWhere(now: Date): Prisma.TicketWhereInput {
   return {

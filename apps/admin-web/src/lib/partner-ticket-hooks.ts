@@ -11,6 +11,7 @@ import {
   type Paginated,
   type PartnerTicketDetail,
   type PartnerTicketFilter,
+  type PartnerTicketListQuery,
   type PartnerTicketRealtimeEvent,
   type PartnerTicketSummary,
 } from '@anexticket/shared';
@@ -19,26 +20,60 @@ import {
 
 export const partnerTicketKeys = {
   all: ['partner', 'tickets'] as const,
-  list: (status: PartnerTicketFilter, page: number) =>
-    ['partner', 'tickets', 'list', status, page] as const,
+  list: (status: PartnerTicketFilter, page: number, filters: PartnerTicketExtraFilters = {}) =>
+    ['partner', 'tickets', 'list', status, page, filters] as const,
   detail: (id: string) => ['partner', 'tickets', 'detail', id] as const,
   photo: (ticketId: string, photoId: string) =>
     // Outside the ['…','tickets'] prefix: ticket invalidations must not refetch every signed URL.
     ['photo-url', 'partner', ticketId, photoId] as const,
 };
 
-export function usePartnerTicketsQuery(status: PartnerTicketFilter, page: number, enabled = true) {
+/** Optional list filters beyond the status tab (all map 1:1 to API query params). */
+export type PartnerTicketExtraFilters = Partial<
+  Pick<PartnerTicketListQuery, 'q' | 'priority' | 'productLine' | 'engineerId' | 'sla' | 'from' | 'to'>
+>;
+
+export function partnerTicketsPath(
+  status: PartnerTicketFilter,
+  page: number,
+  filters: PartnerTicketExtraFilters = {},
+  pageSize = 25,
+): string {
+  const params = new URLSearchParams({ status, page: String(page), pageSize: String(pageSize) });
+  for (const [k, v] of Object.entries(filters)) {
+    if (v) params.set(k, String(v));
+  }
+  return `/partner/me/tickets?${params.toString()}`;
+}
+
+export function usePartnerTicketsQuery(
+  status: PartnerTicketFilter,
+  page: number,
+  enabled = true,
+  filters: PartnerTicketExtraFilters = {},
+) {
   return useQuery({
-    queryKey: partnerTicketKeys.list(status, page),
+    queryKey: partnerTicketKeys.list(status, page, filters),
     queryFn: async () =>
-      (
-        await apiRequest<Paginated<PartnerTicketSummary>>(
-          `/partner/me/tickets?status=${status}&page=${page}&pageSize=25`,
-        )
-      ).data,
+      (await apiRequest<Paginated<PartnerTicketSummary>>(partnerTicketsPath(status, page, filters))).data,
     enabled,
     placeholderData: (prev) => prev,
   });
+}
+
+/** Every matching row (page by page, 100 at a time) for a CSV download; stops at `cap`. */
+export async function fetchAllPartnerTickets(
+  status: PartnerTicketFilter,
+  filters: PartnerTicketExtraFilters,
+  cap = 2000,
+): Promise<PartnerTicketSummary[]> {
+  const rows: PartnerTicketSummary[] = [];
+  for (let page = 1; rows.length < cap; page += 1) {
+    const res = (await apiRequest<Paginated<PartnerTicketSummary>>(partnerTicketsPath(status, page, filters, 100))).data;
+    rows.push(...res.items);
+    if (res.items.length === 0 || page * res.pageSize >= res.total) break;
+  }
+  return rows.slice(0, cap);
 }
 
 export function usePartnerTicketQuery(ticketId: string, enabled = true) {

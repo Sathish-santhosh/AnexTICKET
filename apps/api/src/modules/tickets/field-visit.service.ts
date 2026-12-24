@@ -239,9 +239,21 @@ export class FieldVisitService {
         : query.status === 'DONE'
           ? ENGINEER_DONE_STATUSES
           : null;
+    const q = query.q?.trim();
     const where: Prisma.TicketWhereInput = {
       engineerId,
       ...(statuses ? { status: { in: [...statuses] } } : {}),
+      ...(query.productLine ? { serviceCategory: { code: query.productLine } } : {}),
+      ...(q
+        ? {
+            OR: [
+              { ticketNo: { contains: q, mode: 'insensitive' } },
+              { pincode: { startsWith: q } },
+              { site: { city: { contains: q, mode: 'insensitive' } } },
+              { site: { label: { contains: q, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
     };
     const [total, rows] = await Promise.all([
       this.prisma.ticket.count({ where }),

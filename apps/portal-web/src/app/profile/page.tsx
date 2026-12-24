@@ -8,6 +8,8 @@ import { PortalShell } from '@/components/portal-shell';
 import { ErrorNote, Field, Spinner } from '@/components/portal-ui';
 import { Skeleton } from '@/components/skeleton';
 import { useCustomerProfile, useUpdateCustomerProfile } from '@/lib/customer-api';
+import { EngineerProfileView } from '@/components/engineer-profile';
+import { useAuth } from '@/lib/auth-context';
 
 const LANGUAGE_OPTIONS = [
   { code: 'en', label: 'English' },
@@ -47,7 +49,7 @@ function toForm(p: CustomerProfileDto): Form {
   };
 }
 
-export default function ProfilePage() {
+function CustomerProfilePage() {
   const profile = useCustomerProfile();
   const update = useUpdateCustomerProfile();
   const [form, setForm] = useState<Form | null>(null);
@@ -225,4 +227,17 @@ export default function ProfilePage() {
       </div>
     </PortalShell>
   );
+}
+
+/** Customers edit their own profile; engineers see their read-only identity card. */
+export default function ProfilePage() {
+  const { user, roleHint } = useAuth();
+  if ((user?.userType ?? roleHint) === 'ENGINEER') {
+    return (
+      <PortalShell customerOnly={false} engineerOnly>
+        <EngineerProfileView enabled={Boolean(user && user.userType === 'ENGINEER')} />
+      </PortalShell>
+    );
+  }
+  return <CustomerProfilePage />;
 }

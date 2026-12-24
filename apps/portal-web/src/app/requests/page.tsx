@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, MapPin, Plus } from 'lucide-react';
-import { PREFERRED_SLOT_LABELS } from '@anexticket/shared';
+import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, MapPin, Plus, Search } from 'lucide-react';
+import { PREFERRED_SLOT_LABELS, PRODUCT_LINES, type ProductLine } from '@anexticket/shared';
 import { PortalShell } from '@/components/portal-shell';
-import { EmptyState, ErrorNote, formatDate, PriorityChip, ProductIcon, StatusChip, timeAgo } from '@/components/portal-ui';
+import { EmptyState, ErrorNote, formatDate, PriorityChip, PRODUCT_LINE_META, ProductIcon, StatusChip, timeAgo } from '@/components/portal-ui';
 import { Skeleton } from '@/components/skeleton';
-import { useMyTickets, type TicketListFilter } from '@/lib/customer-api';
+import { useCustomerSites, useMyTickets, type TicketListFilter } from '@/lib/customer-api';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 const FILTERS: Array<{ value: TicketListFilter; label: string }> = [
   { value: 'OPEN', label: 'Open' },
@@ -20,7 +21,18 @@ const PAGE_SIZE = 10;
 export default function RequestsPage() {
   const [filter, setFilter] = useState<TicketListFilter>('OPEN');
   const [page, setPage] = useState(1);
-  const tickets = useMyTickets(filter, page, PAGE_SIZE);
+  const [qInput, setQInput] = useState('');
+  const [productLine, setProductLine] = useState<ProductLine | ''>('');
+  const [siteId, setSiteId] = useState('');
+  const q = useDebouncedValue(qInput.trim(), 300);
+  useEffect(() => setPage(1), [q, productLine, siteId]);
+  const filtered = Boolean(q || productLine || siteId);
+  const sites = useCustomerSites();
+  const tickets = useMyTickets(filter, page, PAGE_SIZE, true, {
+    q: q || undefined,
+    productLine: productLine || undefined,
+    siteId: siteId || undefined,
+  });
   const totalPages = Math.max(1, Math.ceil((tickets.data?.total ?? 0) / PAGE_SIZE));
 
   return (
@@ -56,6 +68,35 @@ export default function RequestsPage() {
           ))}
         </div>
 
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_190px_190px]">
+          <div className="relative">
+            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden="true" />
+            <input
+              value={qInput}
+              onChange={(e) => setQInput(e.target.value)}
+              placeholder="Search ticket no or problem"
+              aria-label="Search requests"
+              className="input-light min-h-[44px] pl-10 text-sm"
+            />
+          </div>
+          <select aria-label="Product" value={productLine} onChange={(e) => setProductLine(e.target.value as ProductLine | '')} className="input-light min-h-[44px] text-sm">
+            <option value="">All products</option>
+            {PRODUCT_LINES.map((p) => (
+              <option key={p} value={p}>
+                {PRODUCT_LINE_META[p].label}
+              </option>
+            ))}
+          </select>
+          <select aria-label="Site" value={siteId} onChange={(e) => setSiteId(e.target.value)} className="input-light min-h-[44px] text-sm">
+            <option value="">All sites</option>
+            {sites.data?.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
         <section className="glass-panel overflow-hidden" aria-live="polite">
           {tickets.isError && (
             <div className="p-4">
@@ -72,9 +113,11 @@ export default function RequestsPage() {
           {tickets.data && tickets.data.items.length === 0 && (
             <EmptyState
               icon={ClipboardList}
-              title={filter === 'OPEN' ? 'No open requests' : filter === 'CLOSED' ? 'No closed requests yet' : 'No requests yet'}
+              title={filtered ? 'No requests match' : filter === 'OPEN' ? 'No open requests' : filter === 'CLOSED' ? 'No closed requests yet' : 'No requests yet'}
               body={
-                filter === 'OPEN'
+                filtered
+                  ? 'Try another search, product or site.'
+                  : filter === 'OPEN'
                   ? 'All clear. If something needs attention, raise a request and an AnexSECURE engineer will be on it.'
                   : 'Requests you raise will be listed here.'
               }

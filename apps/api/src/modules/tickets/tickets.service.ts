@@ -345,10 +345,22 @@ export class TicketsService {
   async listForCustomer(userId: string, query: TicketListQuery): Promise<Paginated<CustomerTicketSummary>> {
     const customerId = await this.customers.requireCustomerId(userId);
     const open = OPEN_TICKET_STATUSES as TicketStatus[];
+    const q = query.q?.trim();
     const where: Prisma.TicketWhereInput = {
       customerId,
       ...(query.status === 'OPEN' ? { status: { in: open } } : {}),
       ...(query.status === 'CLOSED' ? { status: { notIn: open } } : {}),
+      ...(query.productLine ? { serviceCategory: { code: query.productLine } } : {}),
+      ...(query.siteId ? { siteId: query.siteId } : {}),
+      ...(q
+        ? {
+            OR: [
+              { ticketNo: { contains: q, mode: 'insensitive' } },
+              { issueType: { name: { contains: q, mode: 'insensitive' } } },
+              { description: { contains: q, mode: 'insensitive' } },
+            ],
+          }
+        : {}),
     };
     const [total, rows] = await Promise.all([
       this.prisma.ticket.count({ where }),

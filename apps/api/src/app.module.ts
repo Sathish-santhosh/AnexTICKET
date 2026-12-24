@@ -24,6 +24,7 @@ import { TicketsModule } from './modules/tickets/tickets.module';
 import { OpsModule } from './modules/ops/ops.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { RealtimeModule } from './modules/realtime/realtime.module';
+import { SelfServiceModule } from './modules/self-service/self-service.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RulesModule } from './modules/rules/rules.service';
 import { RedisModule } from './redis/redis.module';
@@ -59,6 +60,7 @@ import { RedisService } from './redis/redis.service';
     OpsModule,
     RealtimeModule,
     NotificationsModule,
+    SelfServiceModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: AllExceptionsFilter },

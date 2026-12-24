@@ -13,6 +13,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { CoverageSearch } from '@/components/coverage-search';
+import { EngineerHome } from '@/components/engineer-home';
 import { PortalShell } from '@/components/portal-shell';
 import { EmptyState, ErrorNote, ProductIcon, PRODUCT_LINE_META, StatusChip, timeAgo } from '@/components/portal-ui';
 import { Skeleton } from '@/components/skeleton';
@@ -31,7 +32,11 @@ export default function PortalDashboardPage() {
   return (
     <PortalShell customerOnly={false}>
       <div className="space-y-6">
-        {isCustomer ? <CustomerHome enabled={customerReady} fullName={user?.fullName} /> : <EngineerHero name={user?.fullName} />}
+        {isCustomer ? (
+          <CustomerHome enabled={customerReady} fullName={user?.fullName} />
+        ) : (
+          <EngineerHome enabled={Boolean(user && user.userType === 'ENGINEER')} name={user?.fullName} />
+        )}
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <CoverageSearch isCustomer={isCustomer} enabled={Boolean(user)} className="lg:col-span-12" />
@@ -230,30 +235,5 @@ function CustomerHome({ enabled, fullName }: { enabled: boolean; fullName?: stri
         </section>
       </div>
     </>
-  );
-}
-
-function EngineerHero({ name }: { name?: string }) {
-  return (
-    <section className="hero-spotlight bento-enter relative overflow-hidden rounded-3xl p-6 text-white sm:p-7">
-      <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-tealBrand-500/30 blur-3xl" />
-      <div className="relative">
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-tealBrand-100">
-          <CheckCircle2 className="h-3 w-3" /> AnexSECURE Field Engineer Hub
-        </div>
-        <div className="mt-2.5 text-2xl font-bold tracking-tight sm:text-3xl">
-          {name ?? <Skeleton className="inline-block h-7 w-40 bg-white/20" />}
-        </div>
-        <div className="mt-1 text-xs text-white/75">
-          Your assigned visits, GPS check-in, photos and completion codes live under My jobs.
-        </div>
-        <Link
-          href="/jobs"
-          className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-white px-4 text-sm font-bold text-navy-900 shadow-sm transition hover:bg-white/90"
-        >
-          Open my jobs <ArrowRight className="h-4 w-4" />
-        </Link>
-      </div>
-    </section>
   );
 }
