@@ -20,3 +20,4 @@ export * from './self-service';
 export * from './engineer-kyc';
 export * from './partner-certificate';
 export * from './customer-device-import';
+export * from './audit';

@@ -174,8 +174,10 @@
       );
   }
 
+  /* Fill "backwards", not "both": a transform left on the card after the entrance
+     would trap any position:fixed modal inside it instead of the whole screen. */
   .bento-enter {
-    animation: bento-rise 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: bento-rise 0.48s cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
   .stagger-1 { animation-delay: 40ms; }
   .stagger-2 { animation-delay: 90ms; }

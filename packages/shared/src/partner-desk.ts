@@ -11,7 +11,8 @@ import type {
   SiteContactDto,
   TicketPhotoDto,
 } from './customer-requests';
-import { PRODUCT_LINES, Priority, ProductLine, TicketStatus } from './enums';
+import { Priority, ProductLine, TicketStatus } from './enums';
+import { productLineCodeSchema } from './schemas';
 import type { HoldReason, WorkPhotoDto } from './field-flow';
 import type { TicketQuoteDto, TicketRatingDto, TicketSlaDto } from './service-close';
 
@@ -75,7 +76,7 @@ export const partnerTicketListQuerySchema = z
     /** Ticket no, city, pincode or customer name. */
     q: z.string().trim().max(100).optional(),
     priority: z.enum(['CRITICAL', 'HIGH', 'NORMAL', 'LOW']).optional(),
-    productLine: z.enum(PRODUCT_LINES).optional(),
+    productLine: productLineCodeSchema.optional(),
     /** An engineer id, or UNASSIGNED for requests with no engineer yet. */
     engineerId: z.union([z.string().uuid(), z.literal('UNASSIGNED')]).optional(),
     /** BREACHED: the running SLA clock is past due. MISSED: any SLA step was missed. */

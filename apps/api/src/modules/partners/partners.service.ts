@@ -7,8 +7,8 @@ import {
   EngineerVerificationStatus,
   PartnerApprovalStatus,
   PartnerStatus,
-  PartnerTierCode,
   Prisma,
+  TicketStatus,
   UserStatus,
   UserType,
 } from '@prisma/client';
@@ -17,9 +17,12 @@ import {
   adminApprovePartnerSchema,
   adminAssignTierSchema,
   adminCreatePartnerSchema,
+  AdminEngineerDetail,
   AdminPartnerRow,
   CreateEngineerProfile,
   EngineerRow,
+  maskAadhaar,
+  maskAccount,
   presignEngineerDocumentSchema,
   reviewDocumentSchema,
   reviewFinancialsSchema,
@@ -34,6 +37,8 @@ import { loadEnv } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { AuditService } from '../audit/audit.service';
+import { ProductLinesService } from '../catalog/product-lines.service';
+import { TiersService } from '../catalog/tiers.service';
 import { BrevoEmailService } from '../notifications/brevo-email.service';
 import { buildEngineerOnboardingEmail } from '../notifications/engineer-onboarding-email';
 import { IssuedCertificate, PartnerCertificateService } from './certificate/partner-certificate.service';
@@ -69,6 +74,8 @@ export class PartnersService {
     private readonly storage: StorageService,
     private readonly brevoEmail: BrevoEmailService,
     private readonly certificates: PartnerCertificateService,
+    private readonly productLines: ProductLinesService,
+    private readonly tiers: TiersService,
   ) {}
 
   private readonly logger = new Logger(PartnersService.name);
@@ -168,6 +175,12 @@ export class PartnersService {
     actorUserId: string,
     meta: RequestMeta,
   ): Promise<AdminPartnerRow> {
+    input = {
+      ...input,
+      serviceCategories: await this.productLines.assertActive(input.serviceCategories),
+      tier: await this.tiers.assertActiveTier(input.tier),
+    };
+    await this.tiers.assertRange(input.maxRadiusKm);
     const normalizedEmail = input.email.trim().toLowerCase();
     const [existingEmail, existingPhone, existingGstin, ownerRole] = await Promise.all([
       this.prisma.user.findUnique({ where: { email: normalizedEmail } }),
@@ -241,7 +254,7 @@ export class PartnersService {
           approvedAt: now,
           acceptedTermsAt: now,
           status: PartnerStatus.ACTIVE,
-          tier: input.tier as PartnerTierCode,
+          tier: input.tier,
           maxOpenTickets: input.maxOpenTickets,
           maxRadiusKm: input.maxRadiusKm,
           documentsValid: true,
@@ -350,6 +363,8 @@ export class PartnersService {
     actorUserId: string,
     meta: RequestMeta,
   ) {
+    input = { ...input, tier: await this.tiers.assertActiveTier(input.tier) };
+    await this.tiers.assertRange(input.maxRadiusKm);
     const existing = await this.prisma.partner.findUnique({
       where: { id: partnerId },
       include: {
@@ -383,7 +398,7 @@ export class PartnersService {
           rejectionReason: null,
           approvedByUserId: actorUserId,
           approvedAt: new Date(),
-          tier: input.tier as PartnerTierCode,
+          tier: input.tier,
           maxOpenTickets: input.maxOpenTickets,
           ...(input.maxRadiusKm ? { maxRadiusKm: input.maxRadiusKm } : {}),
         },
@@ -657,9 +672,11 @@ export class PartnersService {
     actorUserId: string,
     meta: RequestMeta,
   ) {
+    input = { ...input, tier: await this.tiers.assertActiveTier(input.tier) };
+    await this.tiers.assertRange(input.maxRadiusKm);
     const [existing, tierCfg] = await Promise.all([
       this.prisma.partner.findUnique({ where: { id: partnerId } }),
-      this.prisma.partnerTier.findUnique({ where: { code: input.tier as PartnerTierCode } }),
+      this.prisma.partnerTier.findUnique({ where: { code: input.tier } }),
     ]);
     if (!existing) {
       throw new AppException('NOT_FOUND', 'Partner not found', HttpStatus.NOT_FOUND);
@@ -670,7 +687,7 @@ export class PartnersService {
     const updated = await this.prisma.partner.update({
       where: { id: partnerId },
       data: {
-        tier: input.tier as PartnerTierCode,
+        tier: input.tier,
         maxOpenTickets,
         maxRadiusKm,
       },
@@ -692,7 +709,8 @@ export class PartnersService {
   }
 
   async listTiers() {
-    return this.prisma.partnerTier.findMany({ orderBy: { priorityWeight: 'desc' } });
+    // Active tiers only, in the admin's display order (Settings → Partner tiers)
+    return this.prisma.partnerTier.findMany({ where: { isActive: true }, orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] });
   }
 
   async reviewDocument(
@@ -841,6 +859,7 @@ export class PartnersService {
     meta: RequestMeta,
   ): Promise<EngineerRow & { onboardingEmail: EngineerOnboardingEmailResult }> {
     const env = loadEnv();
+    input = { ...input, skills: await this.productLines.assertActive(input.skills, 'skills') };
     const normalizedEmail = input.email.trim().toLowerCase();
     const aadhaarHash = hmacSha256Hex(`AADHAAR:${input.aadhaarNumber}`, env.OTP_HMAC_PEPPER);
     const [existingPhone, existingEmail, existingAadhaar, engRole, partner] = await Promise.all([
@@ -1156,13 +1175,34 @@ export class PartnersService {
       include: {
         partner: { select: { legalName: true } },
         skills: true,
-        _count: { select: { documents: true } },
+        _count: {
+          select: {
+            documents: true,
+            tickets: {
+              where: {
+                status: {
+                  in: [
+                    TicketStatus.ENGINEER_ASSIGNED,
+                    TicketStatus.ON_THE_WAY,
+                    TicketStatus.REACHED,
+                    TicketStatus.IN_PROGRESS,
+                    TicketStatus.ON_HOLD,
+                    TicketStatus.PENDING_CONFIRMATION,
+                  ],
+                },
+              },
+            },
+          },
+        },
       },
     });
     return rows.map((e) => ({
       id: e.id,
       partnerId: e.partnerId,
       partnerName: e.partner.legalName,
+      city: e.city,
+      experienceYears: e.experienceYears,
+      openJobs: e._count.tickets,
       userId: e.userId,
       anexEngineerId: e.anexEngineerId,
       employeeCode: e.employeeCode,
@@ -1177,6 +1217,135 @@ export class PartnersService {
       documentsCount: e._count.documents,
       createdAt: e.createdAt.toISOString(),
     }));
+  }
+
+  /** Admin read-only view of one engineer: KYC (masked), documents, partner, account and job history. */
+  async getEngineerDetail(engineerId: string): Promise<AdminEngineerDetail> {
+    const e = await this.prisma.engineer.findUnique({
+      where: { id: engineerId },
+      include: {
+        partner: { select: { id: true, legalName: true, city: true, tier: true, contactPhone: true } },
+        user: { select: { id: true, status: true, lastLoginAt: true, mfaEnabled: true } },
+        skills: { select: { serviceCategoryCode: true } },
+        documents: {
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            docType: true,
+            originalName: true,
+            mimeType: true,
+            sizeBytes: true,
+            numberLast4: true,
+            reviewStatus: true,
+            scanStatus: true,
+            expiresAt: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
+    if (!e) throw new AppException('NOT_FOUND', 'Engineer not found', HttpStatus.NOT_FOUND);
+
+    const OPEN: TicketStatus[] = [
+      TicketStatus.ENGINEER_ASSIGNED,
+      TicketStatus.ON_THE_WAY,
+      TicketStatus.REACHED,
+      TicketStatus.IN_PROGRESS,
+      TicketStatus.ON_HOLD,
+      TicketStatus.PENDING_CONFIRMATION,
+    ];
+    const [total, open, completed, recent, verifier] = await Promise.all([
+      this.prisma.ticket.count({ where: { engineerId } }),
+      this.prisma.ticket.count({ where: { engineerId, status: { in: OPEN } } }),
+      this.prisma.ticket.count({ where: { engineerId, status: { in: [TicketStatus.COMPLETED, TicketStatus.CLOSED] } } }),
+      this.prisma.ticket.findMany({
+        where: { engineerId },
+        orderBy: { createdAt: 'desc' },
+        take: 8,
+        select: {
+          id: true,
+          ticketNo: true,
+          status: true,
+          createdAt: true,
+          serviceCategory: { select: { code: true } },
+          site: { select: { city: true } },
+        },
+      }),
+      e.verifiedById
+        ? this.prisma.user.findUnique({ where: { id: e.verifiedById }, select: { fullName: true } })
+        : Promise.resolve(null),
+    ]);
+    const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+
+    return {
+      id: e.id,
+      anexEngineerId: e.anexEngineerId,
+      employeeCode: e.employeeCode,
+      fullName: e.fullName,
+      phone: e.phone,
+      email: e.email,
+      gender: e.gender,
+      dateOfBirth: day(e.dateOfBirth),
+      qualification: e.qualification,
+      experienceYears: e.experienceYears,
+      addressLine: e.addressLine,
+      city: e.city,
+      state: e.state,
+      pincode: e.pincode,
+      emergencyContactName: e.emergencyContactName,
+      emergencyContactPhone: e.emergencyContactPhone,
+      aadhaarMasked: maskAadhaar(e.aadhaarLast4),
+      aadhaarConsentAt: e.aadhaarConsentAt?.toISOString() ?? null,
+      drivingLicenceNo: e.drivingLicenceNo,
+      drivingLicenceExpiry: day(e.drivingLicenceExpiry),
+      bankAccountHolder: e.bankAccountHolder,
+      bankName: e.bankName,
+      bankAccountMasked: maskAccount(e.bankAccountLast4),
+      bankIfsc: e.bankIfsc,
+      verificationStatus: e.verificationStatus,
+      rejectionReason: e.rejectionReason,
+      verifiedAt: e.verifiedAt?.toISOString() ?? null,
+      verifiedByName: verifier?.fullName ?? null,
+      isActive: e.isActive,
+      onboardingEmailSentAt: e.onboardingEmailSentAt?.toISOString() ?? null,
+      createdAt: e.createdAt.toISOString(),
+      updatedAt: e.updatedAt.toISOString(),
+      skills: e.skills.map((s) => s.serviceCategoryCode),
+      partner: {
+        id: e.partner.id,
+        name: e.partner.legalName,
+        city: e.partner.city,
+        tier: e.partner.tier,
+        contactPhone: e.partner.contactPhone,
+      },
+      account: e.user
+        ? {
+            userId: e.user.id,
+            status: e.user.status,
+            lastLoginAt: e.user.lastLoginAt?.toISOString() ?? null,
+            mfaEnabled: e.user.mfaEnabled,
+          }
+        : null,
+      documents: e.documents.map((d) => ({
+        ...d,
+        expiresAt: day(d.expiresAt),
+        createdAt: d.createdAt.toISOString(),
+      })),
+      stats: {
+        totalJobs: total,
+        openJobs: open,
+        completedJobs: completed,
+        lastJobAt: recent[0]?.createdAt.toISOString() ?? null,
+      },
+      recentJobs: recent.map((t) => ({
+        id: t.id,
+        ticketNo: t.ticketNo,
+        status: t.status,
+        serviceCategoryCode: t.serviceCategory.code,
+        createdAt: t.createdAt.toISOString(),
+        siteCity: t.site?.city ?? null,
+      })),
+    };
   }
 
   async verifyEngineer(

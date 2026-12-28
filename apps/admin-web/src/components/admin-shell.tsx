@@ -43,6 +43,7 @@ import { isPartnerOnlyPath } from '@/lib/safe-path';
 import { useNotificationCenter } from '@/lib/notifications';
 import { applyMotionPref, useUiPrefs } from '@/lib/ui-prefs';
 import { useAdminUiStore } from '@/lib/ui-store';
+import { useProductLines } from '@/lib/product-lines';
 
 const ADMIN_NAV_ITEMS = [
   { href: '/', label: 'Command Center', shortLabel: 'Home', icon: LayoutDashboard, perm: 'dashboard:admin_read' as const },
@@ -55,7 +56,7 @@ const ADMIN_NAV_ITEMS = [
   { href: '/engineers', label: 'Engineers', shortLabel: 'Engineers', icon: Wrench, perm: 'engineer:verify' as const },
   { href: '/users', label: 'Users & Access', shortLabel: 'Users', icon: Users, perm: 'admin_users:manage' as const },
   { href: '/audit', label: 'Audit Chain', shortLabel: 'Audit', icon: FileSearch, perm: 'audit:read' as const },
-  { href: '/settings', label: 'Policy Settings', shortLabel: 'Settings', icon: Settings, perm: 'settings:read' as const },
+  { href: '/settings', label: 'Settings', shortLabel: 'Settings', icon: Settings, perm: 'settings:read' as const },
 ];
 
 const PARTNER_NAV_ITEMS = [
@@ -372,7 +373,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
               {sidebarCollapsed ? (
                 <BrandMark />
               ) : (
-                <BrandLockup subtitle={isPartner ? 'AnexTicket · Partner Desk' : 'AnexTicket · AnexSECURE Ops'} />
+                <BrandLockup />
               )}
             </Link>
           </div>
@@ -426,7 +427,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
             className="glass-sidebar relative z-10 flex h-full w-[min(18rem,86vw)] flex-col shadow-panel"
           >
             <div className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-line px-4">
-              <BrandLockup small subtitle={isPartner ? 'AnexTicket · Partner Desk' : 'AnexTicket · AnexSECURE Ops'} />
+              <BrandLockup small />
               <button
                 type="button"
                 onClick={() => setSidebarOpen(false)}
@@ -846,6 +847,8 @@ export function AdminShell({
 }) {
   const { user, loading, roleHint } = useAuth();
   const router = useRouter();
+  // Load the product catalogue once per session so labels for admin-added lines resolve everywhere
+  useProductLines();
 
   useEffect(() => {
     if (loading || !user) return;

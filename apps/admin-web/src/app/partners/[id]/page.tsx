@@ -44,6 +44,7 @@ import {
   useSuspendPartnerMutation,
 } from '@/lib/api-hooks';
 import { useAuth } from '@/lib/auth-context';
+import { useServiceRanges } from '@/lib/product-lines';
 
 const CHECK_BADGE: Record<string, string> = {
   PASSED: 'bg-signalGreen-50 text-signalGreen-700 border-signalGreen-600/25',
@@ -90,6 +91,7 @@ function formatInrFromPaise(paise: number | null): string {
 }
 
 export default function AdminPartnerDossierPage() {
+  const serviceRanges = useServiceRanges();
   const params = useParams<{ id: string }>();
   const partnerId = typeof params?.id === 'string' ? params.id : '';
   const { user, hasPermission } = useAuth();
@@ -121,7 +123,7 @@ export default function AdminPartnerDossierPage() {
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [infoMsg, setInfoMsg] = useState('');
   const [finNotes, setFinNotes] = useState('');
-  const [tierDraft, setTierDraft] = useState<'A' | 'B' | 'C'>('B');
+  const [tierDraft, setTierDraft] = useState<string>('B');
   const [capacityDraft, setCapacityDraft] = useState(10);
   const [radiusDraft, setRadiusDraft] = useState(25);
   const [rejectDocId, setRejectDocId] = useState<string | null>(null);
@@ -170,14 +172,12 @@ export default function AdminPartnerDossierPage() {
 
   useEffect(() => {
     if (!partner) return;
-    if (partner.tier === 'A' || partner.tier === 'B' || partner.tier === 'C') {
-      setTierDraft(partner.tier);
-    }
+    if (partner.tier) setTierDraft(partner.tier);
     if (typeof partner.maxOpenTickets === 'number') setCapacityDraft(partner.maxOpenTickets);
     if (typeof partner.maxRadiusKm === 'number') setRadiusDraft(partner.maxRadiusKm);
   }, [partner?.id, partner?.tier, partner?.maxOpenTickets, partner?.maxRadiusKm]);
 
-  function getTierDefaults(tier: 'A' | 'B' | 'C') {
+  function getTierDefaults(tier: string) {
     const fromApi = tiersQuery.data?.find((t) => t.code === tier);
     if (fromApi) {
       return {
@@ -185,7 +185,7 @@ export default function AdminPartnerDossierPage() {
         maxRadiusKm: fromApi.defaultMaxRadiusKm,
       };
     }
-    return PARTNER_TIER_DEFAULTS[tier];
+    return PARTNER_TIER_DEFAULTS[tier] ?? PARTNER_TIER_DEFAULTS.C;
   }
 
   async function handleDownload(docId: string) {
@@ -232,39 +232,6 @@ export default function AdminPartnerDossierPage() {
 
           {partner && (
             <div className="flex flex-wrap items-center gap-2">
-              {canApprove && (partner.approvalStatus === 'PENDING_REVIEW' || partner.approvalStatus === 'INFO_REQUESTED') && (
-                <>
-                  <button
-                    type="button"
-                    disabled={approveMutation.isPending}
-                    onClick={() =>
-                      void handleAction(
-                        () =>
-                          approveMutation.mutateAsync({
-                            partnerId,
-                            tier: tierDraft,
-                            maxOpenTickets: capacityDraft,
-                            maxRadiusKm: radiusDraft,
-                          }),
-                        'Partner approved, login unlocked, and welcome email sent.',
-                      )
-                    }
-                    className="rounded-xl bg-signalGreen-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-signalGreen-700 disabled:opacity-50"
-                  >
-                    <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" /> Approve Partner
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setReasonText('');
-                      setReasonModal('REJECT');
-                    }}
-                    className="btn-ghost border border-signalRed-500/30 px-3.5 py-2 text-xs font-semibold text-signalRed-700"
-                  >
-                    <XCircle className="mr-1 inline h-3.5 w-3.5" /> Reject
-                  </button>
-                </>
-              )}
               {canSuspend && partner.approvalStatus === 'APPROVED' && partner.status !== 'SUSPENDED' && (
                 <button
                   type="button"
@@ -341,6 +308,56 @@ export default function AdminPartnerDossierPage() {
 
         {dossier && partner && (
           <>
+            {canApprove && partner.approvalStatus !== 'APPROVED' && (
+              <div className="flex flex-col gap-3 rounded-2xl border border-coral-500/30 bg-coral-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-ink-950">
+                    {partner.approvalStatus === 'REJECTED'
+                      ? 'This application was rejected'
+                      : partner.approvalStatus === 'INFO_REQUESTED'
+                        ? 'Waiting for the partner to send more information'
+                        : 'This application needs your decision'}
+                  </div>
+                  <p className="mt-0.5 text-xs text-ink-700">
+                    Check the documents, bank details and coverage below. Approving unlocks their sign-in with the tier
+                    and capacity set in &ldquo;Tier &amp; Quota&rdquo; and sends the welcome email. Rejecting needs a reason the partner will see.
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={approveMutation.isPending}
+                    onClick={() =>
+                      void handleAction(
+                        () =>
+                          approveMutation.mutateAsync({
+                            partnerId,
+                            tier: tierDraft,
+                            maxOpenTickets: capacityDraft,
+                            maxRadiusKm: radiusDraft,
+                          }),
+                        'Partner approved, login unlocked, and welcome email sent.',
+                      )
+                    }
+                    className="rounded-xl bg-signalGreen-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-signalGreen-700 disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" /> Approve Partner
+                  </button>
+                  {partner.approvalStatus !== 'REJECTED' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReasonText('');
+                        setReasonModal('REJECT');
+                      }}
+                      className="btn-ghost border border-signalRed-500/30 bg-canvas-card px-3.5 py-2 text-xs font-semibold text-signalRed-700"
+                    >
+                      <XCircle className="mr-1 inline h-3.5 w-3.5" /> Reject
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             {showExpiredComplianceAlert && (
               <div className="flex items-center gap-2 rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3 text-xs font-semibold text-signalRed-700">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -434,7 +451,7 @@ export default function AdminPartnerDossierPage() {
                       <select
                         value={tierDraft}
                         onChange={(e) => {
-                          const nextTier = e.target.value as 'A' | 'B' | 'C';
+                          const nextTier = e.target.value;
                           const defs = getTierDefaults(nextTier);
                           setTierDraft(nextTier);
                           setCapacityDraft(defs.maxOpenTickets);
@@ -463,7 +480,7 @@ export default function AdminPartnerDossierPage() {
                       <label className="mb-1 block text-[11px] font-semibold text-ink-700">
                         Max Tickets
                       </label>
-                      <input
+                      <input placeholder="e.g. 10"
                         type="number"
                         min={1}
                         max={500}
@@ -482,9 +499,11 @@ export default function AdminPartnerDossierPage() {
                       onChange={(e) => setRadiusDraft(Number(e.target.value))}
                       className="input-light py-1.5 text-xs"
                     >
-                      <option value={10}>10 km</option>
-                      <option value={25}>25 km</option>
-                      <option value={50}>50 km</option>
+                      {serviceRanges.map((km) => (
+                        <option key={km} value={km}>
+                          {km} km
+                        </option>
+                      ))}
                     </select>
                   </div>
                   {canAssignTier && (

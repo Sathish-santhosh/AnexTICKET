@@ -4,7 +4,6 @@ import {
   CustomerAccountType,
   PartnerApprovalStatus,
   PartnerStatus,
-  PartnerTierCode,
   Prisma,
   UserStatus,
   UserType,
@@ -34,6 +33,8 @@ import { loadEnv } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RedisService } from '../../redis/redis.service';
 import { AuditService } from '../audit/audit.service';
+import { ProductLinesService } from '../catalog/product-lines.service';
+import { DEFAULT_PARTNER_TIER, TiersService } from '../catalog/tiers.service';
 import { BrevoEmailService } from '../notifications/brevo-email.service';
 import { JwtTokenService } from './jwt-token.service';
 import { OTP_DELIVERY_PROVIDER, OtpDeliveryProvider } from './otp-delivery.provider';
@@ -69,6 +70,8 @@ export class AuthService {
     private readonly otpService: OtpService,
     private readonly audit: AuditService,
     private readonly brevoEmail: BrevoEmailService,
+    private readonly productLines: ProductLinesService,
+    private readonly tiers: TiersService,
     @Inject(OTP_DELIVERY_PROVIDER)
     private readonly deliveryProvider: OtpDeliveryProvider,
   ) {}
@@ -431,6 +434,8 @@ export class AuthService {
     },
     meta: RequestMeta,
   ): Promise<PartnerRegistrationResponseData> {
+    params = { ...params, serviceCategories: await this.productLines.assertActive(params.serviceCategories) };
+    await this.tiers.assertRange(params.maxRadiusKm);
     const normalizedEmail = params.email.trim().toLowerCase();
     const [existingEmail, existingPhone, existingGstin, ownerRole] = await Promise.all([
       this.prisma.user.findUnique({ where: { email: normalizedEmail } }),
@@ -497,7 +502,7 @@ export class AuthService {
           teamSize: params.teamSize,
           approvalStatus: PartnerApprovalStatus.PENDING_REVIEW,
           status: PartnerStatus.ACTIVE,
-          tier: PartnerTierCode.C,
+          tier: DEFAULT_PARTNER_TIER,
           maxOpenTickets: 0,
           maxRadiusKm: params.maxRadiusKm,
           documentsValid: false,

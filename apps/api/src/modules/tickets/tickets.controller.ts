@@ -666,6 +666,13 @@ export class AdminComplaintsController {
     return this.complaints.list(query);
   }
 
+  @Get('summary')
+  @RequirePermissions('complaint:read_all')
+  @ApiOperation({ summary: 'Complaint counts by status, overdue and category' })
+  summary() {
+    return this.complaints.summary();
+  }
+
   @Post(':complaintId/acknowledge')
   @HttpCode(HttpStatus.OK)
   @RequirePermissions('complaint:resolve')

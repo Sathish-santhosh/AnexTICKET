@@ -665,7 +665,7 @@ export class CustomersService {
         id: t.id,
         code: t.code,
         name: t.name,
-        productLine: isProductLine(t.serviceCategoryCode) ? t.serviceCategoryCode : null,
+        productLine: t.serviceCategoryCode && categories.some((c) => c.code === t.serviceCategoryCode) ? t.serviceCategoryCode : null,
       })),
       brands,
     };

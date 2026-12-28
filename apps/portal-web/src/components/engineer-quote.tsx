@@ -230,7 +230,7 @@ function QuoteBuilder({ job, onClose }: { job: EngineerJobDetail; onClose: () =>
                     />
                   </>
                 )}
-                <input
+                <input placeholder="Qty"
                   aria-label="Quantity"
                   inputMode="numeric"
                   value={l.quantity}
@@ -258,7 +258,7 @@ function QuoteBuilder({ job, onClose }: { job: EngineerJobDetail; onClose: () =>
           </div>
         )}
         <Field label="Note for the customer" hint="Why the extra work is needed (optional)">
-          {(p) => <textarea {...p} rows={2} maxLength={500} className="input-light resize-none" value={note} onChange={(e) => setNote(e.target.value)} />}
+          {(p) => <textarea placeholder="Why the extra work is needed (optional)" {...p} rows={2} maxLength={500} className="input-light resize-none" value={note} onChange={(e) => setNote(e.target.value)} />}
         </Field>
         <div className="flex items-center justify-between rounded-2xl bg-navy-50 px-4 py-3 text-sm">
           <b className="text-ink-950">Total (incl. GST)</b>

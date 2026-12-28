@@ -7,19 +7,31 @@ import {
   HttpStatus,
   Param,
   ParseEnumPipe,
+  ParseIntPipe,
   ParseUUIDPipe,
+  PipeTransform,
   Post,
   Put,
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  AddServiceRangeInput,
   CreateHolidayInput,
+  CreateTierInput,
+  addServiceRangeSchema,
+  createTierSchema,
+  CreateIssueTypeInput,
+  CreateProductLineInput,
+  UpdateIssueTypeInput,
+  UpdateProductLineInput,
+  createIssueTypeSchema,
+  createProductLineSchema,
+  updateIssueTypeSchema,
+  updateProductLineSchema,
   CreateReportInput,
   DashboardQuery,
-  PARTNER_TIERS,
   PRIORITIES,
-  PartnerTier,
   Priority,
   ScorecardListQuery,
   UpdateSlaPolicyInput,
@@ -43,9 +55,26 @@ import { ControlCentreService } from './control-centre.service';
 import { OpsDashboardService } from './dashboard.service';
 import { EDITABLE_RULE_KEYS, EditableRuleKey, OpsSettingsService } from './ops-settings.service';
 import { ReportsService } from './reports.service';
+import { ProductLinesService } from '../catalog/product-lines.service';
+import { TiersService } from '../catalog/tiers.service';
 import { ScorecardService } from './scorecard.service';
 
 const ruleValueSchema = z.object({ value: z.record(z.unknown()) });
+
+/** Path codes for product lines and issue types: upper-snake, bounded length. */
+class ParseProductCodePipe implements PipeTransform<string, string> {
+  constructor(
+    private readonly max = 20,
+    private readonly min = 2,
+  ) {}
+  transform(value: string): string {
+    const code = String(value ?? '').trim().toUpperCase();
+    if (!new RegExp(`^[A-Z][A-Z0-9_]{${this.min - 1},${this.max - 1}}$`).test(code)) {
+      throw new AppException('VALIDATION_ERROR', 'Invalid code', HttpStatus.BAD_REQUEST);
+    }
+    return code;
+  }
+}
 
 @ApiTags('Admin operations (Phase 5)')
 @ApiBearerAuth()
@@ -57,6 +86,8 @@ export class AdminOpsController {
     private readonly scorecards: ScorecardService,
     private readonly reports: ReportsService,
     private readonly settings: OpsSettingsService,
+    private readonly productLines: ProductLinesService,
+    private readonly tiers: TiersService,
   ) {}
 
   @Get('control-centre')
@@ -188,16 +219,143 @@ export class AdminOpsController {
     return this.settings.get();
   }
 
+  // ---------------------------------------------------------------------------
+  // Products (product lines) and their issue types
+  // ---------------------------------------------------------------------------
+
+  @Post('ops-settings/product-lines')
+  @RequirePermissions('settings:write')
+  @ApiOperation({ summary: 'Add a product line (starts with one "General service" issue)' })
+  async addProductLine(
+    @Body(new ZodValidationPipe(createProductLineSchema)) body: CreateProductLineInput,
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.productLines.create(body, user.userId, meta);
+    return this.settings.get();
+  }
+
+  @Put('ops-settings/product-lines/:code')
+  @RequirePermissions('settings:write')
+  @ApiOperation({ summary: 'Rename, reorder or switch a product line on/off' })
+  async updateProductLine(
+    @Param('code', new ParseProductCodePipe()) code: string,
+    @Body(new ZodValidationPipe(updateProductLineSchema)) body: UpdateProductLineInput,
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.productLines.update(code, body, user.userId, meta);
+    return this.settings.get();
+  }
+
+  @Delete('ops-settings/product-lines/:code')
+  @RequirePermissions('settings:write')
+  @ApiOperation({ summary: 'Delete a product line nobody uses (409 with usage when in use)' })
+  async removeProductLine(
+    @Param('code', new ParseProductCodePipe()) code: string,
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.productLines.remove(code, user.userId, meta);
+    return this.settings.get();
+  }
+
+  @Post('ops-settings/product-lines/:code/issue-types')
+  @RequirePermissions('settings:write')
+  @ApiOperation({ summary: 'Add an issue customers can pick for this product line' })
+  async addIssueType(
+    @Param('code', new ParseProductCodePipe()) code: string,
+    @Body(new ZodValidationPipe(createIssueTypeSchema)) body: CreateIssueTypeInput,
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.productLines.addIssueType(code, body, user.userId, meta);
+    return this.settings.get();
+  }
+
+  @Put('ops-settings/issue-types/:code')
+  @RequirePermissions('settings:write')
+  @ApiOperation({ summary: 'Rename an issue, change its default priority or switch it off' })
+  async updateIssueType(
+    @Param('code', new ParseProductCodePipe(80)) code: string,
+    @Body(new ZodValidationPipe(updateIssueTypeSchema)) body: UpdateIssueTypeInput,
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.productLines.updateIssueType(code, body, user.userId, meta);
+    return this.settings.get();
+  }
+
+  @Delete('ops-settings/issue-types/:code')
+  @RequirePermissions('settings:write')
+  @ApiOperation({ summary: 'Delete an issue no request uses' })
+  async removeIssueType(
+    @Param('code', new ParseProductCodePipe(80)) code: string,
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.productLines.removeIssueType(code, user.userId, meta);
+    return this.settings.get();
+  }
+
+  @Post('ops-settings/tiers')
+  @RequirePermissions('settings:write')
+  @ApiOperation({ summary: 'Add a partner tier' })
+  async addTier(
+    @Body(new ZodValidationPipe(createTierSchema)) body: CreateTierInput,
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.tiers.createTier(body, user.userId, meta);
+    return this.settings.get();
+  }
+
   @Put('ops-settings/tiers/:code')
   @RequirePermissions('settings:write')
-  @ApiOperation({ summary: 'Update tier defaults' })
+  @ApiOperation({ summary: 'Update tier name, defaults or switch it on/off' })
   async updateTier(
-    @Param('code', new ParseEnumPipe(PARTNER_TIERS)) code: PartnerTier,
+    @Param('code', new ParseProductCodePipe(20, 1)) code: string,
     @Body(new ZodValidationPipe(updateTierSchema)) body: UpdateTierInput,
     @CurrentUser() user: AuthenticatedPrincipal,
     @ReqMeta() meta: RequestMeta,
   ) {
-    await this.settings.updateTier(code, body, user.userId, meta);
+    await this.tiers.updateTier(code, body, user.userId, meta);
+    return this.settings.get();
+  }
+
+  @Delete('ops-settings/tiers/:code')
+  @RequirePermissions('settings:write')
+  @ApiOperation({ summary: 'Delete a tier no partner or certificate uses (409 when in use)' })
+  async removeTier(
+    @Param('code', new ParseProductCodePipe(20, 1)) code: string,
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.tiers.deleteTier(code, user.userId, meta);
+    return this.settings.get();
+  }
+
+  @Post('ops-settings/service-ranges')
+  @RequirePermissions('settings:write')
+  @ApiOperation({ summary: 'Add a service range option (km)' })
+  async addRange(
+    @Body(new ZodValidationPipe(addServiceRangeSchema)) body: AddServiceRangeInput,
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.tiers.addRange(body.km, user.userId, meta);
+    return this.settings.get();
+  }
+
+  @Delete('ops-settings/service-ranges/:km')
+  @RequirePermissions('settings:write')
+  @ApiOperation({ summary: 'Remove a service range option no partner uses' })
+  async removeRange(
+    @Param('km', new ParseIntPipe()) km: number,
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.tiers.removeRange(km, user.userId, meta);
     return this.settings.get();
   }
 

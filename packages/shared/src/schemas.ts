@@ -35,7 +35,35 @@ export const totpCodeSchema = z
 
 export const authPortalSchema = z.enum(['ADMIN', 'PARTNER', 'CUSTOMER', 'ENGINEER', 'PORTAL']);
 
+/** Built-in product lines offered on sign-up forms before the live catalogue loads. */
 export const SUPPORT_SERVICE_CATEGORIES = ['CCTV', 'IAS', 'ACS', 'AFAS'] as const;
+
+/**
+ * A product-line code. Admins add lines at runtime, so the shape is checked here and
+ * the API checks the code against the active catalogue (`service_categories`).
+ */
+/** A partner tier code (A, B, C or one an admin added); the API checks it is active. */
+export const tierCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z][A-Z0-9_]{0,19}$/, 'Pick a tier from the list');
+
+/**
+ * Service range in km. Admins choose which values are offered (Settings → Partner tiers
+ * & range); the API checks the value is one of them.
+ */
+export const serviceRangeKmSchema = z.coerce
+  .number({ invalid_type_error: 'Pick a service range' })
+  .int('Pick a service range')
+  .min(1, 'Pick a service range')
+  .max(500, 'Service range can be at most 500 km');
+
+export const productLineCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z][A-Z0-9_]{1,19}$/, 'Pick a product line from the list');
 export const PARTNER_ENTITY_TYPES = [
   'PROPRIETORSHIP',
   'PARTNERSHIP',
@@ -195,11 +223,9 @@ const partnerBaseFields = {
   state: z.string().trim().min(2, 'State is required').max(100),
   pincode: pincodeSchema,
   serviceCategories: z
-    .array(z.enum(SUPPORT_SERVICE_CATEGORIES))
+    .array(productLineCodeSchema)
     .min(1, 'Select at least one supported product category'),
-  maxRadiusKm: z.coerce.number().int().refine((v) => v === 10 || v === 25 || v === 50, {
-    message: 'Radius must be 10, 25, or 50 km',
-  }).default(10),
+  maxRadiusKm: serviceRangeKmSchema.default(10),
   teamSize: z.coerce.number().int().min(1, 'At least 1 technician required').max(5000).default(1),
 };
 
@@ -216,15 +242,15 @@ export const registerPartnerSchema = z
 export const adminCreatePartnerSchema = z
   .object({
     ...partnerBaseFields,
-    tier: z.enum(['A', 'B', 'C']).default('B'),
+    tier: tierCodeSchema.default('B'),
     maxOpenTickets: z.coerce.number().int().min(1).max(500).default(10),
   })
   .superRefine(addGstinPanMismatchIssue);
 
 export const adminApprovePartnerSchema = z.object({
-  tier: z.enum(['A', 'B', 'C']).default('C'),
+  tier: tierCodeSchema.default('C'),
   maxOpenTickets: z.coerce.number().int().min(1).max(500).default(10),
-  maxRadiusKm: z.coerce.number().int().refine((v) => v === 10 || v === 25 || v === 50).optional(),
+  maxRadiusKm: serviceRangeKmSchema.optional(),
 });
 
 export const adminRejectPartnerSchema = z.object({
@@ -240,9 +266,9 @@ export const adminRequestInfoSchema = z.object({
 });
 
 export const adminAssignTierSchema = z.object({
-  tier: z.enum(['A', 'B', 'C']),
+  tier: tierCodeSchema,
   maxOpenTickets: z.coerce.number().int().min(1).max(500).optional(),
-  maxRadiusKm: z.coerce.number().int().refine((v) => v === 10 || v === 25 || v === 50).optional(),
+  maxRadiusKm: serviceRangeKmSchema.optional(),
 });
 
 export const partnerDocumentTypes = [
@@ -354,12 +380,7 @@ export const partnerOnboardingProfileSchema = z
     state: z.string().trim().min(2).max(100).optional(),
     pincode: pincodeSchema.optional(),
     teamSize: z.coerce.number().int().min(1).max(5000).optional(),
-    maxRadiusKm: z.coerce
-      .number()
-      .int()
-      .refine((v) => v === 10 || v === 25 || v === 50, {
-        message: 'Radius must be 10, 25, or 50 km',
-      })
+    maxRadiusKm: serviceRangeKmSchema
       .optional(),
   })
   .superRefine(addGstinPanMismatchIssue);
@@ -397,12 +418,7 @@ export const verifiedPartnerDocRefSchema = z.object({
 
 export const partnerCoverageCreateSchema = z.object({
   pincode: pincodeSchema,
-  radiusKm: z.coerce
-    .number()
-    .int()
-    .refine((v) => v === 10 || v === 25 || v === 50, {
-      message: 'Radius must be 10, 25, or 50 km',
-    }),
+  radiusKm: serviceRangeKmSchema,
   label: z.string().trim().max(120).optional(),
 });
 
@@ -410,7 +426,7 @@ export const partnerServicesUpdateSchema = z.object({
   services: z
     .array(
       z.object({
-        serviceCategoryCode: z.enum(SUPPORT_SERVICE_CATEGORIES),
+        serviceCategoryCode: productLineCodeSchema,
         experienceYears: z.coerce.number().int().min(1).max(50).default(1),
         notes: z.string().trim().max(300).optional(),
       }),
@@ -486,7 +502,7 @@ export const createEngineerSchema = z.object({
     .optional()
     .or(z.literal('').transform(() => undefined)),
   skills: z
-    .array(z.enum(SUPPORT_SERVICE_CATEGORIES))
+    .array(productLineCodeSchema)
     .min(1, 'Assign at least one product skill'),
 });
 

@@ -18,7 +18,7 @@ import {
 } from '@anexticket/shared';
 import { PhotoPicker } from '@/components/photo-picker';
 import { PortalShell } from '@/components/portal-shell';
-import { EmptyState, ErrorNote, Field, PriorityChip, PRODUCT_LINE_META, ProductIcon, Spinner } from '@/components/portal-ui';
+import { EmptyState, ErrorNote, Field, PriorityChip, ProductIcon, productLineMeta, Spinner } from '@/components/portal-ui';
 import { Skeleton } from '@/components/skeleton';
 import {
   newIdempotencyKey,
@@ -311,7 +311,7 @@ function NewRequestWizard() {
                   >
                     <ProductIcon line={p.code} size="sm" />
                     <span className="min-w-0">
-                      <span className="block text-sm font-bold text-ink-950">{p.name || PRODUCT_LINE_META[p.code].label}</span>
+                      <span className="block text-sm font-bold text-ink-950">{p.name || productLineMeta(p.code).label}</span>
                       {p.description && <span className="block truncate text-[11px] text-ink-500">{p.description}</span>}
                     </span>
                   </ChoiceCard>
@@ -391,7 +391,7 @@ function NewRequestWizard() {
             />
             <Field label="How many devices are affected?" error={errors.affectedDevices}>
               {(p) => (
-                <input
+                <input placeholder="e.g. 4"
                   {...p}
                   type="number"
                   min={1}

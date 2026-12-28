@@ -2,11 +2,11 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Camera, ClipboardList, Search } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { AlarmClock, Camera, ClipboardList, Download, RefreshCw } from 'lucide-react';
 import {
   PREFERRED_SLOT_LABELS,
   PRIORITIES,
-  PRODUCT_LINES,
   TICKET_STATUSES,
   type AdminTicketSummary,
   type Priority,
@@ -15,6 +15,7 @@ import {
 } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
 import { DataTable, type DataTableColumn } from '@/components/data-table';
+import { Banner, FilterSelect, PageHeader, TabPills, ViewButton } from '@/components/list-kit';
 import { useAuth } from '@/lib/auth-context';
 import {
   useAdminTicketsQuery,
@@ -23,6 +24,7 @@ import {
 } from '@/lib/ticket-hooks';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { PriorityBadge, PRODUCT_LABEL, SlaBadge, StatusBadge, formatAge } from '@/components/ticket-ui';
+import { useProductLines } from '@/lib/product-lines';
 import { DisputedBadge } from '@/components/complaints-ui';
 
 const STATUS_TABS: Array<{ value: string; label: string }> = [
@@ -35,6 +37,8 @@ const STATUS_TABS: Array<{ value: string; label: string }> = [
 ];
 
 export default function AdminRequestsPage() {
+  const productLines = useProductLines();
+  const router = useRouter();
   const { user, hasPermission } = useAuth();
   const canRead = Boolean(user && user.userType === 'ADMIN' && hasPermission('ticket:read_all'));
   const [filters, setFilters] = useState<AdminTicketFilters>({
@@ -72,7 +76,8 @@ export default function AdminRequestsPage() {
     () => [
       {
         key: 'ticket',
-        header: 'Request',
+        header: 'Request · age',
+        sortValue: (t) => t.ageMinutes,
         render: (t) => (
           <Link href={`/requests/${t.id}`} className="group block min-w-0">
             <span className="flex items-center gap-2">
@@ -88,7 +93,19 @@ export default function AdminRequestsPage() {
             <span className="block truncate text-[13px] font-semibold text-ink-950">
               {t.issueName}
             </span>
-            <span className="block text-[11px] text-ink-500">{PRODUCT_LABEL[t.productLine]}</span>
+            <span className="flex items-center gap-1.5 text-[11px] text-ink-500">
+              {PRODUCT_LABEL[t.productLine]} ·
+              <span
+                className={`font-bold tabular-nums ${t.ageMinutes > 240 && (t.status === 'CREATED' || t.status === 'ADMIN_TRIAGE') ? 'text-brandRed' : 'text-ink-700'}`}
+              >
+                {formatAge(t.ageMinutes)}
+              </span>
+              {t.photoCount > 0 && (
+                <span className="inline-flex items-center gap-0.5" title={`${t.photoCount} photo(s)`}>
+                  <Camera className="h-3 w-3" aria-hidden="true" /> {t.photoCount}
+                </span>
+              )}
+            </span>
           </Link>
         ),
       },
@@ -102,17 +119,9 @@ export default function AdminRequestsPage() {
             <div className="truncate text-[11px] text-ink-500">
               {t.customerType === 'BUSINESS' ? (t.companyName ?? 'Business') : 'Individual'}
             </div>
-          </div>
-        ),
-      },
-      {
-        key: 'location',
-        header: 'Location',
-        sortValue: (t) => t.pincode,
-        render: (t) => (
-          <div className="text-[12px] text-ink-700">
-            {t.city}
-            <div className="font-mono text-[11px] text-ink-500">{t.pincode}</div>
+            <div className="truncate text-[11px] text-ink-500">
+              {t.city} · <span className="font-mono">{t.pincode}</span>
+            </div>
           </div>
         ),
       },
@@ -166,95 +175,67 @@ export default function AdminRequestsPage() {
         ),
       },
       {
-        key: 'age',
-        header: 'Age',
+        key: 'view',
+        header: '',
         align: 'right',
-        sortValue: (t) => t.ageMinutes,
-        render: (t) => (
-          <div className="text-right">
-            <span
-              className={`text-[12px] font-bold tabular-nums ${t.ageMinutes > 240 && (t.status === 'CREATED' || t.status === 'ADMIN_TRIAGE') ? 'text-brandRed' : 'text-ink-700'}`}
-            >
-              {formatAge(t.ageMinutes)}
-            </span>
-            {t.photoCount > 0 && (
-              <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-ink-500">
-                <Camera className="h-3 w-3" aria-hidden="true" /> {t.photoCount}
-              </div>
-            )}
-          </div>
-        ),
+        render: (t) => <ViewButton href={`/requests/${t.id}`} label={t.status === 'CREATED' || t.status === 'ADMIN_TRIAGE' ? 'Assign' : 'View'} />,
       },
     ],
     [live.recentIds],
   );
 
+  const rows = tickets.data?.items ?? [];
+  const activeFilterCount =
+    [filters.priority, filters.productLine, filters.sla].filter(Boolean).length + (search ? 1 : 0) + (filters.status !== 'OPEN' ? 1 : 0);
+
+  function exportCsv() {
+    const header = ['Request', 'Issue', 'Product', 'Customer', 'City', 'Pincode', 'Priority', 'Status', 'Partner', 'Preferred date', 'Age (min)', 'Photos'];
+    const lines = rows.map((t) =>
+      [t.ticketNo, t.issueName, PRODUCT_LABEL[t.productLine], t.customerName, t.city, t.pincode, t.priority, t.status, t.partnerName ?? '', t.preferredDate, t.ageMinutes, t.photoCount]
+        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        .join(','),
+    );
+    const blob = new Blob([[header.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'service-requests.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <AdminShell>
       <div className="space-y-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="flex items-center gap-2.5 text-xl font-bold text-ink-950 sm:text-2xl">
-              <ClipboardList className="h-6 w-6 text-navy-900" /> Service Requests
-            </h1>
-            <p className="mt-0.5 text-xs text-ink-500">
-              Customer requests in triage. Open one to allocate a verified nearby partner; engineer
-              dispatch follows in Phase 4b.
-            </p>
-          </div>
-          {canRead && (
-            <span
-              role="status"
-              className={`inline-flex items-center gap-1.5 self-start rounded-full px-3 py-1 text-[11px] font-bold sm:self-auto ${
-                live.status === 'live' ? 'chip-teal' : 'bg-canvas-muted text-ink-500'
-              }`}
-            >
+        <PageHeader
+          icon={ClipboardList}
+          title="Service requests"
+          subtitle="Every customer request. Open one to see the full details and photos, and to assign a nearby partner: each partner shows distance, estimated drive time, workload and rating."
+          badge={
+            canRead ? (
               <span
-                className={`h-1.5 w-1.5 rounded-full ${live.status === 'live' ? 'animate-pulse bg-tealBrand' : 'bg-ink-400'}`}
-              />
-              {live.status === 'live' ? 'Live queue' : 'Connecting…'}
-            </span>
-          )}
-        </div>
+                role="status"
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                  live.status === 'live' ? 'chip-teal' : 'bg-canvas-muted text-ink-500'
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${live.status === 'live' ? 'live-dot bg-tealBrand' : 'bg-ink-400'}`} />
+                {live.status === 'live' ? 'Live' : 'Connecting…'}
+              </span>
+            ) : undefined
+          }
+          actions={[
+            { label: 'Waiting for a partner', hint: 'New and in-triage requests', icon: ClipboardList, onClick: () => setFilter('status', 'ADMIN_TRIAGE') },
+            { label: 'SLA breached', icon: AlarmClock, onClick: () => setFilter('sla', 'BREACHED') },
+            { label: 'Download this page (CSV)', icon: Download, onClick: exportCsv, disabled: rows.length === 0 },
+            { label: 'Refresh', icon: RefreshCw, onClick: () => void tickets.refetch() },
+          ]}
+        />
 
-        {!canRead && user && (
-          <div className="rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3 text-xs font-medium text-signalRed-700">
-            Your role cannot view service requests (needs ticket:read_all).
-          </div>
-        )}
-
-        <div className="flex flex-wrap gap-2">
-          {STATUS_TABS.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              onClick={() => setFilter('status', t.value)}
-              aria-pressed={filters.status === t.value}
-              className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all duration-200 ease-out active:scale-[0.97] ${
-                filters.status === t.value
-                  ? 'bg-navy-900 text-white shadow-royal'
-                  : 'border border-line bg-canvas-card text-ink-500 hover:bg-navy-50 hover:text-ink-950'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => setFilter('sla', filters.sla === 'BREACHED' ? '' : 'BREACHED')}
-            aria-pressed={filters.sla === 'BREACHED'}
-            className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all duration-200 ease-out active:scale-[0.97] ${
-              filters.sla === 'BREACHED'
-                ? 'bg-signalRed-600 text-white'
-                : 'border border-signalRed-500/30 bg-canvas-card text-signalRed-700 hover:bg-signalRed-50'
-            }`}
-          >
-            SLA breached
-          </button>
-        </div>
+        {!canRead && user && <Banner kind="err">Your role can&apos;t view service requests (needs request access).</Banner>}
 
         <DataTable
-          rows={tickets.data?.items ?? []}
+          rows={rows}
           columns={columns}
           getRowId={(t) => t.id}
           loading={tickets.isPending && canRead}
@@ -263,67 +244,59 @@ export default function AdminRequestsPage() {
           emptyDescription={
             tickets.isError ? tickets.error.message : 'New customer requests appear here instantly.'
           }
-          title={
-            <div className="relative w-full max-w-xs">
-              <Search
-                className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-ink-400"
-                aria-hidden="true"
+          onRowClick={(t) => router.push(`/requests/${t.id}`)}
+          searchValue={search}
+          onSearchChange={(v) => {
+            setSearch(v);
+            setFilters((f) => ({ ...f, page: 1 }));
+          }}
+          searchPlaceholder="Search request, customer, phone, PIN"
+          filters={
+            <>
+              <TabPills
+                value={STATUS_TABS.some((st) => st.value === filters.status) ? filters.status : ''}
+                onChange={(v) => setFilter('status', v)}
+                options={STATUS_TABS}
+                label="Request status"
               />
-              <input
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setFilters((f) => ({ ...f, page: 1 }));
-                }}
-                placeholder="Ticket no, customer, phone, pincode…"
-                aria-label="Search requests"
-                className="w-full rounded-xl border border-line bg-canvas-muted py-2 pl-9 pr-3 text-xs text-ink-950 placeholder:text-ink-400 focus:border-navy-500 focus:outline-none"
-              />
-            </div>
-          }
-          toolbarRight={
-            <div className="flex flex-wrap gap-2">
-              <select
+              <FilterSelect
+                label="Priority"
                 value={filters.priority}
-                onChange={(e) => setFilter('priority', e.target.value as Priority | '')}
-                aria-label="Priority"
-                className="rounded-xl border border-line bg-canvas-card px-2.5 py-2 text-xs font-semibold text-ink-900"
-              >
-                <option value="">All priorities</option>
-                {PRIORITIES.map((p) => (
-                  <option key={p} value={p}>
-                    {p.charAt(0) + p.slice(1).toLowerCase()}
-                  </option>
-                ))}
-              </select>
-              <select
+                onChange={(v) => setFilter('priority', v as Priority | '')}
+                options={PRIORITIES.map((p) => ({ value: p, label: p.charAt(0) + p.slice(1).toLowerCase() }))}
+              />
+              <FilterSelect
+                label="Product"
                 value={filters.productLine}
-                onChange={(e) => setFilter('productLine', e.target.value as ProductLine | '')}
-                aria-label="Product line"
-                className="rounded-xl border border-line bg-canvas-card px-2.5 py-2 text-xs font-semibold text-ink-900"
+                onChange={(v) => setFilter('productLine', v as ProductLine | '')}
+                options={productLines.lines.map((l) => ({ value: l.code, label: l.name }))}
+              />
+              <FilterSelect
+                label="Exact status"
+                allLabel="Any"
+                value={STATUS_TABS.some((st) => st.value === filters.status) ? '' : filters.status}
+                onChange={(v) => setFilter('status', v || 'OPEN')}
+                options={TICKET_STATUSES.map((st: TicketStatus) => ({ value: st, label: st.replace(/_/g, ' ').toLowerCase() }))}
+              />
+              <button
+                type="button"
+                onClick={() => setFilter('sla', filters.sla === 'BREACHED' ? '' : 'BREACHED')}
+                aria-pressed={filters.sla === 'BREACHED'}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[11px] font-bold transition ${
+                  filters.sla === 'BREACHED'
+                    ? 'bg-signalRed-600 text-white'
+                    : 'border border-signalRed-500/30 bg-canvas-card text-signalRed-700 hover:bg-signalRed-50'
+                }`}
               >
-                <option value="">All products</option>
-                {PRODUCT_LINES.map((p) => (
-                  <option key={p} value={p}>
-                    {PRODUCT_LABEL[p]}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={STATUS_TABS.some((s) => s.value === filters.status) ? '' : filters.status}
-                onChange={(e) => setFilter('status', e.target.value || 'OPEN')}
-                aria-label="Exact status"
-                className="rounded-xl border border-line bg-canvas-card px-2.5 py-2 text-xs font-semibold text-ink-900"
-              >
-                <option value="">Any status</option>
-                {TICKET_STATUSES.map((s: TicketStatus) => (
-                  <option key={s} value={s}>
-                    {s.replace(/_/g, ' ').toLowerCase()}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <AlarmClock className="h-3.5 w-3.5" /> SLA breached
+              </button>
+            </>
           }
+          activeFilterCount={activeFilterCount}
+          onClearFilters={() => {
+            setSearch('');
+            setFilters((f) => ({ ...f, status: 'OPEN', priority: '', productLine: '', sla: '', page: 1 }));
+          }}
           serverPagination={
             tickets.data
               ? {

@@ -28,9 +28,6 @@ import {
   PartnerRegistrationResponseData,
   registerPartnerSchema,
   strongPasswordSchema,
-  PRODUCT_LINE_LABELS,
-  PRODUCT_LINE_SHORT_LABELS,
-  SUPPORT_SERVICE_CATEGORIES,
   totpCodeSchema,
 } from '@anexticket/shared';
 import { ApiClientError, apiRequest } from '@anexticket/api-client';
@@ -41,6 +38,7 @@ import { PincodeLookupFeedback } from '@/components/pincode-lookup';
 import { useAuth } from '@/lib/auth-context';
 import { isPartnerOnlyPath, resolveOpsPostLoginPath, safeAppPath } from '@/lib/safe-path';
 import { useRootBackGuard } from '@/lib/use-root-back-guard';
+import { useProductLines, useServiceRanges } from '@/lib/product-lines';
 
 type RoleTab = 'ADMIN' | 'PARTNER';
 type AuthMode = 'LOGIN' | 'MFA' | 'REGISTER_PARTNER' | 'PARTNER_SUBMITTED' | 'FORGOT' | 'RESET';
@@ -70,6 +68,8 @@ const resetSchema = z
   });
 
 function OpsLoginContent() {
+  const productLines = useProductLines();
+  const serviceRanges = useServiceRanges();
   const router = useRouter();
   const params = useSearchParams();
   const { user, loading, roleHint, sessionOffline, setSession } = useAuth();
@@ -150,7 +150,7 @@ function OpsLoginContent() {
   const selectedPartnerCategories = registerForm.watch('serviceCategories') ?? [];
   const resetPasswordValue = resetForm.watch('newPassword');
 
-  function togglePartnerCategory(cat: (typeof SUPPORT_SERVICE_CATEGORIES)[number]) {
+  function togglePartnerCategory(cat: string) {
     const next = selectedPartnerCategories.includes(cat)
       ? selectedPartnerCategories.filter((c) => c !== cat)
       : [...selectedPartnerCategories, cat];
@@ -344,7 +344,8 @@ function OpsLoginContent() {
     <div className="grid grid-cols-1 min-h-screen w-full overflow-x-clip lg:grid-cols-12">
       <AuthNetworkScene activeRole={tab} />
 
-      <div className="relative flex flex-col items-center justify-center p-4 sm:p-5 lg:col-span-6">
+      {/* <main> landmark: lets screen readers jump straight to the sign-in form */}
+      <main className="relative flex flex-col items-center justify-center p-4 sm:p-5 lg:col-span-6">
         {/* Soft background tint circles */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute -right-24 -top-20 h-72 w-72 rounded-full bg-tealBrand-500/10 blur-3xl" />
@@ -881,7 +882,7 @@ function OpsLoginContent() {
                       <label htmlFor="p-team" className="mb-1 block text-[11px] font-semibold text-ink-900">
                         Field Technician Count *
                       </label>
-                      <input
+                      <input placeholder="e.g. 12"
                         id="p-team"
                         type="number"
                         min={1}
@@ -939,14 +940,14 @@ function OpsLoginContent() {
                       Product Categories *
                     </span>
                     <div className="flex flex-wrap gap-1.5">
-                      {SUPPORT_SERVICE_CATEGORIES.map((cat) => {
+                      {productLines.codes.map((cat) => {
                         const active = selectedPartnerCategories.includes(cat);
                         return (
                           <button
                             key={cat}
                             type="button"
                             onClick={() => togglePartnerCategory(cat)}
-                            title={PRODUCT_LINE_LABELS[cat]}
+                            title={productLines.label(cat)}
                             aria-pressed={active}
                             className={`rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
                               active
@@ -954,7 +955,7 @@ function OpsLoginContent() {
                                 : 'border-line bg-canvas-well text-ink-700 hover:border-navy-900/40'
                             }`}
                           >
-                            {PRODUCT_LINE_SHORT_LABELS[cat]}
+                            {productLines.shortLabel(cat)}
                           </button>
                         );
                       })}
@@ -974,9 +975,11 @@ function OpsLoginContent() {
                       className="input-light py-2 text-xs"
                       {...registerForm.register('maxRadiusKm', { valueAsNumber: true })}
                     >
-                      <option value={10}>10 km radius</option>
-                      <option value={25}>25 km radius</option>
-                      <option value={50}>50 km radius</option>
+                      {serviceRanges.map((km) => (
+                        <option key={km} value={km}>
+                          {km} km radius
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
@@ -1210,7 +1213,7 @@ function OpsLoginContent() {
             </p>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

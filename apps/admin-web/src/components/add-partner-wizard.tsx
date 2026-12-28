@@ -27,11 +27,9 @@ import {
   partnerFinancialsSchema,
   PARTNER_ENTITY_TYPES,
   PARTNER_TIER_DEFAULTS,
-  PRODUCT_LINE_LABELS,
-  PRODUCT_LINE_SHORT_LABELS,
-  SUPPORT_SERVICE_CATEGORIES,
 } from '@anexticket/shared';
 import { ApiClientError } from '@anexticket/api-client';
+import { ModalPortal } from '@/components/modal-portal';
 import { PasswordField } from '@/components/password-field';
 import { PhoneInput } from '@/components/phone-input';
 import { PincodeLookupFeedback } from '@/components/pincode-lookup';
@@ -43,6 +41,7 @@ import {
   useCreatePartnerMutation,
   usePartnerTiersQuery,
 } from '@/lib/api-hooks';
+import { useProductLines, useServiceRanges } from '@/lib/product-lines';
 
 type FormIn = z.input<typeof adminCreatePartnerSchema>;
 type FormOut = z.output<typeof adminCreatePartnerSchema>;
@@ -122,6 +121,8 @@ export function AddPartnerWizard({
   onClose: () => void;
   onCreated: (message: string) => void;
 }) {
+  const productLines = useProductLines();
+  const serviceRanges = useServiceRanges();
   const [step, setStep] = useState(1);
   const [checking, setChecking] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -192,14 +193,14 @@ export function AddPartnerWizard({
     bodyRef.current?.scrollTo({ top: 0 });
   }, [step]);
 
-  function tierDefaults(tier: 'A' | 'B' | 'C') {
+  function tierDefaults(tier: string) {
     const api = tiersQuery.data?.find((t) => t.code === tier);
     return api
       ? { maxOpenTickets: api.defaultMaxOpenTickets, maxRadiusKm: api.defaultMaxRadiusKm }
-      : PARTNER_TIER_DEFAULTS[tier];
+      : (PARTNER_TIER_DEFAULTS[tier] ?? PARTNER_TIER_DEFAULTS.C);
   }
 
-  function toggleCategory(cat: (typeof SUPPORT_SERVICE_CATEGORIES)[number]) {
+  function toggleCategory(cat: string) {
     const next = selectedCategories.includes(cat)
       ? selectedCategories.filter((c) => c !== cat)
       : [...selectedCategories, cat];
@@ -351,8 +352,9 @@ export function AddPartnerWizard({
   const current = STEPS[step - 1];
 
   return (
+    <ModalPortal>
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-scrim/55 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[95] flex items-end justify-center bg-scrim/55 backdrop-blur-sm sm:items-center sm:p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !submitting) onClose();
       }}
@@ -457,12 +459,12 @@ export function AddPartnerWizard({
                   <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                     <div>
                       <Label htmlFor="ap-company">Company legal name *</Label>
-                      <input id="ap-company" className={inp} autoFocus {...form.register('companyName')} />
+                      <input placeholder="e.g. Sri Murugan Security Systems Pvt Ltd" id="ap-company" className={inp} autoFocus {...form.register('companyName')} />
                       <FieldError msg={errors.companyName?.message} />
                     </div>
                     <div>
                       <Label htmlFor="ap-trade">Trade / brand name</Label>
-                      <input id="ap-trade" className={inp} {...form.register('tradeName')} />
+                      <input placeholder="Brand or shop name (optional)" id="ap-trade" className={inp} {...form.register('tradeName')} />
                     </div>
                     <div>
                       <Label htmlFor="ap-entity">Entity type *</Label>
@@ -492,12 +494,12 @@ export function AddPartnerWizard({
                   <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                     <div>
                       <Label htmlFor="ap-contact">Primary contact name *</Label>
-                      <input id="ap-contact" className={inp} {...form.register('contactName')} />
+                      <input placeholder="Owner or manager's full name" id="ap-contact" className={inp} {...form.register('contactName')} />
                       <FieldError msg={errors.contactName?.message} />
                     </div>
                     <div>
                       <Label htmlFor="ap-email">Business email *</Label>
-                      <input id="ap-email" type="email" autoComplete="off" className={inp} {...form.register('email')} />
+                      <input placeholder="e.g. owner@company.in" id="ap-email" type="email" autoComplete="off" className={inp} {...form.register('email')} />
                       <FieldError msg={errors.email?.message} />
                     </div>
                     <Controller
@@ -556,12 +558,12 @@ export function AddPartnerWizard({
                     </div>
                     <div>
                       <Label htmlFor="ap-city">City / district *</Label>
-                      <input id="ap-city" className={inp} {...form.register('city')} />
+                      <input placeholder="e.g. Coimbatore" id="ap-city" className={inp} {...form.register('city')} />
                       <FieldError msg={errors.city?.message} />
                     </div>
                     <div>
                       <Label htmlFor="ap-state">State *</Label>
-                      <input id="ap-state" className={inp} {...form.register('state')} />
+                      <input placeholder="e.g. Tamil Nadu" id="ap-state" className={inp} {...form.register('state')} />
                       <FieldError msg={errors.state?.message} />
                     </div>
                   </div>
@@ -592,7 +594,7 @@ export function AddPartnerWizard({
                   <div>
                     <h3 className="text-sm font-bold text-ink-950">Supported product lines *</h3>
                     <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                      {SUPPORT_SERVICE_CATEGORIES.map((cat) => {
+                      {productLines.codes.map((cat) => {
                         const on = selectedCategories.includes(cat);
                         return (
                           <button
@@ -604,8 +606,8 @@ export function AddPartnerWizard({
                               on ? 'border-navy-900 bg-navy-900 text-white' : 'border-line bg-canvas-well text-ink-700 hover:border-navy-900/40'
                             }`}
                           >
-                            <span className="block text-xs font-extrabold">{PRODUCT_LINE_SHORT_LABELS[cat]}</span>
-                            <span className={`block truncate text-[10.5px] ${on ? 'text-white/75' : 'text-ink-500'}`}>{PRODUCT_LINE_LABELS[cat]}</span>
+                            <span className="block text-xs font-extrabold">{productLines.shortLabel(cat)}</span>
+                            <span className={`block truncate text-[10.5px] ${on ? 'text-white/75' : 'text-ink-500'}`}>{productLines.label(cat)}</span>
                           </button>
                         );
                       })}
@@ -616,15 +618,17 @@ export function AddPartnerWizard({
                   <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                     <div>
                       <Label htmlFor="ap-team">Field technicians (team size) *</Label>
-                      <input id="ap-team" type="number" min={1} max={5000} className={`${inp} font-mono`} {...form.register('teamSize', { valueAsNumber: true })} />
+                      <input placeholder="e.g. 8" id="ap-team" type="number" min={1} max={5000} className={`${inp} font-mono`} {...form.register('teamSize', { valueAsNumber: true })} />
                       <FieldError msg={errors.teamSize?.message} />
                     </div>
                     <div>
                       <Label htmlFor="ap-radius">Head-office service radius *</Label>
                       <select id="ap-radius" className={inp} {...form.register('maxRadiusKm', { valueAsNumber: true })}>
-                        <option value={10}>10 km</option>
-                        <option value={25}>25 km</option>
-                        <option value={50}>50 km</option>
+                        {serviceRanges.map((km) => (
+                          <option key={km} value={km}>
+                            {km} km
+                          </option>
+                        ))}
                       </select>
                     </div>
                   </div>
@@ -649,9 +653,11 @@ export function AddPartnerWizard({
                         className={`${inp} w-32 font-mono`}
                       />
                       <select aria-label="Coverage radius" value={covRadius} onChange={(e) => setCovRadius(Number(e.target.value) as Radius)} className={`${inp} w-28`}>
-                        <option value={10}>10 km</option>
-                        <option value={25}>25 km</option>
-                        <option value={50}>50 km</option>
+                        {serviceRanges.map((km) => (
+                          <option key={km} value={km}>
+                            {km} km
+                          </option>
+                        ))}
                       </select>
                       <button type="button" onClick={addCoveragePin} className="btn-ghost h-10 px-3 text-xs">
                         <Plus className="h-3.5 w-3.5" /> Add
@@ -733,12 +739,12 @@ export function AddPartnerWizard({
                       </div>
                       <div>
                         <Label htmlFor="fin-turnover">Annual turnover (₹) *</Label>
-                        <input id="fin-turnover" inputMode="numeric" className={`${inp} font-mono`} value={fin.annualTurnoverRupees} onChange={(e) => setFin((f) => ({ ...f, annualTurnoverRupees: e.target.value.replace(/\D/g, '') }))} />
+                        <input placeholder="e.g. 5000000" id="fin-turnover" inputMode="numeric" className={`${inp} font-mono`} value={fin.annualTurnoverRupees} onChange={(e) => setFin((f) => ({ ...f, annualTurnoverRupees: e.target.value.replace(/\D/g, '') }))} />
                         <FieldError msg={finErrors.annualTurnoverRupees} />
                       </div>
                       <div>
                         <Label htmlFor="fin-networth">Net worth (₹, optional)</Label>
-                        <input id="fin-networth" inputMode="numeric" className={`${inp} font-mono`} value={fin.netWorthRupees} onChange={(e) => setFin((f) => ({ ...f, netWorthRupees: e.target.value.replace(/\D/g, '') }))} />
+                        <input placeholder="e.g. 2000000" id="fin-networth" inputMode="numeric" className={`${inp} font-mono`} value={fin.netWorthRupees} onChange={(e) => setFin((f) => ({ ...f, netWorthRupees: e.target.value.replace(/\D/g, '') }))} />
                       </div>
                       <label className="flex items-start gap-2 text-[11.5px] text-ink-700 sm:col-span-2">
                         <input type="checkbox" className="mt-0.5 h-4 w-4" checked={fin.consentGiven} onChange={(e) => setFin((f) => ({ ...f, consentGiven: e.target.checked }))} />
@@ -809,8 +815,8 @@ export function AddPartnerWizard({
                 <div className="space-y-5">
                   <div>
                     <h3 className="text-sm font-bold text-ink-950">Tier & capacity</h3>
-                    <div className="mt-2 grid grid-cols-3 gap-2">
-                      {(['A', 'B', 'C'] as const).map((t) => {
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {(tiersQuery.data?.length ? tiersQuery.data.map((x) => x.code) : ['A', 'B', 'C']).map((t) => {
                         const on = v.tier === t;
                         const d = tierDefaults(t);
                         return (
@@ -835,7 +841,7 @@ export function AddPartnerWizard({
                     </div>
                     <div className="mt-3 w-40">
                       <Label htmlFor="ap-max">Max open tickets</Label>
-                      <input id="ap-max" type="number" min={1} max={500} className={`${inp} font-mono`} {...form.register('maxOpenTickets', { valueAsNumber: true })} />
+                      <input placeholder="e.g. 10" id="ap-max" type="number" min={1} max={500} className={`${inp} font-mono`} {...form.register('maxOpenTickets', { valueAsNumber: true })} />
                       <FieldError msg={errors.maxOpenTickets?.message} />
                     </div>
                   </div>
@@ -846,7 +852,7 @@ export function AddPartnerWizard({
                         [1, 'Company', `${v.companyName || '—'}${v.tradeName ? ` (${v.tradeName})` : ''} · ${String(v.entityType).replace(/_/g, ' ')}${v.gstin ? ` · GSTIN ${v.gstin}` : ''}`],
                         [1, 'Owner login', `${v.contactName || '—'} · ${v.email || '—'} · ${v.phone || '—'}`],
                         [2, 'Office', `${v.addressLine || '—'}, ${v.city || ''}, ${v.state || ''} ${v.pincode || ''}`],
-                        [3, 'Services', `${selectedCategories.map((c) => PRODUCT_LINE_SHORT_LABELS[c]).join(', ') || '—'} · team ${v.teamSize} · HQ ${v.maxRadiusKm} km${coverage.length ? ` · +${coverage.length} PIN${coverage.length === 1 ? '' : 's'}` : ''}`],
+                        [3, 'Services', `${selectedCategories.map((c) => productLines.shortLabel(c)).join(', ') || '—'} · team ${v.teamSize} · HQ ${v.maxRadiusKm} km${coverage.length ? ` · +${coverage.length} PIN${coverage.length === 1 ? '' : 's'}` : ''}`],
                         [4, 'Bank', finEnabled ? `${fin.bankName} · ••••${fin.bankAccountNumber.slice(-4)} · ${fin.ifscCode}` : 'Skipped (partner can add later)'],
                         [5, 'Documents', Object.keys(docs).length ? Object.keys(docs).map((d) => DOC_LABELS[d] ?? d).join(', ') : 'None yet (partner can upload later)'],
                       ] as const
@@ -940,5 +946,6 @@ export function AddPartnerWizard({
         )}
       </div>
     </div>
+    </ModalPortal>
   );
 }

@@ -402,9 +402,10 @@
 
   .tabular-nums { font-variant-numeric: tabular-nums; }
 
+  /* Fill "backwards" and no will-change: a lingering transform/filter on the card would
+     make it the containing block of any position:fixed modal rendered inside it. */
   .bento-enter {
-    animation: rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-    will-change: transform, opacity;
+    animation: rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
   }
   .stagger-1 { animation-delay: 40ms; }
   .stagger-2 { animation-delay: 90ms; }
@@ -428,15 +429,55 @@
   }
 }
 
-/* Smooth inner page swap (Sidebar & Header stay frozen) */
+/* Smooth inner page swap (Sidebar & Header stay frozen).
+   Fill "backwards" and no will-change, so no transform stays on the page wrapper:
+   a kept transform makes it the containing block of every position:fixed modal,
+   which then centres inside the page area instead of the whole screen. */
 .page-enter {
-  animation: page-fade-slide 0.26s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-  will-change: transform, opacity;
+  animation: page-fade-slide 0.26s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
 }
 @keyframes page-fade-slide {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* Chart tokens (reports). Categorical slots in fixed order, validated light (#fff) and dark (#232a42). */
+.viz-root {
+  --viz-1: #257de0;
+  --viz-2: #f47230;
+  --viz-3: #00b894;
+  --viz-4: #f2a600;
+  --viz-5: #ee7fac;
+  --viz-6: #008a17;
+  --viz-critical: #dc3c3d;
+  --viz-grid: var(--line);
+  --viz-axis: #c2c2c2;
+}
+.dark .viz-root {
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #00a888;
+  --viz-4: #d28e05;
+  --viz-5: #e24d8b;
+  --viz-6: #0aac23;
+  --viz-axis: #474747;
+}
+
+/* Right-side detail drawer */
+.drawer-in {
+  animation: drawer-in 0.28s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+@keyframes drawer-in {
+  from { transform: translateX(40px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+/* Chart entry animations (reports) */
+.arc-draw { animation: arc-draw 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
+@keyframes arc-draw { from { stroke-dasharray: 0 1000; } }
+.line-draw { stroke-dasharray: 2000; animation: line-draw 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes line-draw { from { stroke-dashoffset: 2000; } to { stroke-dashoffset: 0; } }
+.fade-in-slow { animation: fade-in-slow 0.9s ease-out backwards; }
+@keyframes fade-in-slow { from { opacity: 0; } }
 
 @keyframes rise {
   from { opacity: 0; transform: translateY(14px); filter: blur(4px); }
@@ -629,6 +670,8 @@ html.dark .anex-leaflet-map .leaflet-tile-pane {
 /* Nearest-partner highlight: other partner pins fade, the 5 nearest blink with their rank */
 .has-highlight .map-dot-partner,
 .has-highlight .map-dot-partner-pending { opacity: 0.3; filter: saturate(0.5); transition: opacity 0.2s ease; }
+/* Full view: ticket map carries the rings itself, so the other tickets step back (still hoverable) */
+.has-highlight .map-dot-ticket:not(.is-active) { opacity: 0.45; transition: opacity 0.2s ease; }
 .map-hl {
   position: relative;
   display: flex;

@@ -466,7 +466,7 @@ function CancelModal({ ticketId, onClose }: { ticketId: string; onClose: () => v
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Field label="Reason" required error={error} hint="e.g. The problem fixed itself, or raised by mistake">
           {(p) => (
-            <textarea {...p} rows={3} maxLength={500} className="input-light resize-none" value={reason} onChange={(e) => setReason(e.target.value)} />
+            <textarea placeholder="e.g. The problem fixed itself" {...p} rows={3} maxLength={500} className="input-light resize-none" value={reason} onChange={(e) => setReason(e.target.value)} />
           )}
         </Field>
         {cancel.isError && <ErrorNote message={cancel.error.message} />}

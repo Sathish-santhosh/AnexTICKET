@@ -138,7 +138,8 @@ export function SettingsNav({ sections }: { sections: SettingsSection[] }) {
 }
 
 /** Profile, password, notification and appearance sections shared by Admin and Partner settings. */
-export function AccountSettingsSections({ scope }: { scope: 'ADMIN' | 'PARTNER' }) {
+export function AccountSettingsSections({ scope, only }: { scope: 'ADMIN' | 'PARTNER'; /** Render just this section (profile, security, alerts, appearance). */ only?: string }) {
+  const show = (id: string) => !only || only === id;
   const router = useRouter();
   const { user, logout } = useAuth();
   const { preference, resolved, setPreference } = useTheme();
@@ -214,6 +215,7 @@ export function AccountSettingsSections({ scope }: { scope: 'ADMIN' | 'PARTNER' 
       {banner && <Notice kind={banner.kind} text={banner.text} />}
       {settings.isError && <Notice kind="err" text={settings.error.message} />}
 
+      {show('profile') && (
       <SectionCard id="profile" icon={UserRound} title="Profile" subtitle="Your name and the language used for SMS and email.">
         {!s ? (
           <Skeleton className="h-40 rounded-xl" />
@@ -221,7 +223,7 @@ export function AccountSettingsSections({ scope }: { scope: 'ADMIN' | 'PARTNER' 
           <form onSubmit={saveProfile} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="st-name" className="mb-1 block text-xs font-semibold text-ink-900">Full name</label>
-              <input id="st-name" className="input-light" value={fullName} disabled={!s.canEditName} maxLength={150} onChange={(e) => setFullName(e.target.value)} />
+              <input placeholder="Your full name" id="st-name" className="input-light" value={fullName} disabled={!s.canEditName} maxLength={150} onChange={(e) => setFullName(e.target.value)} />
             </div>
             <div>
               <label htmlFor="st-lang" className="mb-1 block text-xs font-semibold text-ink-900">Language</label>
@@ -254,7 +256,9 @@ export function AccountSettingsSections({ scope }: { scope: 'ADMIN' | 'PARTNER' 
           </form>
         )}
       </SectionCard>
+      )}
 
+      {show('security') && (
       <SectionCard id="security" icon={ShieldCheck} title="Password & security" subtitle="Changing the password signs you out on every device.">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)]">
           <form onSubmit={savePassword} className="space-y-3">
@@ -267,7 +271,8 @@ export function AccountSettingsSections({ scope }: { scope: 'ADMIN' | 'PARTNER' 
               {changePassword.isPending ? 'Updating…' : 'Update password & sign out everywhere'}
             </button>
           </form>
-          <dl className="space-y-2.5 rounded-xl bg-canvas-well p-4 text-xs">
+          <div className="flex flex-col gap-3 rounded-xl bg-canvas-well p-4 text-xs">
+          <dl className="space-y-2.5">
             <div className="flex justify-between gap-3">
               <dt className="text-ink-500">Two-factor (authenticator app)</dt>
               <dd className={`font-bold ${s?.mfaEnabled ? 'text-signalGreen-700' : 'text-ink-700'}`}>{s ? (s.mfaEnabled ? 'On' : 'Off') : '—'}</dd>
@@ -280,20 +285,31 @@ export function AccountSettingsSections({ scope }: { scope: 'ADMIN' | 'PARTNER' 
               <dt className="text-ink-500">Account type</dt>
               <dd className="font-bold text-ink-950">{scope === 'ADMIN' ? 'AnexSECURE admin' : 'Partner owner'}</dd>
             </div>
-            <button
-              type="button"
-              onClick={async () => {
-                await logout();
-                window.location.replace('/');
-              }}
-              className="btn-ghost mt-2 w-full text-xs text-signalRed-700"
-            >
-              <LogOut className="h-3.5 w-3.5" /> Sign out on this device
-            </button>
           </dl>
+          <div className="border-t border-line pt-3">
+            <div className="font-bold text-ink-950">A strong password</div>
+            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-ink-500">
+              <li>12+ characters, mixing letters, numbers and a symbol</li>
+              <li>Not reused from email, banking or another site</li>
+              <li>Never shared: AnexSECURE staff will never ask for it</li>
+            </ul>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              await logout();
+              window.location.replace('/');
+            }}
+            className="btn-ghost mt-auto w-full text-xs text-signalRed-700"
+          >
+            <LogOut className="h-3.5 w-3.5" /> Sign out on this device
+          </button>
+          </div>
         </div>
       </SectionCard>
+      )}
 
+      {show('alerts') && (
       <SectionCard id="alerts" icon={BellRing} title="Notifications" subtitle="What shows in the bell. Saved on this browser.">
         <div className="divide-y divide-line-soft">
           {groups.map((g) => (
@@ -320,7 +336,9 @@ export function AccountSettingsSections({ scope }: { scope: 'ADMIN' | 'PARTNER' 
           />
         </div>
       </SectionCard>
+      )}
 
+      {show('appearance') && (
       <SectionCard id="appearance" icon={Palette} title="Appearance" subtitle={`Theme and layout for this device · now ${resolved}${preference === 'system' ? ' (browser)' : ''}.`}>
         <div className="grid grid-cols-3 gap-3">
           {THEMES.map((t) => {
@@ -381,6 +399,7 @@ export function AccountSettingsSections({ scope }: { scope: 'ADMIN' | 'PARTNER' 
           />
         </div>
       </SectionCard>
+      )}
     </div>
   );
 }

@@ -3,7 +3,6 @@ import { Prisma, TicketStatus } from '@prisma/client';
 import {
   ALLOCATABLE_STATUSES,
   ALLOCATION_MAX_RING_KM,
-  ALLOCATION_RINGS_KM,
   AllocateTicketInput,
   INELIGIBLE_REASON_LABELS,
   IneligibleReason,
@@ -20,6 +19,7 @@ import { AppException } from '../../common/exceptions/app-exception';
 import { RequestMeta } from '../../common/types/auth-principal';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { TiersService } from '../catalog/tiers.service';
 import { withdrawPendingQuote } from './service-close.service';
 import { SlaService } from './sla.service';
 import { TICKET_OUTBOX_TYPES, appendTicketEvent, writeTicketOutbox } from './ticket-events';
@@ -63,7 +63,7 @@ export function ineligibleReasons(row: CandidateRow): IneligibleReason[] {
   return reasons;
 }
 
-function toCandidate(row: CandidateRow): PartnerCandidate {
+function toCandidate(row: CandidateRow, rings: readonly number[]): PartnerCandidate {
   const reasons = ineligibleReasons(row);
   const distanceKm = Math.round(row.distance_km * 10) / 10;
   return {
@@ -75,7 +75,7 @@ function toCandidate(row: CandidateRow): PartnerCandidate {
     pincode: row.pincode,
     distanceKm,
     // A pincode match can sit just past 50 km from the coverage centre: keep it in the outer ring
-    ringKm: ringForDistanceKm(distanceKm) ?? ALLOCATION_MAX_RING_KM,
+    ringKm: ringForDistanceKm(distanceKm, rings) ?? Math.max(...rings),
     pincodeMatch: row.pincode_match,
     coversSite: row.covers_site,
     openTicketCount: row.open_ticket_count,
@@ -99,6 +99,7 @@ export class TicketAllocationService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly sla: SlaService,
+    private readonly tiers: TiersService,
   ) {}
 
   private async loadTicket(ticketId: string) {
@@ -121,7 +122,8 @@ export class TicketAllocationService {
     productLine: string,
     partnerId?: string,
   ): Promise<CandidateRow[]> {
-    const maxMeters = ALLOCATION_MAX_RING_KM * 1000;
+    // Search out to the widest service range an admin offers (default 50 km)
+    const maxMeters = Math.max(ALLOCATION_MAX_RING_KM, ...(await this.tiers.rangeOptions())) * 1000;
     const onlyPartner = partnerId
       ? Prisma.sql`AND c.partner_id = ${partnerId}::uuid`
       : Prisma.empty;
@@ -171,7 +173,8 @@ export class TicketAllocationService {
   ): Promise<PartnerCandidatesResponse> {
     const ticket = await this.loadTicket(ticketId);
     const rows = await this.queryCandidates(ticket.id, ticket.serviceCategory.code);
-    const all = rows.map(toCandidate);
+    const rings = await this.tiers.rangeOptions();
+    const all = rows.map((r) => toCandidate(r, rings));
     // Eligible first (nearest, then best rated), ineligible after them
     const candidates = includeIneligible
       ? [...all.filter((c) => c.eligible), ...all.filter((c) => !c.eligible)]
@@ -183,7 +186,7 @@ export class TicketAllocationService {
       productLine: ticket.serviceCategory.code as ProductLine,
       priority: ticket.priority as Priority,
       pincode: ticket.pincode,
-      rings: ALLOCATION_RINGS_KM,
+      rings,
       candidates,
       searchedAt: new Date().toISOString(),
     };
@@ -202,12 +205,12 @@ export class TicketAllocationService {
     if (!row) {
       throw new AppException(
         'PARTNER_NOT_ELIGIBLE',
-        `This partner has no coverage within ${ALLOCATION_MAX_RING_KM} km of the site`,
+        `This partner has no coverage within ${Math.max(ALLOCATION_MAX_RING_KM, ...(await this.tiers.rangeOptions()))} km of the site`,
         HttpStatus.UNPROCESSABLE_ENTITY,
         [{ field: 'partnerId', message: INELIGIBLE_REASON_LABELS.OUTSIDE_SERVICE_RADIUS }],
       );
     }
-    const candidate = toCandidate(row);
+    const candidate = toCandidate(row, await this.tiers.rangeOptions());
     // Capacity alone is a race with another allocation, not a bad choice: same answer as the atomic claim below
     if (candidate.reasons.length === 1 && candidate.reasons[0] === 'AT_CAPACITY') {
       throw new AppException(

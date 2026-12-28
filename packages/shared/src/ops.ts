@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { COMPLAINT_ACK_HOURS, COMPLAINT_AFTER_CLOSE_DAYS, COMPLAINT_RESOLVE_DAYS } from './complaints';
-import { PARTNER_TIERS, PRIORITIES, type PartnerTier, type Priority, type TicketStatus } from './enums';
+import { PARTNER_TIERS, PRIORITIES, type PartnerTier, type Priority, type ProductLineOption, type TicketStatus } from './enums';
 
 /**
  * Phase 5: Admin operations and reports (design pack 06 §10).
@@ -75,12 +75,62 @@ export const DEFAULT_SCORECARD_RULES: ScorecardRules = {
 
 export const autoCloseRulesSchema = z.object({ closureWindowHours: z.number().int().min(12).max(720) }).passthrough();
 
+/** IST business calendar used by Normal / Low priority SLA clocks. Days: 0 = Sunday … 6 = Saturday. */
+export const businessHoursSchema = z
+  .object({
+    timezone: z.literal('Asia/Kolkata').default('Asia/Kolkata'),
+    startHour: z.number().int().min(0, 'Opening hour is 0–23').max(23, 'Opening hour is 0–23'),
+    endHour: z.number().int().min(1, 'Closing hour is 1–24').max(24, 'Closing hour is 1–24'),
+    workingDays: z.array(z.number().int().min(0).max(6)).min(1, 'Pick at least one working day'),
+  })
+  .refine((v) => v.startHour < v.endHour, { message: 'Closing time must be after opening time', path: ['endHour'] });
+export type BusinessHoursSetting = z.infer<typeof businessHoursSchema>;
+
+/** Partner ranking weights (each 0–1, together 1). */
+export const dispatchWeightsSchema = z
+  .object({
+    distance: z.number().min(0).max(1),
+    rating: z.number().min(0).max(1),
+    acceptance: z.number().min(0).max(1),
+    capacity: z.number().min(0).max(1),
+    tier: z.number().min(0).max(1),
+  })
+  .refine((v) => Math.abs(v.distance + v.rating + v.acceptance + v.capacity + v.tier - 1) < 0.011, {
+    message: 'The five weights must add up to 100%',
+  });
+export type DispatchWeightsSetting = z.infer<typeof dispatchWeightsSchema>;
+
+/** Request lifecycle knobs. closureWindowHours drives auto-close; other keys are kept as-is. */
+export const ticketRulesSchema = z
+  .object({
+    closureWindowHours: z.number().int().min(12, 'At least 12 hours').max(720, 'At most 720 hours (30 days)'),
+    reachedRadiusMeters: z.number().int().min(50).max(2000).optional(),
+    completionOtpExpiryMinutes: z.number().int().min(5).max(240).optional(),
+    completionOtpMaxAttempts: z.number().int().min(1).max(10).optional(),
+    autoCompleteAfterHours: z.number().int().min(12).max(720).optional(),
+    reopenWindowDays: z.number().int().min(1).max(60).optional(),
+    reopenPartnerResponseHours: z.number().int().min(1).max(72).optional(),
+    hidePartnerIdentityFromCustomer: z.boolean().optional(),
+    customerWhiteLabelBrand: z.string().trim().min(2).max(60).optional(),
+  })
+  .passthrough();
+
 /** app_settings keys whose value is validated before save. */
 export const SETTING_VALUE_SCHEMAS: Record<string, z.ZodTypeAny> = {
   ops_rules: opsRulesSchema,
   complaint_rules: complaintRulesSchema,
   scorecard_rules: scorecardRulesSchema,
-  ticket_rules: autoCloseRulesSchema,
+  ticket_rules: ticketRulesSchema,
+  business_hours: businessHoursSchema,
+  dispatch_weights: dispatchWeightsSchema,
+};
+
+/**
+ * Keys with their own screen and safety checks (e.g. a range in use can't be removed).
+ * The generic "update setting" route refuses them.
+ */
+export const MANAGED_SETTING_KEYS: Readonly<Record<string, string>> = {
+  service_ranges: 'Settings → Partner tiers & range',
 };
 
 // -----------------------------------------------------------------------------
@@ -178,6 +228,16 @@ export interface OpsDashboardDto {
   daily: Array<{ date: string; created: number; completed: number }>;
   byPriority: Array<{ priority: Priority; created: number; breached: number }>;
   byState: Array<{ state: string; open: number; created: number; breached: number }>;
+  /** Where the period's requests stand now */
+  byStatus: Array<{ status: string; count: number }>;
+  /** Requests per product line in the period */
+  byProduct: Array<{ code: string; created: number; completed: number }>;
+  /** Requests per tier of the partner they went to (UNASSIGNED when none yet) */
+  byTier: Array<{ tier: string; count: number }>;
+  /** Star ratings given in the period, 1 to 5 */
+  ratings: Array<{ stars: number; count: number }>;
+  /** Busiest partners in the period */
+  topPartners: Array<{ partnerId: string; name: string; tier: string; assigned: number; completed: number; breached: number; avgRating: number | null }>;
 }
 
 export interface OpsMapPoint {
@@ -390,13 +450,37 @@ export const createHolidaySchema = z.object({
 export type CreateHolidayInput = z.infer<typeof createHolidaySchema>;
 
 export const updateTierSchema = z.object({
-  defaultMaxOpenTickets: z.number().int().min(1).max(500),
-  defaultMaxRadiusKm: z.number().int().min(1).max(200),
-  priorityWeight: z.number().int().min(0).max(100),
-  minVerifiedEngineers: z.number().int().min(0).max(100),
+  name: z.string().trim().min(2, 'Tier name is required').max(80).optional(),
+  defaultMaxOpenTickets: z.number({ invalid_type_error: 'Enter a number' }).int().min(1, 'At least 1 open request').max(500),
+  defaultMaxRadiusKm: z.number({ invalid_type_error: 'Enter a number' }).int().min(1, 'At least 1 km').max(500),
+  priorityWeight: z.number({ invalid_type_error: 'Enter a number' }).int().min(0).max(100, 'Weight is 0–100'),
+  minVerifiedEngineers: z.number({ invalid_type_error: 'Enter a number' }).int().min(0).max(100),
   description: z.string().trim().max(300).nullable().optional(),
+  sortOrder: z.number().int().min(0).max(999).optional(),
+  isActive: z.boolean().optional(),
 });
 export type UpdateTierInput = z.infer<typeof updateTierSchema>;
+
+export const createTierSchema = updateTierSchema.extend({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z][A-Z0-9_]{0,19}$/, 'Code: 1–20 capital letters, digits or _ (starts with a letter), e.g. D or PLATINUM'),
+  name: z.string().trim().min(2, 'Tier name is required').max(80),
+});
+export type CreateTierInput = z.infer<typeof createTierSchema>;
+
+/** One service range option (km) and how many partners use it. */
+export interface ServiceRangeDto {
+  km: number;
+  partners: number;
+}
+
+export const addServiceRangeSchema = z.object({
+  km: z.number({ invalid_type_error: 'Enter the range in km' }).int('Whole kilometres only').min(1, 'At least 1 km').max(500, 'At most 500 km'),
+});
+export type AddServiceRangeInput = z.infer<typeof addServiceRangeSchema>;
 
 export const updateTemplateSchema = z.object({
   subject: z.string().trim().max(200).nullable().optional(),
@@ -434,6 +518,11 @@ export interface TierDto {
   priorityWeight: number;
   minVerifiedEngineers: number;
   description: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  /** Partners on this tier and certificates issued with it; either above zero blocks deleting. */
+  usage: { partners: number; certificates: number };
+  deletable: boolean;
 }
 
 export interface TemplateDto {
@@ -449,7 +538,80 @@ export interface TemplateDto {
   updatedAt: string;
 }
 
+// ---------------------------------------------------------------------------
+// Admin-managed product lines (Settings → Products)
+// ---------------------------------------------------------------------------
+
+/** Where a product line is in use. Any count above zero blocks deleting the line. */
+export interface ProductLineUsage {
+  partners: number;
+  engineers: number;
+  requests: number;
+  customerDevices: number;
+  deviceTypes: number;
+  rateCardItems: number;
+}
+
+export interface ProductLineIssueTypeDto {
+  code: string;
+  name: string;
+  defaultPriority: Priority;
+  isActive: boolean;
+  /** Requests raised with this issue; above zero blocks deleting the issue. */
+  requests: number;
+}
+
+export interface ProductLineAdminDto extends ProductLineOption {
+  id: string;
+  usage: ProductLineUsage;
+  /** True when every usage count is zero, so the line can be deleted outright. */
+  deletable: boolean;
+  issueTypes: ProductLineIssueTypeDto[];
+}
+
+/** Sum of every usage count, for "in use by N records" messages. */
+export function productLineUsageTotal(u: ProductLineUsage): number {
+  return u.partners + u.engineers + u.requests + u.customerDevices + u.deviceTypes + u.rateCardItems;
+}
+
+export const createProductLineSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z][A-Z0-9_]{1,19}$/, 'Code: 2–20 capital letters, digits or _ (starts with a letter), e.g. PA_SYSTEM'),
+  name: z.string().trim().min(2, 'Name is required').max(120),
+  shortName: z.string().trim().max(40).optional(),
+  description: z.string().trim().max(400).optional(),
+  sortOrder: z.number().int().min(0).max(999).optional(),
+});
+export type CreateProductLineInput = z.infer<typeof createProductLineSchema>;
+
+export const updateProductLineSchema = z.object({
+  name: z.string().trim().min(2, 'Name is required').max(120),
+  shortName: z.string().trim().max(40).nullable().optional(),
+  description: z.string().trim().max(400).nullable().optional(),
+  sortOrder: z.number().int().min(0).max(999),
+  isActive: z.boolean(),
+});
+export type UpdateProductLineInput = z.infer<typeof updateProductLineSchema>;
+
+export const createIssueTypeSchema = z.object({
+  name: z.string().trim().min(3, 'Describe the issue in a few words').max(150),
+  defaultPriority: z.enum(PRIORITIES).default('NORMAL'),
+});
+export type CreateIssueTypeInput = z.infer<typeof createIssueTypeSchema>;
+
+export const updateIssueTypeSchema = z.object({
+  name: z.string().trim().min(3).max(150),
+  defaultPriority: z.enum(PRIORITIES),
+  isActive: z.boolean(),
+});
+export type UpdateIssueTypeInput = z.infer<typeof updateIssueTypeSchema>;
+
 export interface OpsSettingsDto {
+  productLines: ProductLineAdminDto[];
+  serviceRanges: ServiceRangeDto[];
   slaPolicies: SlaPolicyDto[];
   holidays: HolidayDto[];
   tiers: TierDto[];

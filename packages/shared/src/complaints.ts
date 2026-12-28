@@ -101,6 +101,9 @@ export const adminComplaintListQuerySchema = z.object({
     .enum(['true', 'false'])
     .optional()
     .transform((v) => v === 'true'),
+  /** Request no., customer, partner or words in the complaint */
+  q: z.string().trim().max(100).optional(),
+  category: z.enum(COMPLAINT_CATEGORIES).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
@@ -126,6 +129,17 @@ export interface CustomerComplaintDto {
   resolution: string | null;
   /** When AnexSECURE commits to resolve it by. */
   resolveDueAt: string;
+}
+
+export interface AdminComplaintSummary {
+  open: number;
+  acknowledged: number;
+  resolved: number;
+  overdue: number;
+  last30d: number;
+  /** Average hours from raised to resolved, last 90 days */
+  avgResolveHours: number | null;
+  byCategory: Array<{ category: ComplaintCategory; label: string; count: number; unresolved: number }>;
 }
 
 export interface AdminComplaintDto extends CustomerComplaintDto {

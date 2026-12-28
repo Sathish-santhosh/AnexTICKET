@@ -156,12 +156,12 @@ export default function PartnerProfilePage() {
               <form onSubmit={saveContact} className="mt-3 space-y-2.5 text-xs">
                 <div>
                   <label htmlFor="c-email" className="mb-1 block font-semibold text-ink-900">Contact email</label>
-                  <input id="c-email" type="email" className="input-light text-xs" value={contact.contactEmail} onChange={(e) => setContact({ ...contact, contactEmail: e.target.value })} />
+                  <input placeholder="e.g. support@yourcompany.in" id="c-email" type="email" className="input-light text-xs" value={contact.contactEmail} onChange={(e) => setContact({ ...contact, contactEmail: e.target.value })} />
                 </div>
                 <PhoneInput id="c-phone" label="Contact phone" value={contact.contactPhone} onChange={(v) => setContact({ ...contact, contactPhone: v })} />
                 <div>
                   <label htmlFor="c-addr" className="mb-1 block font-semibold text-ink-900">Address</label>
-                  <input id="c-addr" className="input-light text-xs" value={contact.addressLine} onChange={(e) => setContact({ ...contact, addressLine: e.target.value })} />
+                  <input placeholder="Building, street, area" id="c-addr" className="input-light text-xs" value={contact.addressLine} onChange={(e) => setContact({ ...contact, addressLine: e.target.value })} />
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <input aria-label="City" placeholder="City" className="input-light text-xs" value={contact.city} onChange={(e) => setContact({ ...contact, city: e.target.value })} />

@@ -101,7 +101,7 @@ export function ComplaintsSection({
   );
 }
 
-function ComplaintItem({ ticketId, c, canManage }: { ticketId: string; c: AdminComplaintDto; canManage: boolean }) {
+export function ComplaintItem({ ticketId, c, canManage }: { ticketId: string; c: AdminComplaintDto; canManage: boolean }) {
   const ack = useAcknowledgeComplaint(ticketId);
   const resolve = useResolveComplaint(ticketId);
   const [mode, setMode] = useState<'ack' | 'resolve' | null>(null);

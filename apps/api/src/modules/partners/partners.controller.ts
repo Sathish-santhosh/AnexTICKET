@@ -291,10 +291,17 @@ export class PartnersController {
   }
 
   @Get('engineers')
-  @RequirePermissions('engineer:verify')
-  @ApiOperation({ summary: 'List field engineers across all partners for verification queue' })
+  @RequirePermissions('partner:read_all')
+  @ApiOperation({ summary: 'List field engineers across all partners (read-only for admins)' })
   async listEngineers(@Query('status') status?: string) {
     return this.partnersService.listAllEngineers(status);
+  }
+
+  @Get('engineers/:id')
+  @RequirePermissions('partner:read_all')
+  @ApiOperation({ summary: 'Full engineer profile: KYC (masked), documents, partner, account and jobs' })
+  async engineerDetail(@Param('id', ParseUUIDPipe) id: string) {
+    return this.partnersService.getEngineerDetail(id);
   }
 
   @Post('engineers/:id/verify')

@@ -44,8 +44,7 @@ import {
   phoneSchema,
   pincodeSchema,
   strongPasswordSchema,
-  PRODUCT_LINE_LABELS,
-  SUPPORT_SERVICE_CATEGORIES,
+  RETIRED_PRODUCT_LINE_LABELS,
 } from '@anexticket/shared';
 import { ApiClientError } from '@anexticket/api-client';
 import { PasswordField } from '@/components/password-field';
@@ -59,6 +58,7 @@ import {
   startOnboardingSession,
 } from '@/lib/api-hooks';
 import { formatBytes, validateUploadFileClient } from '@/lib/file-check';
+import { useProductLines, useServiceRanges } from '@/lib/product-lines';
 
 const TABS = [
   { id: 1, label: 'Company & Account', short: 'Company', icon: Building2 },
@@ -95,6 +95,8 @@ function todayIso(): string {
 }
 
 function PartnerApplyContent() {
+  const productLines = useProductLines();
+  const serviceRanges = useServiceRanges();
   const searchParams = useSearchParams();
   const requestedMode = searchParams.get('mode');
 
@@ -219,7 +221,7 @@ function PartnerApplyContent() {
 
     // Retired product lines (ROUTER, FIREWALL, OT_SHIELD) on older drafts are dropped so the
     // next save only sends lines we still support.
-    const supportedLine = (code: string) => (SUPPORT_SERVICE_CATEGORIES as readonly string[]).includes(code);
+    const supportedLine = (code: string) => !(code in RETIRED_PRODUCT_LINE_LABELS);
     const liveServices = data.services.filter((s) => supportedLine(s.serviceCategoryCode));
     const liveCategories = data.partner.serviceCategories.filter(supportedLine);
     if (liveServices.length > 0) {
@@ -1296,7 +1298,7 @@ function PartnerApplyContent() {
                     <label htmlFor="p-team" className="mb-1 block font-semibold text-ink-900">
                       Field Technician Count *
                     </label>
-                    <input
+                    <input placeholder="e.g. 12"
                       id="p-team"
                       type="number"
                       min={1}
@@ -1335,7 +1337,7 @@ function PartnerApplyContent() {
                     <label htmlFor="p-city" className="mb-1 block font-semibold text-ink-900">
                       City *
                     </label>
-                    <input
+                    <input placeholder="e.g. Chennai"
                       id="p-city"
                       className="input-light text-xs"
                       value={profile.city}
@@ -1349,7 +1351,7 @@ function PartnerApplyContent() {
                     <label htmlFor="p-state" className="mb-1 block font-semibold text-ink-900">
                       State *
                     </label>
-                    <input
+                    <input placeholder="e.g. Tamil Nadu"
                       id="p-state"
                       className="input-light text-xs"
                       value={profile.state}
@@ -1647,7 +1649,7 @@ function PartnerApplyContent() {
                   </div>
                   <div>
                     <label className="mb-1 block font-semibold text-ink-900">Account Holder Name *</label>
-                    <input
+                    <input placeholder="As printed on the passbook / cheque"
                       className="input-light text-xs"
                       value={finForm.accountHolderName}
                       onChange={(e) => {
@@ -1785,7 +1787,7 @@ function PartnerApplyContent() {
                     <label className="mb-1 block font-semibold text-ink-900">
                       Net Worth (INR, optional)
                     </label>
-                    <input
+                    <input placeholder="e.g. 2500000"
                       type="number"
                       min={0}
                       className="input-light font-mono text-xs"
@@ -1842,7 +1844,7 @@ function PartnerApplyContent() {
                 <div className="glass-panel space-y-3 p-5 text-xs">
                   <h2 className="text-sm font-bold text-ink-950">Tab 4a · Product Lines</h2>
                   <div className="space-y-2">
-                    {SUPPORT_SERVICE_CATEGORIES.map((cat) => {
+                    {productLines.codes.map((cat) => {
                       const existing = serviceDrafts.find((s) => s.code === cat);
                       return (
                         <div
@@ -1857,12 +1859,12 @@ function PartnerApplyContent() {
                             className="flex items-center gap-2 font-bold text-ink-950"
                           >
                             <input type="checkbox" readOnly checked={Boolean(existing)} className="accent-navy-900" />
-                            {PRODUCT_LINE_LABELS[cat]} <span className="font-semibold text-ink-500">({cat})</span>
+                            {productLines.label(cat)} <span className="font-semibold text-ink-500">({cat})</span>
                           </button>
                           {existing && (
                             <div className="flex items-center gap-1.5">
                               <span className="text-[10px] text-ink-600">Exp (yrs):</span>
-                              <input
+                              <input placeholder="Years"
                                 type="number"
                                 min={1}
                                 max={50}
@@ -1930,9 +1932,11 @@ function PartnerApplyContent() {
                       value={covRadius}
                       onChange={(e) => setCovRadius(Number(e.target.value) as 10 | 25 | 50)}
                     >
-                      <option value={10}>10 km</option>
-                      <option value={25}>25 km</option>
-                      <option value={50}>50 km</option>
+                      {serviceRanges.map((km) => (
+                        <option key={km} value={km}>
+                          {km} km
+                        </option>
+                      ))}
                     </select>
                     <button type="submit" disabled={busy} className="btn-teal py-2 text-xs">
                       <Plus className="h-3.5 w-3.5" /> Add Zone

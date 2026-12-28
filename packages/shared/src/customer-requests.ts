@@ -4,7 +4,7 @@
  */
 import { z } from 'zod';
 import { CUSTOMER_STATUS_LABELS, PRODUCT_LINES, Priority, ProductLine, TicketStatus } from './enums';
-import { emailSchema, indianPhoneSchema, optionalGstinSchema, pincodeSchema } from './schemas';
+import { emailSchema, indianPhoneSchema, optionalGstinSchema, pincodeSchema, productLineCodeSchema } from './schemas';
 import type { TicketAllocationDto } from './allocation';
 import type { CustomerCompletionDto, HoldReason, WorkPhotoDto } from './field-flow';
 import type { CloseReason, TicketQuoteDto, TicketRatingDto, TicketSlaDto } from './service-close';
@@ -196,7 +196,7 @@ export type CustomerProfileUpdateInput = z.infer<typeof customerProfileUpdateSch
 export const createTicketSchema = z.object({
   siteId: z.string().uuid('Choose a site'),
   deviceId: z.string().uuid().optional(),
-  productLine: z.enum(PRODUCT_LINES),
+  productLine: productLineCodeSchema,
   issueTypeCode: z.string().trim().min(2).max(80),
   description: z
     .string()
@@ -228,7 +228,7 @@ export const ticketListQuerySchema = z.object({
   status: z.enum(['OPEN', 'CLOSED', 'ALL']).default('ALL'),
   /** Ticket no, issue name or words from the description. */
   q: z.string().trim().max(100).optional(),
-  productLine: z.enum(PRODUCT_LINES).optional(),
+  productLine: productLineCodeSchema.optional(),
   siteId: z.string().uuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
@@ -238,7 +238,7 @@ export type TicketListQuery = z.infer<typeof ticketListQuerySchema>;
 export const adminTicketListQuerySchema = z.object({
   status: z.string().max(40).optional(),
   priority: z.enum(['CRITICAL', 'HIGH', 'NORMAL', 'LOW']).optional(),
-  productLine: z.enum(PRODUCT_LINES).optional(),
+  productLine: productLineCodeSchema.optional(),
   q: z.string().trim().max(100).optional(),
   /** BREACHED: the running SLA clock is past due. */
   sla: z.enum(['BREACHED']).optional(),
@@ -249,7 +249,7 @@ export type AdminTicketListQuery = z.infer<typeof adminTicketListQuerySchema>;
 
 export const rateCardItemSchema = z.object({
   id: z.string().uuid().optional(),
-  productLine: z.enum(PRODUCT_LINES),
+  productLine: productLineCodeSchema,
   code: z
     .string()
     .trim()

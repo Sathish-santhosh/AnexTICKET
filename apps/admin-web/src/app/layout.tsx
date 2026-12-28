@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import { AuthProvider, OpsRoleHint } from '@/lib/auth-context';
@@ -42,6 +42,8 @@ const THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem('at_theme_
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies();
+  // Per-request CSP nonce from src/middleware.ts (Next stamps its own scripts; ours needs it explicitly)
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   const rawHint = cookieStore.get('at_ops_hint')?.value;
   const initialRoleHint: OpsRoleHint | null =
     rawHint === 'ADMIN' || rawHint === 'PARTNER_USER' ? rawHint : null;
@@ -53,7 +55,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       className={`${jakarta.variable} ${jetbrainsMono.variable}`}
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="font-sans">
         <ThemeProvider>

@@ -7,14 +7,17 @@
 import { z } from 'zod';
 import { PartnerTier, Priority, ProductLine, TicketStatus } from './enums';
 
-/** Search rings around the customer's site, in km (spec: 10 / 25 / 50 km). */
+/**
+ * Default search rings around the customer's site, in km. The live list is the admin's
+ * service range options (Settings → Partner tiers & range), passed in where known.
+ */
 export const ALLOCATION_RINGS_KM = [10, 25, 50] as const;
-export type AllocationRingKm = (typeof ALLOCATION_RINGS_KM)[number];
+export type AllocationRingKm = number;
 export const ALLOCATION_MAX_RING_KM: AllocationRingKm = 50;
 
 /** Smallest ring that contains the distance, or null when beyond the outer ring. */
-export function ringForDistanceKm(distanceKm: number): AllocationRingKm | null {
-  return ALLOCATION_RINGS_KM.find((r) => distanceKm <= r) ?? null;
+export function ringForDistanceKm(distanceKm: number, rings: readonly number[] = ALLOCATION_RINGS_KM): AllocationRingKm | null {
+  return [...rings].sort((a, b) => a - b).find((r) => distanceKm <= r) ?? null;
 }
 
 /** Statuses an admin may allocate from (REOPENED re-allocation comes with reopen, Phase 5). */
@@ -125,4 +128,19 @@ export interface TicketAllocationDto {
   allocatedAt: string;
   allocatedByName: string | null;
   note: string | null;
+}
+
+/**
+ * Rough drive time for the allocation screen: straight-line km × 1.35 road factor at
+ * 25 km/h city speed, plus 10 minutes to get going. An estimate, never a promise.
+ */
+export function estimateTravelMinutes(distanceKm: number): number {
+  return Math.round(10 + ((Math.max(0, distanceKm) * 1.35) / 25) * 60);
+}
+
+export function formatTravelMinutes(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
 }

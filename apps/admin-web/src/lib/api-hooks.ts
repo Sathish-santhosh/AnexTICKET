@@ -2,6 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AdminEngineerDetail,
+  AdminUserDetail,
+  AdminUserRow,
+  AdminUsersSummary,
+  AuditLogRow,
+  AuditSummary,
   AdminGeoOverviewData,
   AdminPartnerRow,
   EngineerRow,
@@ -68,31 +74,11 @@ export interface MasterDataResponse {
   settings: SettingItem[];
 }
 
-export interface AuditRow {
-  id: string;
-  action: string;
-  entity: string;
-  entityId: string | null;
-  reason: string | null;
-  ipAddress: string | null;
-  prevHash: string;
-  rowHash: string;
-  createdAt: string;
-  actor: { fullName: string; email: string | null } | null;
-}
+/** @deprecated use AuditLogRow from @anexticket/shared */
+export type AuditRow = AuditLogRow;
 
-export interface UserRow {
-  id: string;
-  userType: string;
-  email: string | null;
-  phone: string | null;
-  fullName: string;
-  status: string;
-  mfaEnabled: boolean;
-  sessionEpoch: number;
-  roles: string[];
-  partner: { legalName: string; tier: string } | null;
-}
+/** @deprecated use AdminUserRow from @anexticket/shared */
+export type UserRow = AdminUserRow;
 
 export function useApiHealthQuery() {
   return useQuery({
@@ -135,17 +121,23 @@ export interface PagedResult<T> {
   total: number;
 }
 
-export function useAuditLogsQuery(action = '', page = 1, limit = 10, enabled = true) {
-  const qs = new URLSearchParams({
-    page: String(page),
-    limit: String(limit),
-    ...(action.trim() ? { action: action.trim() } : {}),
-  }).toString();
+export interface AuditFilters {
+  q?: string;
+  group?: string;
+  entity?: string;
+  from?: string;
+  to?: string;
+}
+
+export function useAuditLogsQuery(filters: AuditFilters, page = 1, limit = 10, enabled = true) {
+  const params: Record<string, string> = { page: String(page), limit: String(limit) };
+  for (const [k, v] of Object.entries(filters)) if (v && v.trim()) params[k] = v.trim();
+  const qs = new URLSearchParams(params).toString();
 
   return useQuery({
-    queryKey: queryKeys.admin.auditLogs(page, limit, action),
-    queryFn: async (): Promise<PagedResult<AuditRow>> => {
-      const res = await apiRequest<AuditRow[]>(`/admin/audit-logs?${qs}`);
+    queryKey: ['admin', 'audit-logs', qs] as const,
+    queryFn: async (): Promise<PagedResult<AuditLogRow>> => {
+      const res = await apiRequest<AuditLogRow[]>(`/admin/audit-logs?${qs}`);
       return {
         items: res.data,
         page: res.meta?.page ?? page,
@@ -155,21 +147,39 @@ export function useAuditLogsQuery(action = '', page = 1, limit = 10, enabled = t
     },
     enabled,
     placeholderData: (prev) => prev,
+  });
+}
+
+export function useAuditSummaryQuery(enabled = true) {
+  return useQuery({
+    queryKey: ['admin', 'audit-logs', 'summary'] as const,
+    queryFn: async () => (await apiRequest<AuditSummary>('/admin/audit-logs/summary')).data,
+    enabled,
+    staleTime: 30_000,
   });
 }
 
 export function useVerifyAuditChainMutation() {
   return useMutation({
     mutationFn: async () =>
-      (await apiRequest<{ valid: boolean; checked: number }>('/admin/audit-logs/verify')).data,
+      (await apiRequest<{ valid: boolean; checked: number; brokenAtId?: string }>('/admin/audit-logs/verify')).data,
   });
 }
 
-export function useAdminUsersQuery(page = 1, limit = 10, enabled = true) {
+export interface UserFilters {
+  q?: string;
+  group?: string;
+  status?: string;
+}
+
+export function useAdminUsersQuery(filters: UserFilters, page = 1, limit = 10, enabled = true) {
+  const params: Record<string, string> = { page: String(page), limit: String(limit) };
+  for (const [k, v] of Object.entries(filters)) if (v && v.trim()) params[k] = v.trim();
+  const qs = new URLSearchParams(params).toString();
   return useQuery({
-    queryKey: queryKeys.admin.users(page, limit),
-    queryFn: async (): Promise<PagedResult<UserRow>> => {
-      const res = await apiRequest<UserRow[]>(`/admin/users?page=${page}&limit=${limit}`);
+    queryKey: ['admin', 'users', 'list', qs] as const,
+    queryFn: async (): Promise<PagedResult<AdminUserRow>> => {
+      const res = await apiRequest<AdminUserRow[]>(`/admin/users?${qs}`);
       return {
         items: res.data,
         page: res.meta?.page ?? page,
@@ -181,6 +191,44 @@ export function useAdminUsersQuery(page = 1, limit = 10, enabled = true) {
     placeholderData: (prev) => prev,
   });
 }
+
+export function useAdminUsersSummaryQuery(enabled = true) {
+  return useQuery({
+    queryKey: ['admin', 'users', 'summary'] as const,
+    queryFn: async () => (await apiRequest<AdminUsersSummary>('/admin/users/summary')).data,
+    enabled,
+    staleTime: 30_000,
+  });
+}
+
+export function useAdminUserDetailQuery(userId: string | null) {
+  return useQuery({
+    queryKey: ['admin', 'users', 'detail', userId] as const,
+    queryFn: async () => (await apiRequest<AdminUserDetail>(`/admin/users/${userId}`)).data,
+    enabled: Boolean(userId),
+  });
+}
+
+function useUserAction<TVars>(path: (v: TVars) => string, body?: (v: TVars) => unknown) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (vars: TVars) =>
+      (
+        await apiRequest(path(vars), {
+          method: 'POST',
+          ...(body ? { body: JSON.stringify(body(vars)) } : {}),
+        })
+      ).data,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['admin', 'users'] });
+      void qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
+    },
+  });
+}
+
+export const useRevokeUserSessionsMutation = () =>
+  useUserAction<string>((id) => `/admin/users/${id}/revoke-sessions`);
+export const useUnlockUserMutation = () => useUserAction<string>((id) => `/admin/users/${id}/unlock`);
 
 export function useSuspendUserMutation() {
   const qc = useQueryClient();
@@ -405,7 +453,7 @@ export function useAssignPartnerTierMutation(partnerId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (payload: {
-      tier: 'A' | 'B' | 'C';
+      tier: string;
       maxOpenTickets?: number;
       maxRadiusKm?: number;
     }) =>
@@ -456,6 +504,14 @@ export function useAdminEngineersQuery(status = 'ALL', enabled = true) {
     queryFn: async () => (await apiRequest<EngineerRow[]>(`/admin/engineers${qs}`)).data,
     enabled,
     placeholderData: (prev) => prev,
+  });
+}
+
+export function useAdminEngineerDetailQuery(engineerId: string | null) {
+  return useQuery({
+    queryKey: ['admin', 'engineers', 'detail', engineerId] as const,
+    queryFn: async () => (await apiRequest<AdminEngineerDetail>(`/admin/engineers/${engineerId}`)).data,
+    enabled: Boolean(engineerId),
   });
 }
 
@@ -805,7 +861,7 @@ export function useApprovePartnerMutation() {
       maxRadiusKm,
     }: {
       partnerId: string;
-      tier?: 'A' | 'B' | 'C';
+      tier?: string;
       maxOpenTickets?: number;
       maxRadiusKm?: number;
     }) =>

@@ -19,8 +19,6 @@ import {
 import {
   customerDeviceSchema,
   customerSiteSchema,
-  PRODUCT_LINES,
-  PRODUCT_LINE_SHORT_LABELS,
   siteContactSchema,
   type CustomerDeviceDto,
   type CustomerSiteDto,
@@ -46,6 +44,7 @@ import {
   useUpdateDevice,
   useUpdateSite,
 } from '@/lib/customer-api';
+import { useProductLines } from '@/lib/product-lines';
 
 const SiteMapPicker = dynamic(() => import('@/components/site-map-picker'), {
   ssr: false,
@@ -511,12 +510,12 @@ function SiteFormModal({
       <form onSubmit={submit} className="space-y-4" noValidate>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Site name" required error={errors.label} hint="e.g. Head office, Chennai plant, Home">
-            {(p) => <input {...p} className="input-light" value={draft.label} onChange={(e) => set('label', e.target.value)} maxLength={80} />}
+            {(p) => <input placeholder="e.g. Head office, Warehouse 2" {...p} className="input-light" value={draft.label} onChange={(e) => set('label', e.target.value)} maxLength={80} />}
           </Field>
           <Field label="Pincode" required error={errors.pincode}>
             {(p) => (
               <div>
-                <input
+                <input placeholder="6-digit PIN code"
                   {...p}
                   className="input-light font-mono"
                   inputMode="numeric"
@@ -532,19 +531,19 @@ function SiteFormModal({
 
         <Field label="Address" required error={errors.addressLine} hint="Door / building, street, area">
           {(p) => (
-            <textarea {...p} rows={2} className="input-light resize-none" value={draft.addressLine} onChange={(e) => set('addressLine', e.target.value)} maxLength={300} />
+            <textarea placeholder="Building, street, area" {...p} rows={2} className="input-light resize-none" value={draft.addressLine} onChange={(e) => set('addressLine', e.target.value)} maxLength={300} />
           )}
         </Field>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
           <Field label="Landmark" error={errors.landmark}>
-            {(p) => <input {...p} className="input-light" value={draft.landmark} onChange={(e) => set('landmark', e.target.value)} maxLength={150} />}
+            {(p) => <input placeholder="e.g. Opposite City Bank (optional)" {...p} className="input-light" value={draft.landmark} onChange={(e) => set('landmark', e.target.value)} maxLength={150} />}
           </Field>
           <Field label="City" required error={errors.city}>
-            {(p) => <input {...p} className="input-light" value={draft.city} onChange={(e) => set('city', e.target.value)} maxLength={100} />}
+            {(p) => <input placeholder="e.g. Chennai" {...p} className="input-light" value={draft.city} onChange={(e) => set('city', e.target.value)} maxLength={100} />}
           </Field>
           <Field label="State" required error={errors.state}>
-            {(p) => <input {...p} className="input-light" value={draft.state} onChange={(e) => set('state', e.target.value)} maxLength={100} />}
+            {(p) => <input placeholder="e.g. Tamil Nadu" {...p} className="input-light" value={draft.state} onChange={(e) => set('state', e.target.value)} maxLength={100} />}
           </Field>
         </div>
 
@@ -598,7 +597,7 @@ function SiteFormModal({
               <p className="text-[11px] text-ink-500">Who should the engineer call at this site?</p>
             </div>
             <Field label="Name" error={errors['contacts.0.name']}>
-              {(p) => <input {...p} className="input-light" value={draft.contactName} onChange={(e) => set('contactName', e.target.value)} maxLength={120} />}
+              {(p) => <input placeholder="Person at the site" {...p} className="input-light" value={draft.contactName} onChange={(e) => set('contactName', e.target.value)} maxLength={120} />}
             </Field>
             <PhoneInput
               id="site-contact-phone"
@@ -654,6 +653,7 @@ function DeviceFormModal({
   brands: Array<{ id: string; name: string }>;
   onClose: () => void;
 }) {
+  const productLines = useProductLines();
   const createDevice = useCreateDevice();
   const updateDevice = useUpdateDevice();
   const [form, setForm] = useState({
@@ -727,9 +727,9 @@ function DeviceFormModal({
             {(p) => (
               <select {...p} className="input-light" value={category} onChange={(e) => changeCategory(e.target.value)}>
                 <option value="">All categories</option>
-                {PRODUCT_LINES.map((line) => (
+                {productLines.codes.map((line) => (
                   <option key={line} value={line}>
-                    {PRODUCT_LINE_SHORT_LABELS[line]}
+                    {productLines.shortLabel(line)}
                   </option>
                 ))}
               </select>
@@ -761,14 +761,14 @@ function DeviceFormModal({
           </Field>
           <Field label="Quantity" error={errors.quantity}>
             {(p) => (
-              <input {...p} type="number" min={1} max={500} inputMode="numeric" className="input-light" value={form.quantity} onChange={(e) => set('quantity', e.target.value)} />
+              <input placeholder="e.g. 8" {...p} type="number" min={1} max={500} inputMode="numeric" className="input-light" value={form.quantity} onChange={(e) => set('quantity', e.target.value)} />
             )}
           </Field>
           <Field label="Model" error={errors.model}>
-            {(p) => <input {...p} className="input-light" value={form.model} onChange={(e) => set('model', e.target.value)} maxLength={120} />}
+            {(p) => <input placeholder="Model number (optional)" {...p} className="input-light" value={form.model} onChange={(e) => set('model', e.target.value)} maxLength={120} />}
           </Field>
           <Field label="Serial number" error={errors.serialNo}>
-            {(p) => <input {...p} className="input-light font-mono" value={form.serialNo} onChange={(e) => set('serialNo', e.target.value)} maxLength={120} />}
+            {(p) => <input placeholder="Serial number (optional)" {...p} className="input-light font-mono" value={form.serialNo} onChange={(e) => set('serialNo', e.target.value)} maxLength={120} />}
           </Field>
           <Field label="Installed on" error={errors.installDate}>
             {(p) => <input {...p} type="date" className="input-light" value={form.installDate} onChange={(e) => set('installDate', e.target.value)} />}
@@ -778,7 +778,7 @@ function DeviceFormModal({
           </Field>
         </div>
         <Field label="Notes" error={errors.notes}>
-          {(p) => <textarea {...p} rows={2} className="input-light resize-none" value={form.notes} onChange={(e) => set('notes', e.target.value)} maxLength={300} />}
+          {(p) => <textarea placeholder="Anything the engineer should know (optional)" {...p} rows={2} className="input-light resize-none" value={form.notes} onChange={(e) => set('notes', e.target.value)} maxLength={300} />}
         </Field>
         {mutation.isError && <ErrorNote message={mutation.error.message} />}
         <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
@@ -819,12 +819,12 @@ function ContactFormModal({ site, onClose }: { site: CustomerSiteDto; onClose: (
     <Modal open onClose={onClose} title={`Add contact · ${site.label}`}>
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Field label="Name" required error={errors.name}>
-          {(p) => <input {...p} className="input-light" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} maxLength={120} />}
+          {(p) => <input placeholder="Full name" {...p} className="input-light" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} maxLength={120} />}
         </Field>
         <PhoneInput id="contact-phone" label="Mobile number" value={form.phone} onChange={(v) => setForm((f) => ({ ...f, phone: v }))} error={errors.phone} />
         <Field label="Role" hint="e.g. Security supervisor, IT admin" error={errors.designation}>
           {(p) => (
-            <input {...p} className="input-light" value={form.designation} onChange={(e) => setForm((f) => ({ ...f, designation: e.target.value }))} maxLength={80} />
+            <input placeholder="e.g. Facility manager" {...p} className="input-light" value={form.designation} onChange={(e) => setForm((f) => ({ ...f, designation: e.target.value }))} maxLength={80} />
           )}
         </Field>
         <label className="flex items-center gap-2.5 text-sm font-semibold text-ink-900">

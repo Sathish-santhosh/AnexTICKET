@@ -34,6 +34,13 @@ export interface DataTableProps<T> {
   minWidthClass?: string;
   title?: React.ReactNode;
   toolbarRight?: React.ReactNode;
+  /** Filter controls shown next to the search box (FilterSelect, TabPills…) */
+  filters?: React.ReactNode;
+  /** Number of active filters; when > 0 a "Clear" link is shown */
+  activeFilterCount?: number;
+  onClearFilters?: () => void;
+  /** Makes the whole row clickable (e.g. open the detail view) */
+  onRowClick?: (row: T) => void;
   /* Search */
   searchValue?: string;
   onSearchChange?: (q: string) => void;
@@ -63,6 +70,10 @@ export function DataTable<T>({
   minWidthClass = 'min-w-[740px]',
   title,
   toolbarRight,
+  filters,
+  activeFilterCount = 0,
+  onClearFilters,
+  onRowClick,
   searchValue,
   onSearchChange,
   searchPlaceholder = 'Search table…',
@@ -170,26 +181,38 @@ export function DataTable<T>({
     return items;
   }, [safePage, totalPages]);
 
-  const showToolbar = Boolean(title || toolbarRight || searchFilter || isControlledSearch);
+  const showToolbar = Boolean(title || toolbarRight || filters || searchFilter || isControlledSearch);
   const padCell = compact ? 'px-3 py-2.5' : 'px-4 py-3';
 
   return (
     <div className="at-card flex flex-col overflow-hidden">
       {/* Toolbar */}
       {showToolbar && (
-        <div className="flex flex-col justify-between gap-3 border-b border-line bg-canvas-card px-4 py-3.5 sm:flex-row sm:items-center sm:px-5">
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
-            {title && <div className="text-sm font-bold text-ink-950">{title}</div>}
+        <div className="flex flex-col justify-between gap-3 border-b border-line bg-canvas-card px-4 py-3.5 lg:flex-row lg:items-center sm:px-5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {title && <div className="mr-1 text-sm font-bold text-ink-950">{title}</div>}
             {(searchFilter || isControlledSearch) && (
-              <div className="relative w-full sm:w-64">
+              <div className="relative w-full sm:w-72">
                 <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-ink-400" />
                 <input
+                  type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder}
                   className="search-pill py-1.5 text-xs"
                 />
               </div>
+            )}
+            {filters}
+            {activeFilterCount > 0 && onClearFilters && (
+              <button
+                type="button"
+                onClick={onClearFilters}
+                className="rounded-full px-2.5 py-1 text-[11px] font-bold text-signalRed-700 transition hover:bg-signalRed-50"
+              >
+                Clear filters ({activeFilterCount})
+              </button>
             )}
           </div>
           {toolbarRight && <div className="flex flex-wrap items-center gap-2">{toolbarRight}</div>}
@@ -255,7 +278,16 @@ export function DataTable<T>({
               pagedRows.map((row) => (
                 <tr
                   key={getRowId(row)}
-                  className="bg-canvas-card transition-colors duration-150 hover:bg-canvas-well"
+                  onClick={
+                    onRowClick
+                      ? (e) => {
+                          // let buttons / links inside the row do their own thing
+                          if ((e.target as HTMLElement).closest('button, a, input, select, textarea, label')) return;
+                          onRowClick(row);
+                        }
+                      : undefined
+                  }
+                  className={`bg-canvas-card transition-colors duration-150 hover:bg-canvas-well ${onRowClick ? 'cursor-pointer' : ''}`}
                 >
                   {columns.map((col) => {
                     const alignCls =

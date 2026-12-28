@@ -4,7 +4,7 @@
  * shown masked (last 4). The same schema validates the form in the browser and the API body.
  */
 import { z } from 'zod';
-import { phoneSchema, pincodeSchema, SUPPORT_SERVICE_CATEGORIES } from './schemas';
+import { phoneSchema, pincodeSchema, productLineCodeSchema } from './schemas';
 
 export const ENGINEER_GENDERS = ['MALE', 'FEMALE', 'OTHER'] as const;
 export type EngineerGender = (typeof ENGINEER_GENDERS)[number];
@@ -161,7 +161,7 @@ export const createEngineerProfileSchema = z
     bankAccountNumberConfirm: z.string({ required_error: 'Re-enter the account number' }).transform((v) => v.replace(/\s/g, '')),
     bankIfsc: ifscSchema,
     // Work
-    skills: z.array(z.enum(SUPPORT_SERVICE_CATEGORIES)).min(1, 'Pick at least one product skill'),
+    skills: z.array(productLineCodeSchema).min(1, 'Pick at least one product skill'),
     // No password here: the system emails a temporary one and the engineer sets their own at first login
   })
   .superRefine((v, ctx) => {
@@ -205,3 +205,56 @@ export const ENGINEER_CONFLICT_FIELDS: Record<string, CreateEngineerProfileField
   EMAIL_ALREADY_REGISTERED: 'email',
   AADHAAR_ALREADY_REGISTERED: 'aadhaarNumber',
 };
+
+/** Admin read-only view of one engineer (verify / reject stays with the partner). */
+export interface AdminEngineerDetail {
+  id: string;
+  anexEngineerId: string;
+  employeeCode: string | null;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  gender: string | null;
+  dateOfBirth: string | null;
+  qualification: string | null;
+  experienceYears: number | null;
+  addressLine: string | null;
+  city: string | null;
+  state: string | null;
+  pincode: string | null;
+  emergencyContactName: string | null;
+  emergencyContactPhone: string | null;
+  aadhaarMasked: string | null;
+  aadhaarConsentAt: string | null;
+  drivingLicenceNo: string | null;
+  drivingLicenceExpiry: string | null;
+  bankAccountHolder: string | null;
+  bankName: string | null;
+  bankAccountMasked: string | null;
+  bankIfsc: string | null;
+  verificationStatus: 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED';
+  rejectionReason: string | null;
+  verifiedAt: string | null;
+  verifiedByName: string | null;
+  isActive: boolean;
+  onboardingEmailSentAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  skills: string[];
+  partner: { id: string; name: string; city: string | null; tier: string; contactPhone: string | null };
+  account: { userId: string; status: string; lastLoginAt: string | null; mfaEnabled: boolean } | null;
+  documents: Array<{
+    id: string;
+    docType: string;
+    originalName: string;
+    mimeType: string;
+    sizeBytes: number;
+    numberLast4: string | null;
+    reviewStatus: string;
+    scanStatus: string;
+    expiresAt: string | null;
+    createdAt: string;
+  }>;
+  stats: { totalJobs: number; openJobs: number; completedJobs: number; lastJobAt: string | null };
+  recentJobs: Array<{ id: string; ticketNo: string; status: string; serviceCategoryCode: string; createdAt: string; siteCity: string | null }>;
+}

@@ -1,6 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { computeAuditRowHash } from '../../common/crypto/crypto.util';
+import {
+  ActorGroup,
+  AuditLogRow,
+  AuditSummary,
+  USER_GROUP_TO_TYPE,
+  userGroupOf,
+} from '@anexticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 
 export interface RecordAuditInput {
@@ -76,10 +83,35 @@ export class AuditService {
     limit: number;
     action?: string;
     entity?: string;
-  }) {
-    const where: Prisma.AuditLogWhereInput = {};
-    if (params.action) where.action = { contains: params.action, mode: 'insensitive' };
-    if (params.entity) where.entity = params.entity;
+    q?: string;
+    group?: ActorGroup;
+    from?: Date;
+    to?: Date;
+  }): Promise<{ total: number; items: AuditLogRow[] }> {
+    const and: Prisma.AuditLogWhereInput[] = [];
+    if (params.action) and.push({ action: { contains: params.action, mode: 'insensitive' } });
+    if (params.entity) and.push({ entity: params.entity });
+    if (params.group === 'SYSTEM') and.push({ actorUserId: null });
+    else if (params.group) and.push({ actor: { userType: USER_GROUP_TO_TYPE[params.group] } });
+    if (params.from || params.to) {
+      and.push({ createdAt: { ...(params.from ? { gte: params.from } : {}), ...(params.to ? { lte: params.to } : {}) } });
+    }
+    const q = params.q?.trim();
+    if (q) {
+      and.push({
+        OR: [
+          { action: { contains: q.replace(/\s+/g, '_'), mode: 'insensitive' } },
+          { entity: { contains: q, mode: 'insensitive' } },
+          { entityId: { contains: q, mode: 'insensitive' } },
+          { ipAddress: { contains: q } },
+          { reason: { contains: q, mode: 'insensitive' } },
+          { actor: { fullName: { contains: q, mode: 'insensitive' } } },
+          { actor: { email: { contains: q, mode: 'insensitive' } } },
+          { actor: { phone: { contains: q } } },
+        ],
+      });
+    }
+    const where: Prisma.AuditLogWhereInput = and.length ? { AND: and } : {};
 
     const [total, items] = await Promise.all([
       this.prisma.auditLog.count({ where }),
@@ -89,17 +121,62 @@ export class AuditService {
         skip: (params.page - 1) * params.limit,
         take: params.limit,
         include: {
-          actor: { select: { id: true, fullName: true, email: true, userType: true } },
+          actor: { select: { id: true, fullName: true, email: true, phone: true, userType: true } },
         },
       }),
     ]);
 
     return {
       total,
-      items: items.map((row) => ({
-        ...row,
-        id: row.id.toString(),
-      })),
+      items: items.map((row) => {
+        const group = row.actor ? userGroupOf(row.actor.userType) : 'SYSTEM';
+        return {
+          id: row.id.toString(),
+          action: row.action,
+          entity: row.entity,
+          entityId: row.entityId,
+          reason: row.reason,
+          ipAddress: row.ipAddress,
+          userAgent: row.userAgent,
+          requestId: row.requestId,
+          before: row.before,
+          after: row.after,
+          prevHash: row.prevHash,
+          rowHash: row.rowHash,
+          createdAt: row.createdAt.toISOString(),
+          actor: row.actor ? { ...row.actor, group } : null,
+          actorGroup: group,
+        };
+      }),
+    };
+  }
+
+  /** Header numbers and filter options for the audit screen. */
+  async summary(): Promise<AuditSummary> {
+    const [counts, groups, entities, actions] = await Promise.all([
+      this.prisma.$queryRaw<Array<{ total: number; d1: number; d7: number }>>`
+        SELECT count(*)::int AS total,
+               count(*) FILTER (WHERE created_at > now() - interval '1 day')::int AS d1,
+               count(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS d7
+        FROM audit_logs`,
+      this.prisma.$queryRaw<Array<{ user_type: string | null; c: number }>>`
+        SELECT u.user_type::text AS user_type, count(*)::int AS c
+        FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id
+        GROUP BY 1`,
+      this.prisma.$queryRaw<Array<{ entity: string; c: number }>>`
+        SELECT entity, count(*)::int AS c FROM audit_logs GROUP BY 1 ORDER BY 2 DESC`,
+      this.prisma.$queryRaw<Array<{ action: string; c: number }>>`
+        SELECT action, count(*)::int AS c FROM audit_logs GROUP BY 1 ORDER BY 2 DESC LIMIT 8`,
+    ]);
+    const byGroup: Record<ActorGroup, number> = { ADMIN: 0, PARTNER: 0, ENGINEER: 0, CUSTOMER: 0, SYSTEM: 0 };
+    for (const g of groups) byGroup[userGroupOf(g.user_type)] += g.c;
+    return {
+      total: counts[0]?.total ?? 0,
+      last24h: counts[0]?.d1 ?? 0,
+      last7d: counts[0]?.d7 ?? 0,
+      byGroup,
+      entities: entities.map((e) => ({ entity: e.entity, count: e.c })),
+      topActions: actions.map((a) => ({ action: a.action, count: a.c })),
     };
   }
 

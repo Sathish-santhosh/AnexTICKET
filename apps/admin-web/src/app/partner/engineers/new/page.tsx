@@ -29,7 +29,6 @@ import {
   engineerProfileCrossChecks,
   INDIAN_STATES_AND_UTS,
   onlyDigits,
-  SUPPORT_SERVICE_CATEGORIES,
   type CreateEngineerProfileField,
 } from '@anexticket/shared';
 import { useQueryClient } from '@tanstack/react-query';
@@ -44,6 +43,7 @@ import {
 } from '@/lib/api-hooks';
 import { useAuth } from '@/lib/auth-context';
 import { useResendEngineerOnboarding, type EngineerOnboardingEmailResult } from '@/lib/partner-self-hooks';
+import { useProductLines } from '@/lib/product-lines';
 
 // ---------------------------------------------------------------------------
 // Form model
@@ -289,6 +289,7 @@ function OnboardingEmailStatus({
 }
 
 export default function AddEngineerPage() {
+  const productLines = useProductLines();
   const { user, hasPermission } = useAuth();
   const canManage = Boolean(user && user.userType === 'PARTNER_USER' && hasPermission('engineer:manage_own_partner'));
   const qc = useQueryClient();
@@ -780,7 +781,7 @@ export default function AddEngineerPage() {
                 aria-describedby={err('skills') ? `${fid('skills')}-err` : undefined}
                 className="flex flex-wrap gap-1.5 outline-none"
               >
-                {SUPPORT_SERVICE_CATEGORIES.map((cat) => {
+                {productLines.codes.map((cat) => {
                   const active = form.skills.includes(cat);
                   return (
                     <button

@@ -11,6 +11,7 @@ import {
   type TicketSlaDto,
   type TicketStatus,
 } from '@anexticket/shared';
+import { liveProductName } from '@/lib/product-lines';
 
 /* ---------------------------------------------------------------------------
    Status, priority and product-line presentation (customer wording only)
@@ -114,8 +115,9 @@ export const PRODUCT_LINE_META: Record<
 
 /** Meta for any product-line code; retired codes on old records get a neutral tile. */
 export function productLineMeta(code: string): { label: string; icon: React.ComponentType<{ className?: string }>; tile: string } {
-  if (isProductLine(code)) return PRODUCT_LINE_META[code];
-  return { label: productLineLabel(code), icon: Package, tile: 'bg-navy-50 text-ink-500' };
+  const live = liveProductName(code);
+  if (isProductLine(code)) return live ? { ...PRODUCT_LINE_META[code], label: live } : PRODUCT_LINE_META[code];
+  return { label: live ?? productLineLabel(code), icon: Package, tile: 'bg-navy-50 text-ink-500' };
 }
 
 export function ProductIcon({ line, size = 'md' }: { line: ProductLine; size?: 'sm' | 'md' }) {

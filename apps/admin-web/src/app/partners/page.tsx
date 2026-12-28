@@ -1,493 +1,375 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import {
+  BadgeCheck,
   Building2,
-  CheckCircle2,
   Clock,
-  Eye,
+  Download,
+  FileWarning,
+  Hourglass,
   MessageSquareWarning,
   PauseCircle,
   Plus,
-  ShieldCheck,
-  XCircle,
+  RefreshCw,
+
 } from 'lucide-react';
-import {
-  AdminPartnerRow,
-  PARTNER_TIER_DEFAULTS,
-} from '@anexticket/shared';
-import { AddPartnerWizard } from '@/components/add-partner-wizard';
+import { AdminPartnerRow } from '@anexticket/shared';
+import dynamic from 'next/dynamic';
 import { AdminShell } from '@/components/admin-shell';
 import { DataTable, DataTableColumn } from '@/components/data-table';
 import {
-  useAdminPartnersQuery,
-  useApprovePartnerMutation,
-  usePartnerTiersQuery,
-  useRejectPartnerMutation,
-} from '@/lib/api-hooks';
+  Avatar,
+  Banner,
+  FilterSelect,
+  PageHeader,
+  StatTiles,
+  ViewButton,
+  formatDate,
+} from '@/components/list-kit';
+import { useAdminPartnersQuery, usePartnerTiersQuery } from '@/lib/api-hooks';
 import { useAuth } from '@/lib/auth-context';
+import { useProductLines } from '@/lib/product-lines';
 
-type StatusTab =
-  | 'ALL'
-  | 'PENDING_REVIEW'
-  | 'INFO_REQUESTED'
-  | 'APPROVED'
-  | 'SUSPENDED'
-  | 'REJECTED';
+// The 6-step wizard (forms, uploads, pincode lookup) loads only when "Add Partner" is opened.
+const AddPartnerWizard = dynamic(
+  () => import('@/components/add-partner-wizard').then((m) => m.AddPartnerWizard),
+  { ssr: false },
+);
 
-const STATUS_BADGE: Record<string, string> = {
-  APPROVED: 'bg-signalGreen-50 text-signalGreen-700 border-signalGreen-600/25',
-  PENDING_REVIEW: 'bg-coral-50 text-coral-600 border-coral-500/30',
-  REJECTED: 'bg-signalRed-50 text-signalRed-700 border-signalRed-500/25',
-  SUSPENDED: 'bg-signalRed-50 text-signalRed-700 border-signalRed-500/25',
-  DRAFT: 'bg-canvas-well text-ink-600 border-line',
-  INFO_REQUESTED: 'bg-navy-50 text-navy-900 border-navy-900/20',
+type StatusKey = 'PENDING_REVIEW' | 'INFO_REQUESTED' | 'APPROVED' | 'SUSPENDED' | 'REJECTED' | 'DRAFT';
+
+const STATUS_META: Record<StatusKey, { label: string; cls: string }> = {
+  APPROVED: { label: 'Active', cls: 'bg-signalGreen-50 text-signalGreen-700' },
+  PENDING_REVIEW: { label: 'Waiting for review', cls: 'bg-coral-50 text-coral-600' },
+  INFO_REQUESTED: { label: 'Info requested', cls: 'bg-navy-50 text-navy-900' },
+  REJECTED: { label: 'Rejected', cls: 'bg-signalRed-50 text-signalRed-700' },
+  SUSPENDED: { label: 'Suspended', cls: 'bg-signalRed-50 text-signalRed-700' },
+  DRAFT: { label: 'Draft', cls: 'bg-canvas-well text-ink-500' },
 };
+
+/** Suspension overrides the approval state in every view. */
+function statusOf(p: AdminPartnerRow): StatusKey {
+  if (p.status === 'SUSPENDED') return 'SUSPENDED';
+  return (p.approvalStatus in STATUS_META ? p.approvalStatus : 'DRAFT') as StatusKey;
+}
+
+function PartnerStatus({ p }: { p: AdminPartnerRow }) {
+  const m = STATUS_META[statusOf(p)];
+  return (
+    <div className="space-y-1">
+      <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10px] font-bold ${m.cls}`}>{m.label}</span>
+      {p.approvalStatus === 'APPROVED' && !p.documentsValid && (
+        <div className="flex items-center gap-1 text-[10px] font-semibold text-signalRed-700">
+          <FileWarning className="h-3 w-3" /> Documents need renewal
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function AdminPartnersPage() {
   const { user, hasPermission } = useAuth();
   const canApprove = hasPermission('partner:approve');
+  const productLines = useProductLines();
 
-  const [statusTab, setStatusTab] = useState<StatusTab>('ALL');
+  const [status, setStatus] = useState('');
+  const [tier, setTier] = useState('');
+  const [product, setProduct] = useState('');
+  const [state, setState] = useState('');
+  const [docs, setDocs] = useState('');
+  const [search, setSearch] = useState('');
   // Deep link from notifications: /partners?status=PENDING_REVIEW
   useEffect(() => {
     const s = new URLSearchParams(window.location.search).get('status');
-    if (s && ['PENDING_REVIEW', 'INFO_REQUESTED', 'APPROVED', 'SUSPENDED', 'REJECTED'].includes(s)) setStatusTab(s as StatusTab);
+    if (s && s in STATUS_META) setStatus(s);
   }, []);
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [approveTarget, setApproveTarget] = useState<AdminPartnerRow | null>(null);
-  const [approveTier, setApproveTier] = useState<'A' | 'B' | 'C'>('B');
-  const [approveCapacity, setApproveCapacity] = useState<number>(
-    PARTNER_TIER_DEFAULTS.B.maxOpenTickets,
-  );
-  const [rejectTarget, setRejectTarget] = useState<AdminPartnerRow | null>(null);
-  const [rejectReason, setRejectReason] = useState('');
 
-  const partnersQuery = useAdminPartnersQuery(statusTab, Boolean(user));
+  const partnersQuery = useAdminPartnersQuery('ALL', Boolean(user));
   const tiersQuery = usePartnerTiersQuery(Boolean(user));
-  const approveMutation = useApprovePartnerMutation();
-  const rejectMutation = useRejectPartnerMutation();
+  const all = useMemo(() => partnersQuery.data?.items ?? [], [partnersQuery.data]);
 
-  function getTierDefaults(tier: 'A' | 'B' | 'C') {
-    const fromApi = tiersQuery.data?.find((t) => t.code === tier);
-    if (fromApi) {
-      return {
-        maxOpenTickets: fromApi.defaultMaxOpenTickets,
-        maxRadiusKm: fromApi.defaultMaxRadiusKm,
-      };
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { ALL: all.length, DOCS: 0 };
+    for (const p of all) {
+      const k = statusOf(p);
+      c[k] = (c[k] ?? 0) + 1;
+      if (p.approvalStatus === 'APPROVED' && !p.documentsValid) c.DOCS += 1;
     }
-    return PARTNER_TIER_DEFAULTS[tier];
+    return c;
+  }, [all]);
+
+  const stateOptions = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of all) if (p.state) m.set(p.state, (m.get(p.state) ?? 0) + 1);
+    return [...m.entries()].map(([value, count]) => ({ value, label: value, count })).sort((a, b) => a.label.localeCompare(b.label));
+  }, [all]);
+
+  const productOptions = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of all) for (const c of p.serviceCategories) m.set(c, (m.get(c) ?? 0) + 1);
+    return [...m.entries()]
+      .map(([value, count]) => ({ value, label: productLines.label(value), count }))
+      .sort((a, b) => b.count - a.count);
+  }, [all, productLines]);
+
+  const tierOptions = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of all) m.set(p.tier, (m.get(p.tier) ?? 0) + 1);
+    const known = tiersQuery.data?.map((t) => t.code) ?? [];
+    const codes = Array.from(new Set([...known, ...m.keys()])).sort();
+    return codes.map((code) => ({ value: code, label: `Tier ${code}`, count: m.get(code) ?? 0 }));
+  }, [all, tiersQuery.data]);
+
+  const rows = useMemo(
+    () =>
+      all.filter(
+        (p) =>
+          (!status || (status === 'DOCS' ? p.approvalStatus === 'APPROVED' && !p.documentsValid : statusOf(p) === status)) &&
+          (!tier || p.tier === tier) &&
+          (!product || p.serviceCategories.includes(product)) &&
+          (!state || p.state === state) &&
+          (!docs || (docs === 'valid' ? p.documentsValid : !p.documentsValid)),
+      ),
+    [all, status, tier, product, state, docs],
+  );
+  const activeFilterCount = [status, tier, product, state, docs].filter(Boolean).length + (search ? 1 : 0);
+
+  function exportCsv() {
+    const header = ['Partner', 'Entity', 'GSTIN', 'Owner', 'Email', 'Phone', 'City', 'State', 'Pincode', 'Products', 'Tier', 'Open/Max', 'Radius km', 'Status', 'Docs valid', 'Joined'];
+    const lines = rows.map((p) =>
+      [
+        p.legalName,
+        p.entityType,
+        p.gstin ?? '',
+        p.owner?.fullName ?? '',
+        p.owner?.email ?? p.contactEmail ?? '',
+        p.owner?.phone ?? p.contactPhone ?? '',
+        p.city ?? '',
+        p.state ?? '',
+        p.pincode ?? '',
+        p.serviceCategories.join(' '),
+        p.tier,
+        `${p.openTicketCount}/${p.maxOpenTickets}`,
+        p.maxRadiusKm,
+        STATUS_META[statusOf(p)].label,
+        p.documentsValid ? 'Yes' : 'No',
+        formatDate(p.createdAt),
+      ]
+        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        .join(','),
+    );
+    const blob = new Blob([[header.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'partners.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   const partnerColumns = useMemo<DataTableColumn<AdminPartnerRow>[]>(
     () => [
       {
         key: 'org',
-        header: 'Organization',
+        header: 'Partner',
         sortValue: (p) => p.legalName,
         render: (p) => (
-          <div>
-            <div className="font-bold text-ink-950">{p.legalName}</div>
-            <div className="text-[11px] text-ink-500">
-              {p.entityType.replace(/_/g, ' ')}
-              {p.gstin ? ` · GST: ${p.gstin}` : ''}
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Avatar name={p.legalName} tone="teal" size="sm" />
+            <div className="min-w-0">
+              <div className="truncate font-bold text-ink-950">{p.legalName}</div>
+              <div className="truncate text-[11px] text-ink-500">
+                {p.entityType.replace(/_/g, ' ').toLowerCase()}
+                {p.gstin ? ` · GST ${p.gstin}` : ''}
+              </div>
             </div>
-            {p.pan && <div className="font-mono text-[10px] text-ink-500">PAN: {p.pan}</div>}
           </div>
         ),
       },
       {
         key: 'contact',
-        header: 'Primary Contact',
+        header: 'Owner',
         sortValue: (p) => p.owner?.fullName ?? p.contactEmail ?? '',
         render: (p) => (
-          <div>
-            <div className="font-semibold text-ink-900">{p.owner?.fullName ?? '—'}</div>
-            <div className="text-[11px] text-ink-500">
-              {p.owner?.email ?? p.contactEmail ?? '—'}
-            </div>
-            <div className="font-mono text-[11px] text-ink-500">
-              {p.owner?.phone ?? p.contactPhone ?? '—'}
-            </div>
+          <div className="min-w-0">
+            <div className="truncate font-semibold text-ink-900">{p.owner?.fullName ?? '—'}</div>
+            <div className="truncate text-[11px] text-ink-500">{p.owner?.phone ?? p.contactPhone ?? p.owner?.email ?? p.contactEmail ?? '—'}</div>
           </div>
         ),
       },
       {
         key: 'location',
-        header: 'Location / Radius',
+        header: 'Location',
         sortValue: (p) => p.city ?? p.pincode ?? '',
         render: (p) => (
           <div>
-            <div className="text-ink-900">
-              {[p.city, p.state].filter(Boolean).join(', ') || '—'}
-            </div>
-            <div className="font-mono text-[11px] text-ink-500">
-              {p.pincode ?? '—'} · {p.maxRadiusKm} km
+            <div className="text-ink-900">{[p.city, p.state].filter(Boolean).join(', ') || '—'}</div>
+            <div className="text-[11px] text-ink-500">
+              {p.pincode ?? '—'} · up to {p.maxRadiusKm} km
             </div>
           </div>
         ),
       },
       {
-        key: 'caps',
-        header: 'Categories & Team',
-        sortValue: (p) => p.tier,
+        key: 'products',
+        header: 'Products',
         render: (p) => (
-          <div>
-            <div className="flex flex-wrap gap-1">
-              {(p.serviceCategories.length > 0 ? p.serviceCategories : ['MULTI']).map((cat) => (
-                <span
-                  key={cat}
-                  className="rounded bg-navy-50 px-1.5 py-0.5 text-[10px] font-bold text-navy-900"
-                >
-                  {cat}
-                </span>
-              ))}
-            </div>
-            <div className="mt-1 text-[11px] text-ink-500">
-              Team: {p.teamSize} · Tier {p.tier} ({p.openTicketCount}/{p.maxOpenTickets})
-            </div>
+          <div className="flex max-w-[200px] flex-wrap gap-1">
+            {p.serviceCategories.length === 0 && <span className="text-ink-400">—</span>}
+            {p.serviceCategories.map((cat) => (
+              <span key={cat} title={productLines.label(cat)} className="rounded bg-navy-50 px-1.5 py-0.5 text-[10px] font-bold text-navy-900">
+                {productLines.shortLabel(cat)}
+              </span>
+            ))}
           </div>
         ),
+      },
+      {
+        key: 'tier',
+        header: 'Tier · Load',
+        sortValue: (p) => p.openTicketCount / Math.max(1, p.maxOpenTickets),
+        render: (p) => {
+          const pct = Math.min(100, Math.round((p.openTicketCount / Math.max(1, p.maxOpenTickets)) * 100));
+          return (
+            <div className="w-28">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-bold text-ink-950">Tier {p.tier}</span>
+                <span className="tabular-nums text-ink-500">
+                  {p.openTicketCount}/{p.maxOpenTickets}
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-canvas-well">
+                <div
+                  className={`bar-grow-x h-full rounded-full ${pct >= 90 ? 'bg-signalRed-600' : pct >= 60 ? 'bg-coral-500' : 'bg-tealBrand-600'}`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              <div className="mt-0.5 text-[10px] text-ink-500">Team of {p.teamSize}</div>
+            </div>
+          );
+        },
       },
       {
         key: 'status',
         header: 'Status',
-        sortValue: (p) => (p.status === 'SUSPENDED' ? 'SUSPENDED' : p.approvalStatus),
-        render: (p) => (
-          <div>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${STATUS_BADGE[p.approvalStatus] ?? STATUS_BADGE.DRAFT}`}
-            >
-              {p.approvalStatus === 'APPROVED' && p.status !== 'SUSPENDED' && (
-                <CheckCircle2 className="h-3 w-3" />
-              )}
-              {p.approvalStatus === 'PENDING_REVIEW' && <Clock className="h-3 w-3" />}
-              {p.approvalStatus === 'INFO_REQUESTED' && (
-                <MessageSquareWarning className="h-3 w-3" />
-              )}
-              {p.approvalStatus === 'REJECTED' && <XCircle className="h-3 w-3" />}
-              {p.status === 'SUSPENDED' && <PauseCircle className="h-3 w-3" />}
-              {p.status === 'SUSPENDED' ? 'SUSPENDED' : p.approvalStatus.replace(/_/g, ' ')}
-            </span>
-            {p.approvalStatus === 'APPROVED' && !p.documentsValid && (
-              <div className="mt-1 text-[10px] font-semibold text-signalRed-700">
-                Docs expired / renewal needed
-              </div>
-            )}
-            {p.rejectionReason && (
-              <div className="mt-1 max-w-[180px] text-[10px] text-signalRed-700">
-                {p.rejectionReason}
-              </div>
-            )}
-          </div>
-        ),
+        sortValue: (p) => statusOf(p),
+        render: (p) => <PartnerStatus p={p} />,
       },
       {
         key: 'action',
-        header: 'Action',
+        header: '',
         align: 'right',
-        render: (p) => (
-          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-            <Link
-              href={`/partners/${p.id}`}
-              className="btn-ghost px-2.5 py-1.5 text-[11px] font-semibold text-navy-900"
-            >
-              <Eye className="h-3.5 w-3.5" /> View
-            </Link>
-            {canApprove && p.approvalStatus !== 'APPROVED' && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const initialTier =
-                      p.tier === 'A' || p.tier === 'B' || p.tier === 'C' ? p.tier : 'B';
-                    setApproveTarget(p);
-                    setApproveTier(initialTier);
-                    setApproveCapacity(getTierDefaults(initialTier).maxOpenTickets);
-                  }}
-                  className="rounded-lg bg-signalGreen-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-signalGreen-700"
-                >
-                  Approve
-                </button>
-                {p.approvalStatus !== 'REJECTED' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRejectTarget(p);
-                      setRejectReason('');
-                    }}
-                    className="btn-ghost px-2.5 py-1.5 text-[11px] text-signalRed-700"
-                  >
-                    Reject
-                  </button>
-                )}
-              </>
-            )}
-            {p.approvalStatus === 'APPROVED' && p.status !== 'SUSPENDED' && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-signalGreen-700">
-                <ShieldCheck className="h-3.5 w-3.5" /> Active
-              </span>
-            )}
-          </div>
-        ),
+        render: (p) => <ViewButton href={`/partners/${p.id}`} label={p.approvalStatus === 'PENDING_REVIEW' || p.approvalStatus === 'INFO_REQUESTED' ? 'Review' : 'View'} />,
       },
     ],
-    [canApprove, tiersQuery.data],
+    [productLines],
   );
-
-  async function onConfirmApprove() {
-    if (!approveTarget) return;
-    setBanner(null);
-    try {
-      await approveMutation.mutateAsync({
-        partnerId: approveTarget.id,
-        tier: approveTier,
-        maxOpenTickets: approveCapacity,
-      });
-      setBanner({
-        kind: 'ok',
-        text: `Approved "${approveTarget.legalName}" (Tier ${approveTier}). Partner login is active and approval email sent.`,
-      });
-      setApproveTarget(null);
-    } catch (err) {
-      setBanner({
-        kind: 'err',
-        text: err instanceof Error ? err.message : 'Failed to approve partner',
-      });
-    }
-  }
-
-  async function onConfirmReject() {
-    if (!rejectTarget || rejectReason.trim().length < 5) return;
-    setBanner(null);
-    try {
-      await rejectMutation.mutateAsync({
-        partnerId: rejectTarget.id,
-        reason: rejectReason.trim(),
-      });
-      setBanner({
-        kind: 'ok',
-        text: `Rejected "${rejectTarget.legalName}".`,
-      });
-      setRejectTarget(null);
-      setRejectReason('');
-    } catch (err) {
-      setBanner({
-        kind: 'err',
-        text: err instanceof Error ? err.message : 'Failed to reject partner',
-      });
-    }
-  }
-
-  const pendingCount = partnersQuery.data?.pendingCount ?? 0;
-  const infoRequestedCount = partnersQuery.data?.infoRequestedCount ?? 0;
 
   return (
     <AdminShell>
-      <div className="space-y-6">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div>
-            <h1 className="flex items-center gap-2.5 text-2xl font-bold text-ink-950">
-              <Building2 className="h-6 w-6 text-navy-900" />
-              Partner Onboarding &amp; Approvals
-            </h1>
-            <p className="mt-1 text-sm text-ink-500">
-              Self-registered partners require Admin approval before sign-in. Partners created here
-              are auto-approved immediately.
-            </p>
-          </div>
-          {canApprove && (
-            <button
-              type="button"
-              onClick={() => {
-                setBanner(null);
-                setShowCreateModal(true);
-              }}
-              className="btn-royal shrink-0"
-            >
-              <Plus className="h-4 w-4" /> Add Partner
-            </button>
-          )}
-        </div>
-
-        {/* Status Filter Pills */}
-        <div className="flex flex-wrap gap-2">
-          {(
-            [
-              { id: 'ALL', label: 'All Partners' },
-              { id: 'PENDING_REVIEW', label: 'Pending Review', badge: pendingCount },
-              { id: 'INFO_REQUESTED', label: 'Info Requested', badge: infoRequestedCount },
-              { id: 'APPROVED', label: 'Approved' },
-              { id: 'SUSPENDED', label: 'Suspended' },
-              { id: 'REJECTED', label: 'Rejected' },
-            ] as const
-          ).map((t) => {
-            const active = statusTab === t.id;
-            return (
+      <div className="space-y-5">
+        <PageHeader
+          icon={Building2}
+          title="Partners"
+          subtitle="Every service partner on the platform. Open a partner to see their documents, coverage and engineers, and to approve, reject or suspend them. Partners you add here are approved straight away."
+          primary={
+            canApprove ? (
               <button
-                key={t.id}
                 type="button"
-                onClick={() => setStatusTab(t.id)}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ${
-                  active
-                    ? 'border-navy-900 bg-navy-900 text-white shadow-royal'
-                    : 'border-line bg-canvas-card text-ink-700 hover:border-navy-900/30 hover:text-navy-900'
-                }`}
+                onClick={() => {
+                  setBanner(null);
+                  setShowCreateModal(true);
+                }}
+                className="btn-royal rounded-full text-xs"
               >
-                {t.label}
-                {'badge' in t && t.badge > 0 && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                      active ? 'bg-coral-500 text-white' : 'bg-coral-50 text-coral-600'
-                    }`}
-                  >
-                    {t.badge}
-                  </span>
-                )}
+                <Plus className="h-4 w-4" /> Add partner
               </button>
-            );
-          })}
-        </div>
+            ) : undefined
+          }
+          actions={[
+            {
+              label: 'Show applications to review',
+              hint: 'Waiting for review or info requested',
+              icon: Hourglass,
+              onClick: () => setStatus('PENDING_REVIEW'),
+            },
+            { label: 'Download list (CSV)', icon: Download, onClick: exportCsv, disabled: rows.length === 0 },
+            { label: 'Refresh', icon: RefreshCw, onClick: () => void partnersQuery.refetch() },
+          ]}
+        />
 
-        {banner && (
-          <div
-            className={`rounded-xl border p-3 text-xs font-medium ${
-              banner.kind === 'ok'
-                ? 'border-signalGreen-600/30 bg-signalGreen-50 text-signalGreen-700'
-                : 'border-signalRed-500/30 bg-signalRed-50 text-signalRed-700'
-            }`}
-          >
-            {banner.text}
-          </div>
-        )}
+        <StatTiles
+          loading={partnersQuery.isPending}
+          active={status || 'ALL'}
+          onSelect={(k) => setStatus(k === 'ALL' || status === k ? '' : k)}
+          items={[
+            { key: 'ALL', label: 'All partners', value: counts.ALL, icon: Building2, tone: 'ink' },
+            { key: 'PENDING_REVIEW', label: 'To review', value: counts.PENDING_REVIEW ?? 0, hint: 'Need your decision', icon: Clock, tone: 'orange' },
+            { key: 'INFO_REQUESTED', label: 'Info requested', value: counts.INFO_REQUESTED ?? 0, hint: 'Waiting on partner', icon: MessageSquareWarning, tone: 'navy' },
+            { key: 'APPROVED', label: 'Active', value: counts.APPROVED ?? 0, hint: 'Taking jobs', icon: BadgeCheck, tone: 'green' },
+            { key: 'SUSPENDED', label: 'Suspended', value: counts.SUSPENDED ?? 0, icon: PauseCircle, tone: 'red' },
+            { key: 'DOCS', label: 'Docs to renew', value: counts.DOCS, hint: 'Expired documents', icon: FileWarning, tone: 'red' },
+          ]}
+        />
 
-        {partnersQuery.isError && (
-          <div className="rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3 text-xs font-medium text-signalRed-700">
-            Unable to load partners: {partnersQuery.error.message}
-          </div>
-        )}
+        {banner && <Banner kind={banner.kind} onClose={() => setBanner(null)}>{banner.text}</Banner>}
+        {partnersQuery.isError && <Banner kind="err">Couldn&apos;t load partners: {partnersQuery.error.message}</Banner>}
 
         <DataTable
-          rows={partnersQuery.data?.items ?? []}
+          rows={rows}
           columns={partnerColumns}
           getRowId={(p) => p.id}
           loading={!user || partnersQuery.isPending}
           skeletonRows={6}
-          minWidthClass="min-w-[940px]"
-          defaultPageSize={10}
-          pageSizeOptions={[5, 10, 20, 50]}
-          searchPlaceholder="Search company, GST, city, pincode…"
+          minWidthClass="min-w-[1000px]"
+          defaultPageSize={20}
+          pageSizeOptions={[10, 20, 50, 100]}
+          searchValue={search}
+          onSearchChange={setSearch}
+          searchPlaceholder="Search company, owner, GST, city or pincode"
           searchFilter={(p, q) =>
             p.legalName.toLowerCase().includes(q) ||
+            (p.tradeName ?? '').toLowerCase().includes(q) ||
             (p.gstin ?? '').toLowerCase().includes(q) ||
             (p.city ?? '').toLowerCase().includes(q) ||
             (p.pincode ?? '').toLowerCase().includes(q) ||
             (p.owner?.fullName ?? '').toLowerCase().includes(q) ||
+            (p.owner?.phone ?? p.contactPhone ?? '').toLowerCase().includes(q) ||
             (p.owner?.email ?? p.contactEmail ?? '').toLowerCase().includes(q)
           }
-          emptyTitle="No partners found in this status queue"
-          emptyDescription="Switch tabs or adjust your search query."
+          filters={
+            <>
+              <FilterSelect label="Status" value={status} onChange={setStatus} options={(Object.keys(STATUS_META) as StatusKey[]).map((k) => ({ value: k, label: STATUS_META[k].label, count: counts[k] ?? 0 }))} />
+              <FilterSelect label="Tier" value={tier} onChange={setTier} options={tierOptions} />
+              <FilterSelect label="Product" value={product} onChange={setProduct} options={productOptions} />
+              <FilterSelect label="State" value={state} onChange={setState} options={stateOptions} />
+              <FilterSelect
+                label="Documents"
+                value={docs}
+                onChange={setDocs}
+                options={[
+                  { value: 'valid', label: 'All valid' },
+                  { value: 'expired', label: 'Need renewal' },
+                ]}
+              />
+            </>
+          }
+          activeFilterCount={activeFilterCount}
+          onClearFilters={() => {
+            setStatus('');
+            setTier('');
+            setProduct('');
+            setState('');
+            setDocs('');
+            setSearch('');
+          }}
+          emptyTitle="No partners match"
+          emptyDescription="Try another search, or clear the filters."
         />
       </div>
-
-      {/* Approve Partner Modal */}
-      {approveTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/50 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-line bg-canvas-card p-6 shadow-panel">
-            <h2 className="text-lg font-bold text-ink-950">Approve Partner Account</h2>
-            <p className="mt-1 text-xs text-ink-600">
-              Approving <strong>{approveTarget.legalName}</strong> activates login immediately for{' '}
-              {approveTarget.owner?.email ?? approveTarget.contactEmail}.
-            </p>
-            <div className="mt-4 grid grid-cols-2 gap-3">
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-ink-900">Assign Tier</label>
-                <select
-                  value={approveTier}
-                  onChange={(e) => {
-                    const nextTier = e.target.value as 'A' | 'B' | 'C';
-                    setApproveTier(nextTier);
-                    setApproveCapacity(getTierDefaults(nextTier).maxOpenTickets);
-                  }}
-                  className="input-light"
-                >
-                  <option value="A">Tier A (Priority · {getTierDefaults('A').maxOpenTickets})</option>
-                  <option value="B">Tier B (Standard · {getTierDefaults('B').maxOpenTickets})</option>
-                  <option value="C">Tier C (Starter · {getTierDefaults('C').maxOpenTickets})</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-ink-900">
-                  Max Open Tickets
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={500}
-                  value={approveCapacity}
-                  onChange={(e) => setApproveCapacity(Math.max(1, Number(e.target.value) || 10))}
-                  className="input-light font-mono"
-                />
-              </div>
-            </div>
-            <div className="mt-6 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setApproveTarget(null)}
-                className="btn-ghost text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={approveMutation.isPending}
-                onClick={() => void onConfirmApprove()}
-                className="rounded-xl bg-signalGreen-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-signalGreen-700 disabled:opacity-50"
-              >
-                {approveMutation.isPending ? 'Approving…' : 'Confirm Approve'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Reject Partner Modal */}
-      {rejectTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/50 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-line bg-canvas-card p-6 shadow-panel">
-            <h2 className="text-lg font-bold text-ink-950">Reject Partner Application</h2>
-            <p className="mt-1 text-xs text-ink-600">
-              Provide a clear reason for rejecting <strong>{rejectTarget.legalName}</strong>.
-            </p>
-            <textarea
-              rows={3}
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              placeholder="e.g. Invalid GSTIN or incomplete office address…"
-              className="input-light mt-3 text-xs"
-            />
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setRejectTarget(null)}
-                className="btn-ghost text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={rejectMutation.isPending || rejectReason.trim().length < 5}
-                onClick={() => void onConfirmReject()}
-                className="rounded-xl bg-signalRed-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-signalRed-700 disabled:opacity-50"
-              >
-                {rejectMutation.isPending ? 'Rejecting…' : 'Confirm Reject'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Admin Add Partner wizard (auto-approved) */}
       {showCreateModal && (

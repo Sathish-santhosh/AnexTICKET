@@ -16,7 +16,8 @@ import type {
 import type { RateCardSnapshotLine } from './customer-requests';
 import { TICKET_PHOTO_MAX_BYTES, TICKET_PHOTO_MIME_TYPES } from './customer-requests';
 import type { TicketQuoteDto, TicketRatingDto, TicketSlaDto } from './service-close';
-import { PRODUCT_LINES, Priority, ProductLine, TICKET_STATUSES, TicketStatus } from './enums';
+import { Priority, ProductLine, TICKET_STATUSES, TicketStatus } from './enums';
+import { productLineCodeSchema } from './schemas';
 
 // -----------------------------------------------------------------------------
 // Rules
@@ -186,7 +187,7 @@ export const engineerJobListQuerySchema = z.object({
   status: z.enum(['ACTIVE', 'DONE', 'ALL']).default('ACTIVE'),
   /** Ticket no, pincode, city or site name. */
   q: z.string().trim().max(100).optional(),
-  productLine: z.enum(PRODUCT_LINES).optional(),
+  productLine: productLineCodeSchema.optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });

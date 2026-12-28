@@ -263,6 +263,10 @@ export interface EngineerRow {
   skills: string[];
   documentsCount: number;
   createdAt: string;
+  /** Admin list extras */
+  city?: string | null;
+  experienceYears?: number | null;
+  openJobs?: number;
 }
 
 export interface PartnerDossierData {
@@ -335,11 +339,16 @@ export interface PincodeLookupRecord {
   source?: 'DB_CACHE' | 'INDIA_POST_LIVE';
 }
 
-export const PARTNER_TIER_DEFAULTS = {
+/** Built-in tier defaults, used until the live tier list loads. Unknown tiers fall back to C. */
+export const PARTNER_TIER_DEFAULTS: Record<string, { maxOpenTickets: number; maxRadiusKm: number }> & {
+  A: { maxOpenTickets: number; maxRadiusKm: number };
+  B: { maxOpenTickets: number; maxRadiusKm: number };
+  C: { maxOpenTickets: number; maxRadiusKm: number };
+} = {
   A: { maxOpenTickets: 30, maxRadiusKm: 50 },
   B: { maxOpenTickets: 15, maxRadiusKm: 25 },
   C: { maxOpenTickets: 5, maxRadiusKm: 10 },
-} as const;
+};
 
 export interface AdminMapPartnerPin {
   partnerId: string;
@@ -379,7 +388,7 @@ export interface AdminGeoOverviewData {
     totalCustomers: number;
     mappedCustomerCount: number;
     customerPincodes: number;
-    tierBreakdown: Array<{ tier: 'A' | 'B' | 'C'; count: number }>;
+    tierBreakdown: Array<{ tier: string; count: number }>;
     categoryBreakdown: Array<{ category: string; count: number }>;
     customerTypeBreakdown: { individual: number; business: number };
   };

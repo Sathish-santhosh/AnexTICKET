@@ -162,6 +162,81 @@ function Detail({
             )}
           </div>
         </div>
+        <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+          {[
+            {
+              icon: UserRound,
+              label: 'Customer',
+              value: t.customer.fullName,
+              sub: t.customer.companyName ?? (t.customer.accountType === 'BUSINESS' ? 'Business' : 'Individual'),
+            },
+            {
+              icon: MapPin,
+              label: 'Site',
+              value: t.site.city,
+              sub: `PIN ${t.site.pincode}`,
+              href: mapsUrl,
+            },
+            {
+              icon: CalendarDays,
+              label: 'Preferred visit',
+              value: new Date(`${t.preferredDate}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
+              sub: PREFERRED_SLOT_LABELS[t.preferredSlot].split(' (')[0],
+            },
+            {
+              icon: Building2,
+              label: 'Partner',
+              value: t.allocation?.partnerName ?? 'Not assigned yet',
+              sub: t.allocation ? `Tier ${t.allocation.tier}` : canAllocate ? 'Pick one below' : '',
+              muted: !t.allocation,
+              href: t.allocation ? `/partners/${t.allocation.partnerId}` : canAllocate ? '#allocate' : undefined,
+            },
+            {
+              icon: ShieldCheck,
+              label: 'Engineer',
+              value: t.engineer?.fullName ?? 'Not assigned yet',
+              sub: t.engineer ? t.engineer.anexEngineerId : t.allocation ? 'Partner will assign' : '',
+              muted: !t.engineer,
+              href: t.engineer ? `/engineers?view=${t.engineer.id}` : undefined,
+            },
+            {
+              icon: ImageIcon,
+              label: 'Photos',
+              value: `${t.photos.length} from customer`,
+              sub: t.photos.length ? 'See below' : 'None uploaded',
+              muted: t.photos.length === 0,
+              href: t.photos.length ? '#photos' : undefined,
+            },
+          ].map((f) => {
+            const Icon = f.icon;
+            const body = (
+              <>
+                <dt className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-ink-400">
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" /> {f.label}
+                </dt>
+                <dd className={`mt-1 truncate text-[13px] font-bold ${f.muted ? 'text-ink-400' : 'text-ink-950'}`} title={f.value}>
+                  {f.value}
+                </dd>
+                {f.sub && <dd className="truncate text-[11px] text-ink-500">{f.sub}</dd>}
+              </>
+            );
+            const cls = 'block min-w-0 rounded-xl bg-canvas-well px-3 py-2.5';
+            return f.href ? (
+              <a
+                key={f.label}
+                href={f.href}
+                {...(f.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}
+                className={`${cls} transition hover:ring-1 hover:ring-navy-900/20`}
+              >
+                {body}
+              </a>
+            ) : (
+              <div key={f.label} className={cls}>
+                {body}
+              </div>
+            );
+          })}
+        </dl>
         {t.cancelReason && (
           <p className="mt-3 rounded-xl bg-canvas-muted p-3 text-xs text-ink-700">
             <b className="text-ink-950">Cancel reason:</b> {t.cancelReason}
@@ -220,7 +295,7 @@ function Detail({
               </b>
             </div>
             {t.photos.length > 0 && (
-              <div className="mt-4">
+              <div id="photos" className="mt-4 scroll-mt-24">
                 <h3 className="text-xs font-bold text-ink-900">Photos ({t.photos.length})</h3>
                 <div className="mt-2 flex flex-wrap gap-2.5">
                   {t.photos.map((p) => (
@@ -551,7 +626,7 @@ function OverrideDialog({ ticketId, onClose }: { ticketId: string; onClose: () =
         </div>
         <label className="block text-xs font-bold text-ink-900">
           Reason
-          <textarea
+          <textarea placeholder="e.g. Customer confirmed on a recorded call at 4:10 PM"
             autoFocus
             rows={3}
             maxLength={500}
@@ -629,7 +704,7 @@ function CancelDialog({ ticketId, onClose }: { ticketId: string; onClose: () => 
         </div>
         <label className="block text-xs font-bold text-ink-900">
           Reason
-          <textarea
+          <textarea placeholder="e.g. Customer asked to cancel on the phone"
             autoFocus
             rows={3}
             maxLength={500}

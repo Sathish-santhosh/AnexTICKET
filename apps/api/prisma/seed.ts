@@ -3,14 +3,13 @@ import { hash } from '@node-rs/argon2';
 import {
   PartnerApprovalStatus,
   PartnerStatus,
-  PartnerTierCode,
   PrismaClient,
   PriorityLevel,
   SlaCalendarType,
   UserStatus,
   UserType,
 } from '@prisma/client';
-import { PERMISSIONS, ROLE_PERMISSION_MATRIX, RoleCode } from '@anexticket/shared';
+import { PERMISSIONS, PRODUCT_LINE_SHORT_LABELS, ROLE_PERMISSION_MATRIX, RoleCode } from '@anexticket/shared';
 import { computeAuditRowHash, encryptSecret } from '../src/common/crypto/crypto.util';
 import { newId } from '../src/common/utils/uuid';
 
@@ -186,6 +185,7 @@ async function main() {
           id: newId(),
           code: cat.code,
           name: cat.name,
+          shortName: PRODUCT_LINE_SHORT_LABELS[cat.code] ?? null,
           description: cat.description,
           sortOrder: cat.sortOrder,
         },
@@ -670,7 +670,7 @@ async function main() {
       '33AABCS1429B1Z5',
       'Sentinel Secure Vision Pvt Ltd',
       'Sentinel Vision',
-      PartnerTierCode.A,
+      'A',
       30,
       50,
     );
@@ -678,7 +678,7 @@ async function main() {
       '33AAFCK9012M1Z2',
       'Kavach Eye Technologies LLP',
       'Kavach Eye',
-      PartnerTierCode.B,
+      'B',
       15,
       25,
     );
@@ -864,7 +864,7 @@ async function main() {
     gstin: string,
     legalName: string,
     tradeName: string,
-    tier: PartnerTierCode,
+    tier: string,
     maxOpenTickets: number,
     maxRadiusKm: number,
   ) {

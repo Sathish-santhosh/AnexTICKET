@@ -96,7 +96,7 @@ function RejectModal({ ticketId, quote, onClose }: { ticketId: string; quote: Ti
     <Modal open onClose={onClose} title={`Decline quote #${quote.quoteNo}`} description="Your engineer finishes the standard work and can send a new quote.">
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Field label="Reason" required error={error} hint="e.g. Please repair the old part instead">
-          {(p) => <textarea {...p} rows={3} maxLength={500} className="input-light resize-none" value={reason} onChange={(e) => setReason(e.target.value)} />}
+          {(p) => <textarea placeholder="e.g. Please repair the old part instead" {...p} rows={3} maxLength={500} className="input-light resize-none" value={reason} onChange={(e) => setReason(e.target.value)} />}
         </Field>
         {reject.isError && <ErrorNote message={reject.error.message} />}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -187,7 +187,7 @@ export function RatingCard({ ticket }: { ticket: CustomerTicketDetail }) {
           </div>
         </fieldset>
         <Field label="Anything to add?" hint="Optional">
-          {(p) => <textarea {...p} rows={3} maxLength={1000} className="input-light resize-none" value={comment} onChange={(e) => setComment(e.target.value)} />}
+          {(p) => <textarea placeholder="Tell us how it went (optional)" {...p} rows={3} maxLength={1000} className="input-light resize-none" value={comment} onChange={(e) => setComment(e.target.value)} />}
         </Field>
         {error && <ErrorNote message={error} />}
         {rate.isError && <ErrorNote message={rate.error.message} />}

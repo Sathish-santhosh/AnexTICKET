@@ -293,7 +293,7 @@ function NoteCard({ job, fa }: { job: EngineerJobDetail; fa: FieldActions }) {
       <form onSubmit={submit} className="mt-3 space-y-2" noValidate>
         <Field label="Note" error={error}>
           {(p) => (
-            <textarea
+            <textarea placeholder="e.g. Replaced 2 BNC connectors; DVR disk at 80%"
               {...p}
               rows={2}
               maxLength={JOB_NOTE_MAX}
@@ -781,7 +781,7 @@ function HoldModal({ fa, onClose }: { fa: FieldActions; onClose: () => void }) {
         </fieldset>
         <Field label="Note for the customer and your desk" required error={error} hint="e.g. Need an 8-port PoE switch; back tomorrow 11 AM">
           {(p) => (
-            <textarea {...p} rows={3} maxLength={500} className="input-light resize-none" value={note} onChange={(e) => setNote(e.target.value)} />
+            <textarea placeholder="e.g. Need an 8-port PoE switch; back tomorrow 11 AM" {...p} rows={3} maxLength={500} className="input-light resize-none" value={note} onChange={(e) => setNote(e.target.value)} />
           )}
         </Field>
         {fa.error && <ErrorNote message={fa.error} />}
@@ -843,7 +843,7 @@ function FinishModal({ fa, onClose }: { fa: FieldActions; onClose: () => void })
       <form onSubmit={onSubmit} className="space-y-4" noValidate>
         <Field label="Work done" required error={error} hint="e.g. Replaced faulty PoE switch, re-crimped 2 cables, all 8 cameras recording">
           {(p) => (
-            <textarea {...p} rows={4} maxLength={2000} className="input-light resize-none" value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <textarea placeholder="e.g. Replaced faulty PoE switch, all 8 cameras recording" {...p} rows={4} maxLength={2000} className="input-light resize-none" value={notes} onChange={(e) => setNotes(e.target.value)} />
           )}
         </Field>
         {fa.error && <ErrorNote message={fa.error} />}

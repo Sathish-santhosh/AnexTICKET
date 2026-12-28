@@ -5,7 +5,11 @@ import { apiRequest } from '@anexticket/api-client';
 import type {
   ControlCentreDto,
   CoverageGapDto,
+  AddServiceRangeInput,
   CreateHolidayInput,
+  CreateTierInput,
+  CreateIssueTypeInput,
+  CreateProductLineInput,
   CreateReportInput,
   OpsDashboardDto,
   OpsMapDto,
@@ -17,6 +21,8 @@ import type {
   ScoreBand,
   ScorecardListDto,
   TicketMapDto,
+  UpdateIssueTypeInput,
+  UpdateProductLineInput,
   UpdateSlaPolicyInput,
   UpdateTemplateInput,
   UpdateTierInput,
@@ -164,6 +170,10 @@ function useSettingsMutation<TVars>(request: (vars: TVars) => Promise<OpsSetting
       qc.setQueryData(opsKeys.settings, data);
       void qc.invalidateQueries({ queryKey: ['admin', 'audit-logs'] });
       void qc.invalidateQueries({ queryKey: ['admin', 'ops', 'control-centre'] });
+      // Product pickers everywhere read the public catalogue
+      void qc.invalidateQueries({ queryKey: ['catalog', 'product-lines'] });
+      void qc.invalidateQueries({ queryKey: ['catalog', 'service-ranges'] });
+      void qc.invalidateQueries({ queryKey: ['admin', 'partner-tiers'] });
     },
   });
 }
@@ -180,7 +190,7 @@ export const useRemoveHoliday = () =>
   useSettingsMutation((id: string) => send<OpsSettingsDto>(`/admin/ops-settings/holidays/${id}`, 'DELETE'));
 
 export const useUpdateTier = () =>
-  useSettingsMutation(({ code, input }: { code: PartnerTier; input: UpdateTierInput }) =>
+  useSettingsMutation(({ code, input }: { code: string; input: UpdateTierInput }) =>
     send<OpsSettingsDto>(`/admin/ops-settings/tiers/${code}`, 'PUT', input),
   );
 
@@ -193,3 +203,41 @@ export const useUpdateRules = () =>
   useSettingsMutation(({ key, value }: { key: string; value: Record<string, unknown> }) =>
     send<OpsSettingsDto>(`/admin/ops-settings/rules/${key}`, 'PUT', { value }),
   );
+
+// Products (product lines) and their issue types
+export const useAddProductLine = () =>
+  useSettingsMutation((input: CreateProductLineInput) => send<OpsSettingsDto>('/admin/ops-settings/product-lines', 'POST', input));
+
+export const useUpdateProductLine = () =>
+  useSettingsMutation(({ code, input }: { code: string; input: UpdateProductLineInput }) =>
+    send<OpsSettingsDto>(`/admin/ops-settings/product-lines/${encodeURIComponent(code)}`, 'PUT', input),
+  );
+
+export const useRemoveProductLine = () =>
+  useSettingsMutation((code: string) => send<OpsSettingsDto>(`/admin/ops-settings/product-lines/${encodeURIComponent(code)}`, 'DELETE'));
+
+export const useAddIssueType = () =>
+  useSettingsMutation(({ line, input }: { line: string; input: CreateIssueTypeInput }) =>
+    send<OpsSettingsDto>(`/admin/ops-settings/product-lines/${encodeURIComponent(line)}/issue-types`, 'POST', input),
+  );
+
+export const useUpdateIssueType = () =>
+  useSettingsMutation(({ code, input }: { code: string; input: UpdateIssueTypeInput }) =>
+    send<OpsSettingsDto>(`/admin/ops-settings/issue-types/${encodeURIComponent(code)}`, 'PUT', input),
+  );
+
+export const useRemoveIssueType = () =>
+  useSettingsMutation((code: string) => send<OpsSettingsDto>(`/admin/ops-settings/issue-types/${encodeURIComponent(code)}`, 'DELETE'));
+
+// Partner tiers and service range options
+export const useAddTier = () =>
+  useSettingsMutation((input: CreateTierInput) => send<OpsSettingsDto>('/admin/ops-settings/tiers', 'POST', input));
+
+export const useRemoveTier = () =>
+  useSettingsMutation((code: string) => send<OpsSettingsDto>(`/admin/ops-settings/tiers/${encodeURIComponent(code)}`, 'DELETE'));
+
+export const useAddServiceRange = () =>
+  useSettingsMutation((input: AddServiceRangeInput) => send<OpsSettingsDto>('/admin/ops-settings/service-ranges', 'POST', input));
+
+export const useRemoveServiceRange = () =>
+  useSettingsMutation((km: number) => send<OpsSettingsDto>(`/admin/ops-settings/service-ranges/${km}`, 'DELETE'));

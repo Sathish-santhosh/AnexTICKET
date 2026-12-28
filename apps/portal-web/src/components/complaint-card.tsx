@@ -146,7 +146,7 @@ function ComplaintModal({ ticketId, onClose }: { ticketId: string; onClose: () =
         </fieldset>
         <Field label="What happened?" required error={error} hint="Dates, what went wrong, and what you would like us to do">
           {(p) => (
-            <textarea
+            <textarea placeholder="Describe what went wrong, with dates if you can"
               {...p}
               rows={4}
               maxLength={2000}

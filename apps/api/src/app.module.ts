@@ -27,6 +27,7 @@ import { RealtimeModule } from './modules/realtime/realtime.module';
 import { SelfServiceModule } from './modules/self-service/self-service.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RulesModule } from './modules/rules/rules.service';
+import { CatalogModule } from './modules/catalog/product-lines.service';
 import { RedisModule } from './redis/redis.module';
 import { RedisService } from './redis/redis.service';
 
@@ -35,6 +36,7 @@ import { RedisService } from './redis/redis.service';
     ScheduleModule.forRoot(),
     PrismaModule,
     RulesModule,
+    CatalogModule,
     RedisModule,
     StorageModule,
     KybModule,

@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
+  MANAGED_SETTING_KEYS,
   AdminGeoOverviewData,
   AdminMapCustomerCluster,
   AdminMapPartnerPin,
@@ -13,6 +14,7 @@ import { RequestMeta } from '../../common/types/auth-principal';
 import { loadEnv } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { ProductLinesService } from '../catalog/product-lines.service';
 import { GeoService } from '../geo/geo.service';
 import { RulesService } from '../rules/rules.service';
 import { SETTING_VALUE_SCHEMAS } from '@anexticket/shared';
@@ -24,6 +26,7 @@ export class SettingsService {
     private readonly audit: AuditService,
     private readonly geo: GeoService,
     private readonly rules: RulesService,
+    private readonly productLines: ProductLinesService,
   ) {}
 
   getAppConfig(): AppConfigData {
@@ -312,14 +315,14 @@ export class SettingsService {
     }
 
     // Tier & Category real DB analytics
-    const tierCounts: Record<'A' | 'B' | 'C', number> = { A: 0, B: 0, C: 0 };
+    const tierCounts = new Map<string, number>();
     const categoryCounts = new Map<string, number>();
-    for (const line of PRODUCT_LINES) {
+    for (const line of await this.productLines.activeCodes()) {
       categoryCounts.set(line, 0);
     }
 
     for (const p of partners) {
-      if (p.tier === 'A' || p.tier === 'B' || p.tier === 'C') tierCounts[p.tier] += 1;
+      tierCounts.set(p.tier, (tierCounts.get(p.tier) ?? 0) + 1);
       for (const cat of p.serviceCategories) {
         // Retired product lines (ROUTER, FIREWALL, OT_SHIELD) on old partner records are not counted
         if (categoryCounts.has(cat)) categoryCounts.set(cat, (categoryCounts.get(cat) ?? 0) + 1);
@@ -336,11 +339,9 @@ export class SettingsService {
         totalCustomers: customers.length,
         mappedCustomerCount,
         customerPincodes: clusterMap.size,
-        tierBreakdown: [
-          { tier: 'A', count: tierCounts.A },
-          { tier: 'B', count: tierCounts.B },
-          { tier: 'C', count: tierCounts.C },
-        ],
+        tierBreakdown: Array.from(tierCounts.entries())
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([tier, count]) => ({ tier, count })),
         categoryBreakdown: Array.from(categoryCounts.entries()).map(([category, count]) => ({
           category,
           count,
@@ -356,6 +357,9 @@ export class SettingsService {
     actorUserId: string,
     meta: RequestMeta,
   ) {
+    if (MANAGED_SETTING_KEYS[key]) {
+      throw new AppException('SETTING_MANAGED_ELSEWHERE', `Change '${key}' in ${MANAGED_SETTING_KEYS[key]}, where its safety checks run.`, HttpStatus.CONFLICT);
+    }
     const existing = await this.prisma.appSetting.findUnique({ where: { key } });
     if (!existing) {
       throw new AppException('SETTING_NOT_FOUND', `Setting '${key}' does not exist`, HttpStatus.NOT_FOUND);

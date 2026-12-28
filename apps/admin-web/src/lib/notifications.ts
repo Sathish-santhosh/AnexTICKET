@@ -124,6 +124,8 @@ export function useNotificationCenter(enabled = true, opts: { respectMute?: bool
 
   const needsAction: NeedsActionItem[] = cc.data?.needsAction ?? [];
   const isUnread = useCallback((i: NotificationItem) => i.count > (seen[i.id] ?? 0), [seen]);
+  /** How many of an item's count arrived since it was last read. */
+  const newSince = useCallback((i: NotificationItem) => Math.max(0, i.count - (seen[i.id] ?? 0)), [seen]);
   const unreadCount = items.filter(isUnread).reduce((n, i) => n + i.count - (seen[i.id] ?? 0), 0);
 
   const markAllRead = useCallback(() => {
@@ -132,8 +134,27 @@ export function useNotificationCenter(enabled = true, opts: { respectMute?: bool
     setSeen(next);
   }, [items]);
 
+  const markRead = useCallback(
+    (id: string) => {
+      const item = items.find((i) => i.id === id);
+      if (!item) return;
+      const next = { ...readSeen(), [id]: item.count };
+      window.localStorage.setItem(SEEN_KEY, JSON.stringify(next));
+      setSeen(next);
+    },
+    [items],
+  );
+
   const loading =
     (canPartners && partners.isPending) || (canTickets && cc.isPending) || (isPartner && desk.isPending);
+  const fetching = partners.isFetching || cc.isFetching || engineers.isFetching || desk.isFetching || health.isFetching;
+  /** Newest successful fetch across the feeding queues (0 before the first one). */
+  const updatedAt = Math.max(
+    canPartners ? partners.dataUpdatedAt : 0,
+    canTickets ? cc.dataUpdatedAt : 0,
+    canEngineers ? engineers.dataUpdatedAt : 0,
+    isPartner ? desk.dataUpdatedAt : 0,
+  );
   const refetch = () => {
     if (canPartners) void partners.refetch();
     if (canTickets) void cc.refetch();
@@ -147,8 +168,12 @@ export function useNotificationCenter(enabled = true, opts: { respectMute?: bool
     needsAction,
     unreadCount,
     isUnread,
+    newSince,
     markAllRead,
+    markRead,
     loading,
+    fetching,
+    updatedAt,
     refetch,
     apiHealthy: health.data,
     scope: isPartner ? ('PARTNER' as const) : ('ADMIN' as const),

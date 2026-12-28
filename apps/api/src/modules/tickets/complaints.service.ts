@@ -4,6 +4,7 @@ import {
   AcknowledgeComplaintInput,
   AdminComplaintDto,
   AdminComplaintListQuery,
+  AdminComplaintSummary,
   COMPLAINT_CATEGORY_LABELS,
   COMPLAINT_STATUS_LABELS,
   ComplaintCategory,
@@ -227,19 +228,29 @@ export class ComplaintsService {
         : query.status === 'ALL'
           ? {}
           : { status: query.status };
-    const where: Prisma.ComplaintWhereInput = query.overdue
-      ? {
-          AND: [
-            statusWhere,
-            {
-              OR: [
-                { status: 'OPEN', ackDueAt: { lte: now } },
-                { status: { in: UNRESOLVED }, resolveDueAt: { lte: now } },
-              ],
-            },
-          ],
-        }
-      : statusWhere;
+    const and: Prisma.ComplaintWhereInput[] = [statusWhere];
+    if (query.overdue) {
+      and.push({
+        OR: [
+          { status: 'OPEN', ackDueAt: { lte: now } },
+          { status: { in: UNRESOLVED }, resolveDueAt: { lte: now } },
+        ],
+      });
+    }
+    if (query.category) and.push({ category: query.category });
+    const q = query.q?.trim();
+    if (q) {
+      and.push({
+        OR: [
+          { description: { contains: q, mode: 'insensitive' } },
+          { ticket: { ticketNo: { contains: q, mode: 'insensitive' } } },
+          { ticket: { customer: { user: { fullName: { contains: q, mode: 'insensitive' } } } } },
+          { ticket: { partner: { legalName: { contains: q, mode: 'insensitive' } } } },
+          { ticket: { engineer: { fullName: { contains: q, mode: 'insensitive' } } } },
+        ],
+      });
+    }
+    const where: Prisma.ComplaintWhereInput = { AND: and };
     const orderBy: Prisma.ComplaintOrderByWithRelationInput[] =
       query.status === 'RESOLVED' || query.status === 'ALL'
         ? [{ createdAt: 'desc' }]
@@ -255,6 +266,43 @@ export class ComplaintsService {
       }),
     ]);
     return { items: await this.toAdminDtos(rows, now), total, page: query.page, pageSize: query.pageSize };
+  }
+
+  /** Queue header numbers: counts by status, overdue, by category and average time to resolve. */
+  async summary(): Promise<AdminComplaintSummary> {
+    const now = new Date();
+    const [[row], cats] = await Promise.all([
+      this.prisma.$queryRaw<Array<Record<string, unknown>>>`
+        SELECT
+          COUNT(*) FILTER (WHERE status = 'OPEN')::int AS open,
+          COUNT(*) FILTER (WHERE status = 'ACKNOWLEDGED')::int AS acknowledged,
+          COUNT(*) FILTER (WHERE status = 'RESOLVED')::int AS resolved,
+          COUNT(*) FILTER (WHERE (status = 'OPEN' AND ack_due_at <= ${now})
+                              OR (status IN ('OPEN', 'ACKNOWLEDGED') AND resolve_due_at <= ${now}))::int AS overdue,
+          COUNT(*) FILTER (WHERE created_at > ${now}::timestamptz - interval '30 days')::int AS last30d,
+          AVG(EXTRACT(EPOCH FROM (closed_at - created_at)) / 3600)
+            FILTER (WHERE status = 'RESOLVED' AND closed_at IS NOT NULL AND closed_at > ${now}::timestamptz - interval '90 days')::float8 AS avg_resolve_hours
+        FROM complaints`,
+      this.prisma.$queryRaw<Array<{ category: string; count: number; unresolved: number }>>`
+        SELECT category, COUNT(*)::int AS count,
+               COUNT(*) FILTER (WHERE status IN ('OPEN', 'ACKNOWLEDGED'))::int AS unresolved
+          FROM complaints GROUP BY category ORDER BY 2 DESC`,
+    ]);
+    const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
+    return {
+      open: n(row?.open),
+      acknowledged: n(row?.acknowledged),
+      resolved: n(row?.resolved),
+      overdue: n(row?.overdue),
+      last30d: n(row?.last30d),
+      avgResolveHours: row?.avg_resolve_hours === null || row?.avg_resolve_hours === undefined ? null : Math.round(Number(row.avg_resolve_hours) * 10) / 10,
+      byCategory: cats.map((c) => ({
+        category: c.category as ComplaintCategory,
+        label: COMPLAINT_CATEGORY_LABELS[c.category as ComplaintCategory] ?? c.category,
+        count: n(c.count),
+        unresolved: n(c.unresolved),
+      })),
+    };
   }
 
   private async loadForUpdate(complaintId: string) {

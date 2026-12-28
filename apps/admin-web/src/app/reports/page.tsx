@@ -2,14 +2,34 @@
 
 import React, { useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { BarChart3, Download, FileSpreadsheet, Loader2, MapPinOff } from 'lucide-react';
+import Link from 'next/link';
+import {
+  AlertTriangle,
+  BarChart3,
+  Boxes,
+  Building2,
+  CheckCircle2,
+  Clock3,
+  Download,
+  FileSpreadsheet,
+  Inbox,
+  Layers,
+  Loader2,
+  MapPinned,
+  MapPinOff,
+  MessageSquareWarning,
+  PieChart,
+  RefreshCw,
+  Star,
+  Timer,
+  TrendingUp,
+} from 'lucide-react';
 import {
   DASHBOARD_RANGES,
   REPORT_FORMATS,
   REPORT_TYPES,
   REPORT_TYPE_LABELS,
   createReportSchema,
-  type OpsDashboardDto,
   type ReportFormat,
   type ReportJobDto,
   type ReportType,
@@ -17,6 +37,11 @@ import {
 import { AdminShell } from '@/components/admin-shell';
 import { Skeleton } from '@/components/skeleton';
 import { PriorityBadge } from '@/components/ticket-ui';
+import { AreaTrend, ChartCard, ColumnBars, Donut, Legend, RankedBars, SimpleTable, SplitRows, VIZ, VIZ_CRITICAL, type Part } from '@/components/charts';
+import { useCountUp } from '@/components/command-visuals';
+import { Banner, PageHeader, StatTiles, TabPills } from '@/components/list-kit';
+import { usePartnerTiersQuery } from '@/lib/api-hooks';
+import { useProductLines } from '@/lib/product-lines';
 import { useAuth } from '@/lib/auth-context';
 import {
   useCoverageGapsQuery,
@@ -56,6 +81,7 @@ export default function ReportsPage() {
   const canExport = isAdmin && hasPermission('reports:export');
   const [tab, setTab] = useState<Tab>('OVERVIEW');
   const [days, setDays] = useState<number>(30);
+  const summary = useOpsSummaryQuery(days, canDash);
 
   const tabs: Array<{ value: Tab; label: string; show: boolean }> = [
     { value: 'OVERVIEW', label: 'Overview', show: canDash },
@@ -68,56 +94,47 @@ export default function ReportsPage() {
   return (
     <AdminShell>
       <div className="space-y-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="flex items-center gap-2.5 text-xl font-bold text-ink-950 sm:text-2xl">
-              <BarChart3 className="h-6 w-6 text-navy-900" /> Reports
-            </h1>
-            <p className="mt-0.5 text-xs text-ink-500">Service performance, coverage gaps and Excel/CSV exports.</p>
-          </div>
-          {active !== 'EXPORTS' && active && (
-            <div className="flex gap-1.5" role="group" aria-label="Period">
-              {DASHBOARD_RANGES.map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  onClick={() => setDays(d)}
-                  aria-pressed={days === d}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-bold ${
-                    days === d ? 'bg-navy-900 text-white' : 'border border-line bg-canvas-card text-ink-500 hover:bg-navy-50'
-                  }`}
-                >
-                  {d} days
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <PageHeader
+          icon={BarChart3}
+          title="Reports"
+          subtitle="How service is going: requests raised and finished, where they stand, products, partner tiers, ratings and SLA, plus coverage gaps and Excel/CSV exports."
+          primary={
+            active !== 'EXPORTS' && active ? (
+              <div className="flex rounded-full border border-line bg-canvas-card p-1" role="group" aria-label="Period">
+                {DASHBOARD_RANGES.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setDays(d)}
+                    aria-pressed={days === d}
+                    className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                      days === d ? 'bg-navy-900 text-white shadow-royal' : 'text-ink-500 hover:text-ink-950'
+                    }`}
+                  >
+                    {d} days
+                  </button>
+                ))}
+              </div>
+            ) : undefined
+          }
+          actions={[
+            { label: 'Create an export', hint: 'Excel or CSV of requests, partners, complaints…', icon: FileSpreadsheet, onClick: () => setTab('EXPORTS'), hidden: !canReports },
+            { label: 'Coverage gaps', hint: 'Pincodes where no partner covers', icon: MapPinOff, onClick: () => setTab('GAPS'), hidden: !canDash },
+            { label: 'Refresh', icon: RefreshCw, onClick: () => void summary.refetch(), hidden: !canDash },
+          ]}
+        />
 
         {user && visible.length === 0 && (
-          <div className="rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3 text-xs font-medium text-signalRed-700">
-            Your role cannot view reports (needs dashboard:admin_read or reports:read).
+          <Banner kind="err">Your role can&apos;t view reports (needs dashboard or report access).</Banner>
+        )}
+
+        {visible.length > 1 && active && (
+          <div className="w-fit">
+            <TabPills value={active} onChange={(v) => setTab(v as Tab)} options={visible.map((t) => ({ value: t.value, label: t.label }))} label="Report sections" />
           </div>
         )}
 
-        <div className="flex flex-wrap gap-2" role="tablist">
-          {visible.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              role="tab"
-              aria-selected={active === t.value}
-              onClick={() => setTab(t.value)}
-              className={`rounded-full px-4 py-1.5 text-xs font-bold ${
-                active === t.value ? 'bg-navy-900 text-white shadow-royal' : 'border border-line bg-canvas-card text-ink-500 hover:bg-navy-50'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {active === 'OVERVIEW' && <Overview days={days} enabled={canDash} />}
+        {active === 'OVERVIEW' && <Overview q={summary} />}
         {active === 'GAPS' && <Gaps days={days} enabled={canDash} />}
         {active === 'EXPORTS' && <Exports canExport={canExport} />}
       </div>
@@ -125,129 +142,237 @@ export default function ReportsPage() {
   );
 }
 
-function Overview({ days, enabled }: { days: number; enabled: boolean }) {
-  const q = useOpsSummaryQuery(days, enabled);
-  if (q.isPending) return <Skeleton className="h-80 w-full rounded-2xl" />;
+const STATUS_BUCKETS: Array<{ key: string; label: string; statuses: string[] }> = [
+  { key: 'new', label: 'New / being triaged', statuses: ['CREATED', 'ADMIN_TRIAGE', 'REOPENED'] },
+  { key: 'partner', label: 'With partner', statuses: ['ALLOCATED'] },
+  { key: 'engineer', label: 'Engineer working', statuses: ['ENGINEER_ASSIGNED', 'ON_THE_WAY', 'REACHED', 'IN_PROGRESS', 'ON_HOLD'] },
+  { key: 'confirm', label: 'Waiting for customer OK', statuses: ['PENDING_CONFIRMATION'] },
+  { key: 'done', label: 'Done', statuses: ['COMPLETED', 'CLOSED'] },
+  { key: 'cancelled', label: 'Cancelled', statuses: ['CANCELLED'] },
+];
+
+function CountUp({ value, suffix = '' }: { value: number; suffix?: string }) {
+  const v = useCountUp(value);
+  return (
+    <>
+      {v.toLocaleString('en-IN')}
+      {suffix}
+    </>
+  );
+}
+
+function Overview({ q }: { q: ReturnType<typeof useOpsSummaryQuery> }) {
+  const productLines = useProductLines();
+  const tiersQuery = usePartnerTiersQuery(true);
+
+  if (q.isPending)
+    return (
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <Skeleton key={i} className="h-24 rounded-2xl" />
+          ))}
+        </div>
+        <Skeleton className="h-72 w-full rounded-2xl" />
+      </div>
+    );
   if (q.isError) return <ErrorBox message={q.error.message} />;
   const d = q.data;
-  const tiles = [
-    { label: 'Raised', value: d.totals.created.toLocaleString('en-IN') },
-    { label: 'Completed', value: d.totals.completed.toLocaleString('en-IN') },
-    { label: 'Completed within SLA', value: d.totals.slaMetPct === null ? '—' : `${d.totals.slaMetPct}%` },
-    { label: 'Average time to complete', value: fmtMinutes(d.totals.avgCompleteMinutes) },
-    { label: 'Average rating', value: d.totals.avgRating === null ? '—' : `${d.totals.avgRating} ★ (${d.totals.ratedCount})` },
-    { label: 'Complaints', value: d.totals.complaints.toLocaleString('en-IN') },
-    { label: 'Cancelled', value: d.totals.cancelled.toLocaleString('en-IN') },
+
+  const statusCount = new Map(d.byStatus.map((s) => [s.status, s.count]));
+  const statusParts: Part[] = STATUS_BUCKETS.map((b, i) => ({
+    key: b.key,
+    label: b.label,
+    value: b.statuses.reduce((sum, st) => sum + (statusCount.get(st) ?? 0), 0),
+    color: VIZ[i],
+  }));
+
+  // Tier colour follows the tier (fixed order of known tiers), never its rank in this period.
+  const knownTiers = Array.from(new Set([...(tiersQuery.data?.map((t) => t.code) ?? []), ...d.byTier.map((t) => t.tier)]))
+    .filter((t) => t !== 'UNASSIGNED')
+    .sort();
+  const tierCount = new Map(d.byTier.map((t) => [t.tier, t.count]));
+  const tierSlots = knownTiers.slice(0, 4);
+  const otherTiers = knownTiers.slice(4).reduce((s, t) => s + (tierCount.get(t) ?? 0), 0);
+  const tierParts: Part[] = [
+    ...tierSlots.map((t, i) => ({ key: t, label: `Tier ${t}`, value: tierCount.get(t) ?? 0, color: VIZ[i] })),
+    ...(otherTiers ? [{ key: 'OTHER', label: 'Other tiers', value: otherTiers, color: VIZ[4] }] : []),
+    { key: 'UNASSIGNED', label: 'No partner yet', value: tierCount.get('UNASSIGNED') ?? 0, color: VIZ[5] },
   ];
+
+  const productRows = d.byProduct.map((p) => ({
+    key: p.code,
+    label: productLines.label(p.code),
+    value: p.created,
+    hint: `${p.completed.toLocaleString('en-IN')} completed`,
+  }));
+  const ratingRows = d.ratings.map((r) => ({ key: String(r.stars), label: `${r.stars} ★`, value: r.count }));
+  const stateRows = d.byState.slice(0, 10).map((s) => ({
+    key: s.state,
+    label: s.state,
+    value: s.created,
+    hint: `${s.open} open now · ${s.breached} SLA missed`,
+  }));
+  const rated = d.ratings.reduce((s, r) => s + r.count, 0);
+
   return (
     <div className="space-y-5">
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7" aria-label="Period totals">
-        {tiles.map((t) => (
-          <div key={t.label} className="at-card rounded-2xl p-3.5">
-            <div className="text-[11px] font-semibold text-ink-500">{t.label}</div>
-            <div className="mt-1 text-xl font-extrabold tabular-nums text-ink-950">{t.value}</div>
-          </div>
-        ))}
-      </section>
-      <TrendChart d={d} />
+      <StatTiles
+        items={[
+          { key: 'raised', label: 'Raised', value: <CountUp value={d.totals.created} />, hint: `${d.totals.cancelled} cancelled`, icon: Inbox, tone: 'navy' },
+          { key: 'done', label: 'Completed', value: <CountUp value={d.totals.completed} />, hint: d.totals.created ? `${Math.round((d.totals.completed / d.totals.created) * 100)}% of raised` : undefined, icon: CheckCircle2, tone: 'green' },
+          { key: 'sla', label: 'Within SLA', value: d.totals.slaMetPct === null ? '—' : <CountUp value={Math.round(d.totals.slaMetPct)} suffix="%" />, hint: 'Of completed requests', icon: Timer, tone: 'teal' },
+          { key: 'time', label: 'Avg time to finish', value: fmtMinutes(d.totals.avgCompleteMinutes), hint: 'Raised → completed', icon: Clock3, tone: 'ink' },
+          { key: 'rating', label: 'Avg rating', value: d.totals.avgRating === null ? '—' : `${d.totals.avgRating} ★`, hint: `${d.totals.ratedCount} ratings`, icon: Star, tone: 'orange' },
+          { key: 'complaints', label: 'Complaints', value: <CountUp value={d.totals.complaints} />, hint: 'Raised in the period', icon: MessageSquareWarning, tone: 'red' },
+        ]}
+      />
+
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-        <section className="at-card rounded-2xl p-5 xl:col-span-4">
-          <h2 className="text-sm font-bold text-ink-950">By priority</h2>
-          <table className="mt-3 w-full text-xs">
-            <thead className="text-left text-[11px] text-ink-500">
-              <tr>
-                <th className="py-1.5 font-semibold">Priority</th>
-                <th className="py-1.5 text-right font-semibold">Raised</th>
-                <th className="py-1.5 text-right font-semibold">SLA missed</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {d.byPriority.map((p) => (
-                <tr key={p.priority}>
-                  <td className="py-2"><PriorityBadge priority={p.priority} /></td>
-                  <td className="py-2 text-right tabular-nums text-ink-950">{p.created}</td>
-                  <td className={`py-2 text-right tabular-nums ${p.breached ? 'font-bold text-signalRed-700' : 'text-ink-700'}`}>
-                    {p.breached}
-                    {p.created > 0 && <span className="ml-1 font-normal text-ink-500">({Math.round((p.breached / p.created) * 100)}%)</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-        <section className="at-card rounded-2xl p-5 xl:col-span-8">
-          <h2 className="text-sm font-bold text-ink-950">By state</h2>
-          {d.byState.length === 0 ? (
-            <p className="mt-3 text-xs text-ink-500">No requests in this period.</p>
+        <ChartCard
+          className="xl:col-span-8"
+          title="Raised and completed per day"
+          subtitle={`Last ${d.days} days · hover a day for its numbers`}
+          icon={TrendingUp}
+          aside={<Legend items={[{ label: 'Raised', color: VIZ[0] }, { label: 'Completed', color: VIZ[2] }]} />}
+          table={<SimpleTable head={['Day', 'Raised', 'Completed']} rows={d.daily.map((x) => [x.date, x.created, x.completed])} />}
+        >
+          <AreaTrend
+            data={d.daily.map((x) => ({ key: x.date, label: shortDay(x.date), values: [x.created, x.completed] }))}
+            series={[
+              { name: 'Raised', color: VIZ[0] },
+              { name: 'Completed', color: VIZ[2] },
+            ]}
+            height={360}
+          />
+        </ChartCard>
+        <ChartCard
+          className="xl:col-span-4"
+          title="Where requests stand now"
+          subtitle="Requests raised in this period, by current stage"
+          icon={PieChart}
+          table={<SimpleTable head={['Stage', 'Requests']} rows={statusParts.map((p) => [p.label, p.value])} />}
+        >
+          <Donut parts={statusParts} centerLabel="requests raised" />
+        </ChartCard>
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-12">
+        <ChartCard
+          className="xl:col-span-4"
+          title="Requests by product"
+          subtitle="Raised in the period, most first"
+          icon={Boxes}
+          table={<SimpleTable head={['Product', 'Raised', 'Completed']} rows={d.byProduct.map((p) => [productLines.label(p.code), p.created, p.completed])} />}
+        >
+          <RankedBars rows={productRows} />
+        </ChartCard>
+        <ChartCard
+          className="xl:col-span-4"
+          title="Requests by partner tier"
+          subtitle="Tier of the partner each request went to"
+          icon={Layers}
+          table={<SimpleTable head={['Tier', 'Requests']} rows={tierParts.map((p) => [p.label, p.value])} />}
+        >
+          <Donut parts={tierParts} centerLabel="requests" size={160} />
+        </ChartCard>
+        <ChartCard
+          className="lg:col-span-2 xl:col-span-4"
+          title="Customer ratings"
+          subtitle={rated ? `${rated} ratings · average ${d.totals.avgRating ?? '—'} ★` : 'No ratings yet in this period'}
+          icon={Star}
+          table={<SimpleTable head={['Stars', 'Ratings']} rows={d.ratings.map((r) => [`${r.stars} ★`, r.count])} />}
+        >
+          <ColumnBars rows={ratingRows} color={VIZ[3]} />
+        </ChartCard>
+      </div>
+
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <ChartCard
+          className="xl:col-span-5"
+          title="SLA by priority"
+          subtitle="Raised in the period: on time vs SLA missed"
+          icon={AlertTriangle}
+          table={<SimpleTable head={['Priority', 'Raised', 'SLA missed']} rows={d.byPriority.map((p) => [p.priority, p.created, p.breached])} />}
+        >
+          <SplitRows
+            parts={[
+              { name: 'On time', color: VIZ[0] },
+              { name: 'SLA missed', color: VIZ_CRITICAL },
+            ]}
+            rows={d.byPriority.map((p) => ({
+              key: p.priority,
+              tipLabel: `${p.priority} priority`,
+              label: <PriorityBadge priority={p.priority} />,
+              values: [Math.max(0, p.created - p.breached), p.breached],
+            }))}
+          />
+        </ChartCard>
+        <ChartCard className="xl:col-span-7" title="Busiest partners" subtitle="Requests they got in the period, with completion and rating" icon={Building2}>
+          {d.topPartners.length === 0 ? (
+            <p className="text-xs text-ink-500">No partner had requests in this period.</p>
           ) : (
-            <div className="mt-3 max-h-[320px] overflow-auto">
-              <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-canvas-card text-left text-[11px] text-ink-500">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[520px] text-xs">
+                <thead className="text-left text-[11px] text-ink-500">
                   <tr>
-                    <th className="py-1.5 font-semibold">State</th>
-                    <th className="py-1.5 text-right font-semibold">Open now</th>
-                    <th className="py-1.5 text-right font-semibold">Raised</th>
+                    <th className="py-1.5 font-semibold">Partner</th>
+                    <th className="py-1.5 text-right font-semibold">Got</th>
+                    <th className="py-1.5 font-semibold">Completed</th>
                     <th className="py-1.5 text-right font-semibold">SLA missed</th>
+                    <th className="py-1.5 text-right font-semibold">Rating</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {d.byState.map((s) => (
-                    <tr key={s.state}>
-                      <td className="py-2 font-semibold text-ink-950">{s.state}</td>
-                      <td className="py-2 text-right tabular-nums text-ink-950">{s.open}</td>
-                      <td className="py-2 text-right tabular-nums text-ink-700">{s.created}</td>
-                      <td className={`py-2 text-right tabular-nums ${s.breached ? 'font-bold text-signalRed-700' : 'text-ink-700'}`}>{s.breached}</td>
-                    </tr>
-                  ))}
+                  {d.topPartners.map((p, i) => {
+                    const pct = p.assigned ? Math.min(100, Math.round((p.completed / p.assigned) * 100)) : 0;
+                    return (
+                      <tr key={p.partnerId}>
+                        <td className="py-2.5">
+                          <Link href={`/partners/${p.partnerId}`} className="font-bold text-ink-950 hover:underline">
+                            {p.name}
+                          </Link>
+                          <div className="text-[11px] text-ink-500">Tier {p.tier}</div>
+                        </td>
+                        <td className="py-2.5 text-right font-bold tabular-nums text-ink-950">{p.assigned}</td>
+                        <td className="py-2.5 pl-4">
+                          <div className="flex items-center gap-2">
+                            <div className="h-1.5 w-24 overflow-hidden rounded-full bg-canvas-well">
+                              <div className="bar-grow-x h-full rounded-full" style={{ width: `${pct}%`, background: VIZ[2], animationDelay: `${i * 60}ms` }} />
+                            </div>
+                            <span className="tabular-nums text-ink-700">
+                              {p.completed} <span className="text-ink-400">({pct}%)</span>
+                            </span>
+                          </div>
+                        </td>
+                        <td className={`py-2.5 text-right tabular-nums ${p.breached ? 'font-bold text-signalRed-700' : 'text-ink-500'}`}>{p.breached}</td>
+                        <td className="py-2.5 text-right tabular-nums text-ink-700">{p.avgRating === null ? '—' : `${p.avgRating} ★`}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
-        </section>
+        </ChartCard>
       </div>
+
+      <ChartCard
+        title="Requests by state"
+        subtitle="Top 10 states by requests raised in the period · hover for open and SLA missed"
+        icon={MapPinned}
+        table={<SimpleTable head={['State', 'Open now', 'Raised', 'SLA missed']} rows={d.byState.map((s) => [s.state, s.open, s.created, s.breached])} />}
+      >
+        <RankedBars rows={stateRows} color={VIZ[0]} emptyText="No requests in this period." />
+      </ChartCard>
     </div>
   );
 }
 
-/** Daily raised vs completed, as paired bars (SVG, no chart library). */
-function TrendChart({ d }: { d: OpsDashboardDto }) {
-  const max = Math.max(1, ...d.daily.map((x) => Math.max(x.created, x.completed)));
-  const W = 900;
-  const H = 180;
-  const step = W / d.daily.length;
-  const bar = Math.max(2, Math.min(14, step / 2 - 2));
-  const labelEvery = Math.ceil(d.daily.length / 10);
-  return (
-    <section className="at-card rounded-2xl p-5" aria-labelledby="trend-title">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="trend-title" className="text-sm font-bold text-ink-950">Raised and completed per day</h2>
-        <div className="flex gap-3 text-[11px] text-ink-500">
-          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-navy-700" /> Raised</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-tealBrand-600" /> Completed</span>
-        </div>
-      </div>
-      <svg viewBox={`0 0 ${W} ${H + 22}`} className="mt-3 h-auto w-full" role="img" aria-label={`Daily raised and completed requests over ${d.days} days`}>
-        <line x1={0} x2={W} y1={H} y2={H} className="stroke-line" />
-        {d.daily.map((x, i) => {
-          const cx = i * step + step / 2;
-          const h1 = (x.created / max) * (H - 8);
-          const h2 = (x.completed / max) * (H - 8);
-          return (
-            <g key={x.date}>
-              <title>{`${x.date}: ${x.created} raised, ${x.completed} completed`}</title>
-              <rect x={cx - bar - 1} y={H - h1} width={bar} height={h1} rx={2} className="fill-navy-700" />
-              <rect x={cx + 1} y={H - h2} width={bar} height={h2} rx={2} className="fill-tealBrand-600" />
-              {i % labelEvery === 0 && (
-                <text x={cx} y={H + 15} textAnchor="middle" className="fill-ink-500 text-[10px]">
-                  {x.date.slice(5)}
-                </text>
-              )}
-            </g>
-          );
-        })}
-      </svg>
-    </section>
-  );
+function shortDay(iso: string): string {
+  const [, m, day] = iso.split('-');
+  const month = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m) - 1] ?? m;
+  return `${Number(day)} ${month}`;
 }
 
 function Gaps({ days, enabled }: { days: number; enabled: boolean }) {

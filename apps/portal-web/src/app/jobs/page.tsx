@@ -8,17 +8,17 @@ import {
   ENGINEER_DONE_STATUSES,
   ENGINEER_STATUS_LABELS,
   PREFERRED_SLOT_LABELS,
-  PRODUCT_LINES,
   type ProductLine,
   type EngineerJobSummary,
 } from '@anexticket/shared';
 import { PortalShell } from '@/components/portal-shell';
-import { EmptyState, ErrorNote, formatDate, PriorityChip, PRODUCT_LINE_META, ProductIcon, SlaChip, StatusChip, timeAgo } from '@/components/portal-ui';
+import { EmptyState, ErrorNote, formatDate, PriorityChip, ProductIcon, SlaChip, StatusChip, timeAgo } from '@/components/portal-ui';
 import { Skeleton } from '@/components/skeleton';
 import { useAuth } from '@/lib/auth-context';
 import { isRetryable, type JobListFilter, useMyJobs } from '@/lib/engineer-api';
 import { listCachedJobs } from '@/lib/offline-outbox';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
+import { useProductLines } from '@/lib/product-lines';
 
 /** Phase 4f: without signal, the jobs opened on this phone before (newest first). */
 function useSavedJobs(enabled: boolean, tab: JobListFilter): EngineerJobSummary[] | null {
@@ -63,6 +63,7 @@ export default function JobsPage() {
 }
 
 function JobList() {
+  const productLines = useProductLines();
   const { user } = useAuth();
   const [tab, setTab] = useState<JobListFilter>('ACTIVE');
   const [page, setPage] = useState(1);
@@ -126,9 +127,9 @@ function JobList() {
           className="input-light min-h-[44px] text-sm"
         >
           <option value="">All products</option>
-          {PRODUCT_LINES.map((p) => (
+          {productLines.codes.map((p) => (
             <option key={p} value={p}>
-              {PRODUCT_LINE_META[p].label}
+              {productLines.label(p)}
             </option>
           ))}
         </select>

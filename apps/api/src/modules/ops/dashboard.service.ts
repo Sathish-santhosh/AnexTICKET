@@ -51,7 +51,7 @@ export class OpsDashboardService {
     const { from, to } = this.range(days, now);
     const breached = breachedSql(now);
     // The four aggregates are independent: run them concurrently.
-    const [[totalsRow], daily, prio, states] = await Promise.all([
+    const [[totalsRow], daily, prio, states, statusRows, productRows, tierRows, ratingRows, partnerRows] = await Promise.all([
       this.prisma.$queryRaw<Array<Record<string, unknown>>>`
       SELECT
         (SELECT COUNT(*) FROM tickets t WHERE t.created_at >= ${from})::int AS created,
@@ -101,7 +101,43 @@ export class OpsDashboardService {
        WHERE t.created_at >= ${from} OR t.status::text = ANY(${OPEN})
        GROUP BY s.state
        ORDER BY open DESC, created DESC, s.state`,
+
+      this.prisma.$queryRaw<Array<{ status: string; count: number }>>`
+      SELECT t.status::text AS status, COUNT(*)::int AS count
+        FROM tickets t WHERE t.created_at >= ${from}
+       GROUP BY 1 ORDER BY 2 DESC`,
+
+      this.prisma.$queryRaw<Array<{ code: string; created: number; completed: number }>>`
+      SELECT sc.code, COUNT(*) FILTER (WHERE t.created_at >= ${from})::int AS created,
+             COUNT(*) FILTER (WHERE t.completed_at >= ${from})::int AS completed
+        FROM tickets t JOIN service_categories sc ON sc.id = t.service_category_id
+       WHERE t.created_at >= ${from} OR t.completed_at >= ${from}
+       GROUP BY sc.code ORDER BY 2 DESC`,
+
+      this.prisma.$queryRaw<Array<{ tier: string; count: number }>>`
+      SELECT COALESCE(p.tier, 'UNASSIGNED') AS tier, COUNT(*)::int AS count
+        FROM tickets t LEFT JOIN partners p ON p.id = t.partner_id
+       WHERE t.created_at >= ${from}
+       GROUP BY 1 ORDER BY 1`,
+
+      this.prisma.$queryRaw<Array<{ stars: number; count: number }>>`
+      SELECT t.rating_stars::int AS stars, COUNT(*)::int AS count
+        FROM tickets t WHERE t.rated_at >= ${from} AND t.rating_stars IS NOT NULL
+       GROUP BY 1`,
+
+      this.prisma.$queryRaw<Array<{ partner_id: string; name: string; tier: string; assigned: number; completed: number; breached: number; avg_rating: number | null }>>`
+      SELECT p.id AS partner_id, p.legal_name AS name, p.tier,
+             COUNT(*) FILTER (WHERE t.created_at >= ${from})::int AS assigned,
+             COUNT(*) FILTER (WHERE t.completed_at >= ${from})::int AS completed,
+             COUNT(*) FILTER (WHERE t.created_at >= ${from} AND ${breached})::int AS breached,
+             AVG(t.rating_stars) FILTER (WHERE t.rated_at >= ${from})::float8 AS avg_rating
+        FROM tickets t JOIN partners p ON p.id = t.partner_id
+       WHERE t.created_at >= ${from} OR t.completed_at >= ${from}
+       GROUP BY p.id, p.legal_name, p.tier
+       ORDER BY assigned DESC, completed DESC
+       LIMIT 8`,
     ]);
+    const ratingMap = new Map(ratingRows.map((r) => [num(r.stars), num(r.count)]));
 
     const slaTracked = num(totalsRow.sla_tracked);
     const byPrio = new Map(prio.map((p) => [p.priority, p]));
@@ -126,6 +162,19 @@ export class OpsDashboardService {
         breached: num(byPrio.get(p)?.breached),
       })),
       byState: states.map((s) => ({ state: s.state, open: num(s.open), created: num(s.created), breached: num(s.breached) })),
+      byStatus: statusRows.map((r) => ({ status: r.status, count: num(r.count) })),
+      byProduct: productRows.map((r) => ({ code: r.code, created: num(r.created), completed: num(r.completed) })),
+      byTier: tierRows.map((r) => ({ tier: r.tier, count: num(r.count) })),
+      ratings: [1, 2, 3, 4, 5].map((stars) => ({ stars, count: ratingMap.get(stars) ?? 0 })),
+      topPartners: partnerRows.map((r) => ({
+        partnerId: r.partner_id,
+        name: r.name,
+        tier: r.tier,
+        assigned: num(r.assigned),
+        completed: num(r.completed),
+        breached: num(r.breached),
+        avgRating: round1(numOrNull(r.avg_rating)),
+      })),
     };
   }
 

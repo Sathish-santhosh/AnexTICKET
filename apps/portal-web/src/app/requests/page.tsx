@@ -3,12 +3,13 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, MapPin, Plus, Search } from 'lucide-react';
-import { PREFERRED_SLOT_LABELS, PRODUCT_LINES, type ProductLine } from '@anexticket/shared';
+import { PREFERRED_SLOT_LABELS, type ProductLine } from '@anexticket/shared';
 import { PortalShell } from '@/components/portal-shell';
-import { EmptyState, ErrorNote, formatDate, PriorityChip, PRODUCT_LINE_META, ProductIcon, StatusChip, timeAgo } from '@/components/portal-ui';
+import { EmptyState, ErrorNote, formatDate, PriorityChip, ProductIcon, StatusChip, timeAgo } from '@/components/portal-ui';
 import { Skeleton } from '@/components/skeleton';
 import { useCustomerSites, useMyTickets, type TicketListFilter } from '@/lib/customer-api';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
+import { useProductLines } from '@/lib/product-lines';
 
 const FILTERS: Array<{ value: TicketListFilter; label: string }> = [
   { value: 'OPEN', label: 'Open' },
@@ -19,6 +20,7 @@ const FILTERS: Array<{ value: TicketListFilter; label: string }> = [
 const PAGE_SIZE = 10;
 
 export default function RequestsPage() {
+  const productLines = useProductLines();
   const [filter, setFilter] = useState<TicketListFilter>('OPEN');
   const [page, setPage] = useState(1);
   const [qInput, setQInput] = useState('');
@@ -81,9 +83,9 @@ export default function RequestsPage() {
           </div>
           <select aria-label="Product" value={productLine} onChange={(e) => setProductLine(e.target.value as ProductLine | '')} className="input-light min-h-[44px] text-sm">
             <option value="">All products</option>
-            {PRODUCT_LINES.map((p) => (
+            {productLines.codes.map((p) => (
               <option key={p} value={p}>
-                {PRODUCT_LINE_META[p].label}
+                {productLines.label(p)}
               </option>
             ))}
           </select>

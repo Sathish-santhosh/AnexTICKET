@@ -15,11 +15,12 @@ import {
 import { CoverageSearch } from '@/components/coverage-search';
 import { EngineerHome } from '@/components/engineer-home';
 import { PortalShell } from '@/components/portal-shell';
-import { EmptyState, ErrorNote, ProductIcon, PRODUCT_LINE_META, StatusChip, timeAgo } from '@/components/portal-ui';
+import { EmptyState, ErrorNote, ProductIcon, StatusChip, timeAgo } from '@/components/portal-ui';
 import { Skeleton } from '@/components/skeleton';
 import { useAuth } from '@/lib/auth-context';
 import { useCustomerDevices, useCustomerSites, useMyTickets } from '@/lib/customer-api';
 import { useRootBackGuard } from '@/lib/use-root-back-guard';
+import { useProductLines } from '@/lib/product-lines';
 
 export default function PortalDashboardPage() {
   const { user, loading, roleHint } = useAuth();
@@ -51,6 +52,7 @@ export default function PortalDashboardPage() {
    --------------------------------------------------------------------------- */
 
 function CustomerHome({ enabled, fullName }: { enabled: boolean; fullName?: string }) {
+  const productLines = useProductLines();
   const open = useMyTickets('OPEN', 1, 5, enabled);
   const recent = useMyTickets('ALL', 1, 5, enabled);
   const sites = useCustomerSites(enabled);
@@ -225,10 +227,10 @@ function CustomerHome({ enabled, fullName }: { enabled: boolean; fullName?: stri
             )}
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
-            {(Object.keys(PRODUCT_LINE_META) as Array<keyof typeof PRODUCT_LINE_META>).map((line) => (
+            {productLines.codes.map((line) => (
               <div key={line} className="flex items-center gap-2 rounded-xl bg-canvas-muted p-2">
                 <ProductIcon line={line} size="sm" />
-                <span className="text-[11px] font-semibold leading-tight text-ink-700">{PRODUCT_LINE_META[line].label}</span>
+                <span className="text-[11px] font-semibold leading-tight text-ink-700">{productLines.label(line)}</span>
               </div>
             ))}
           </div>

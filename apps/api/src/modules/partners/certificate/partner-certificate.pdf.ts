@@ -126,7 +126,7 @@ export async function buildPartnerCertificatePdf(data: CertificatePdfData, ident
   centered(page, 'is an Authorized Service Partner of AnexSECURE for the installation, service and', y, regular, 12, INK);
   centered(page, 'maintenance of the following product lines:', y - 17, regular, 12, INK);
   y -= 46;
-  const lines = wrapItems(data.productLines.map(productLineLabel), '   \u2022   ', bold, 12.5, width - 180);
+  const lines = wrapItems(data.productLines.map((code) => productLineLabel(code)), '   \u2022   ', bold, 12.5, width - 180);
   for (const line of lines) {
     centered(page, line, y, bold, 12.5, NAVY);
     y -= 18;

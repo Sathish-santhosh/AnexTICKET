@@ -119,13 +119,13 @@ function CustomerProfilePage() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Full name" required error={errors.fullName}>
-                {(p) => <input {...p} className="input-light" value={form.fullName} onChange={(e) => set('fullName', e.target.value)} maxLength={150} />}
+                {(p) => <input placeholder="Your full name" {...p} className="input-light" value={form.fullName} onChange={(e) => set('fullName', e.target.value)} maxLength={150} />}
               </Field>
               <Field label="Email" error={errors.email} hint="Request updates are emailed here">
                 {(p) => (
                   <div className="relative">
                     <Mail className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-ink-400" aria-hidden="true" />
-                    <input
+                    <input placeholder="e.g. you@company.in"
                       {...p}
                       type="email"
                       autoComplete="email"
@@ -152,11 +152,11 @@ function CustomerProfilePage() {
             {profile.data.accountType === 'BUSINESS' && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Company name" error={errors.companyName}>
-                  {(p) => <input {...p} className="input-light" value={form.companyName} onChange={(e) => set('companyName', e.target.value)} maxLength={200} />}
+                  {(p) => <input placeholder="Company name (optional)" {...p} className="input-light" value={form.companyName} onChange={(e) => set('companyName', e.target.value)} maxLength={200} />}
                 </Field>
                 <Field label="GSTIN" error={errors.gstin} hint="Optional · 15 characters">
                   {(p) => (
-                    <input
+                    <input placeholder="e.g. 33ABCDE1234F1Z5"
                       {...p}
                       className="input-light font-mono uppercase"
                       value={form.gstin}
@@ -174,14 +174,14 @@ function CustomerProfilePage() {
                 <div className="sm:col-span-2">
                   <Field label="Address" required error={errors.addressLine}>
                     {(p) => (
-                      <textarea {...p} rows={2} className="input-light resize-none" value={form.addressLine} onChange={(e) => set('addressLine', e.target.value)} maxLength={300} />
+                      <textarea placeholder="House / building, street, area" {...p} rows={2} className="input-light resize-none" value={form.addressLine} onChange={(e) => set('addressLine', e.target.value)} maxLength={300} />
                     )}
                   </Field>
                 </div>
                 <Field label="Pincode" required error={errors.pincode}>
                   {(p) => (
                     <div>
-                      <input
+                      <input placeholder="6-digit PIN code"
                         {...p}
                         inputMode="numeric"
                         maxLength={6}
@@ -202,10 +202,10 @@ function CustomerProfilePage() {
                   )}
                 </Field>
                 <Field label="City" required error={errors.city}>
-                  {(p) => <input {...p} className="input-light" value={form.city} onChange={(e) => set('city', e.target.value)} maxLength={100} />}
+                  {(p) => <input placeholder="e.g. Chennai" {...p} className="input-light" value={form.city} onChange={(e) => set('city', e.target.value)} maxLength={100} />}
                 </Field>
                 <Field label="State" required error={errors.state}>
-                  {(p) => <input {...p} className="input-light" value={form.state} onChange={(e) => set('state', e.target.value)} maxLength={100} />}
+                  {(p) => <input placeholder="e.g. Tamil Nadu" {...p} className="input-light" value={form.state} onChange={(e) => set('state', e.target.value)} maxLength={100} />}
                 </Field>
               </div>
             </div>

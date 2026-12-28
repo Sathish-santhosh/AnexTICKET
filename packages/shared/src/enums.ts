@@ -115,13 +115,18 @@ export const CUSTOMER_STATUS_LABELS: Record<TicketStatus, string> = {
 };
 
 /**
- * Product lines AnexSECURE supports. CCTV = surveillance, IAS = intrusion alarm,
- * ACS = access control & time attendance, AFAS = automatic fire alarm.
+ * Built-in product lines, seeded into `service_categories`. Admins can add, rename,
+ * deactivate or delete lines at runtime (Settings → Products), so treat this list as
+ * the default catalogue and read the live list from the API wherever users pick one.
+ * CCTV = surveillance, IAS = intrusion alarm, ACS = access control & time attendance,
+ * AFAS = automatic fire alarm.
  */
 export const PRODUCT_LINES = ['CCTV', 'IAS', 'ACS', 'AFAS'] as const;
-export type ProductLine = (typeof PRODUCT_LINES)[number];
+export type BuiltInProductLine = (typeof PRODUCT_LINES)[number];
+/** Any product-line code: one of the built-ins or one an admin added. */
+export type ProductLine = string;
 
-export const PRODUCT_LINE_LABELS: Record<ProductLine, string> = {
+export const PRODUCT_LINE_LABELS: Record<string, string> = {
   CCTV: 'CCTV & Surveillance',
   IAS: 'Intrusion Alarm System',
   ACS: 'Access Control & Time Attendance',
@@ -129,7 +134,7 @@ export const PRODUCT_LINE_LABELS: Record<ProductLine, string> = {
 };
 
 /** Compact names for chips and filters, e.g. "Fire Alarm (AFAS)". */
-export const PRODUCT_LINE_SHORT_LABELS: Record<ProductLine, string> = {
+export const PRODUCT_LINE_SHORT_LABELS: Record<string, string> = {
   CCTV: 'CCTV',
   IAS: 'Intrusion Alarm (IAS)',
   ACS: 'Access Control (ACS)',
@@ -146,15 +151,41 @@ export const RETIRED_PRODUCT_LINE_LABELS: Record<string, string> = {
   OT_SHIELD: 'OT Shield (retired)',
 };
 
-export function isProductLine(code: string | null | undefined): code is ProductLine {
+/** One product line as the live catalogue returns it. */
+export interface ProductLineOption {
+  code: string;
+  name: string;
+  shortName: string;
+  description: string | null;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+/** True for the four built-in codes only; use the live catalogue for admin-added lines. */
+export function isBuiltInProductLine(code: string | null | undefined): code is BuiltInProductLine {
   return !!code && (PRODUCT_LINES as readonly string[]).includes(code);
 }
 
-/** Display name for any product-line code, including retired ones from old records. */
-export function productLineLabel(code: string | null | undefined): string {
+/**
+ * Kept for older call sites: means "is a built-in line". Prefer
+ * `isBuiltInProductLine` or a lookup in the live catalogue.
+ */
+export const isProductLine = isBuiltInProductLine;
+
+/** Display name for any product-line code. Pass the live catalogue to cover admin-added lines. */
+export function productLineLabel(code: string | null | undefined, catalog?: readonly ProductLineOption[]): string {
   if (!code) return 'Unknown';
-  if (isProductLine(code)) return PRODUCT_LINE_LABELS[code];
-  return RETIRED_PRODUCT_LINE_LABELS[code] ?? code.replace(/_/g, ' ');
+  const live = catalog?.find((l) => l.code === code);
+  if (live) return live.name;
+  return PRODUCT_LINE_LABELS[code] ?? RETIRED_PRODUCT_LINE_LABELS[code] ?? code.replace(/_/g, ' ');
+}
+
+/** Short chip label for any product-line code. */
+export function productLineShortLabel(code: string | null | undefined, catalog?: readonly ProductLineOption[]): string {
+  if (!code) return 'Unknown';
+  const live = catalog?.find((l) => l.code === code);
+  if (live) return live.shortName || live.name;
+  return PRODUCT_LINE_SHORT_LABELS[code] ?? RETIRED_PRODUCT_LINE_LABELS[code] ?? code.replace(/_/g, ' ');
 }
 
 export const PRIORITIES = ['CRITICAL', 'HIGH', 'NORMAL', 'LOW'] as const;
@@ -172,8 +203,11 @@ export type PartnerApprovalStatus = (typeof PARTNER_APPROVAL_STATUSES)[number];
 export const PARTNER_STATUSES = ['ACTIVE', 'SUSPENDED', 'INACTIVE'] as const;
 export type PartnerStatus = (typeof PARTNER_STATUSES)[number];
 
+/** Built-in tiers. Admins can add more in Settings → Partner tiers, so read the live list. */
 export const PARTNER_TIERS = ['A', 'B', 'C'] as const;
-export type PartnerTier = (typeof PARTNER_TIERS)[number];
+export type BuiltInPartnerTier = (typeof PARTNER_TIERS)[number];
+/** Any tier code: A, B, C or one an admin added. */
+export type PartnerTier = string;
 
 export const OTP_PURPOSES = ['LOGIN', 'ARRIVAL', 'COMPLETION'] as const;
 export type OtpPurpose = (typeof OTP_PURPOSES)[number];

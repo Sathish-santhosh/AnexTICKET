@@ -8,7 +8,6 @@ import {
   PartnerApprovalStatus,
   PartnerDocumentType,
   PartnerStatus,
-  PartnerTierCode,
   Prisma,
   UserStatus,
   UserType,
@@ -42,6 +41,8 @@ import { newId } from '../../common/utils/uuid';
 import { loadEnv } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { ProductLinesService } from '../catalog/product-lines.service';
+import { DEFAULT_PARTNER_TIER, TiersService } from '../catalog/tiers.service';
 import { GeoService } from '../geo/geo.service';
 import { KYB_PROVIDER, KybProvider } from '../kyb/kyb-provider.interface';
 import { BrevoEmailService } from '../notifications/brevo-email.service';
@@ -95,6 +96,8 @@ export class PartnerOnboardingService {
     private readonly onboardingTokens: OnboardingTokenService,
     private readonly brevoEmail: BrevoEmailService,
     @Inject(KYB_PROVIDER) private readonly kybProvider: KybProvider,
+    private readonly productLines: ProductLinesService,
+    private readonly tiers: TiersService,
   ) {}
 
   private signDocToken<T extends { exp: number }>(claims: T): string {
@@ -322,7 +325,7 @@ export class PartnerOnboardingService {
           teamSize: input.teamSize,
           approvalStatus: PartnerApprovalStatus.DRAFT,
           status: PartnerStatus.ACTIVE,
-          tier: PartnerTierCode.C,
+          tier: DEFAULT_PARTNER_TIER,
           maxOpenTickets: 0,
           maxRadiusKm: input.maxRadiusKm,
           documentsValid: false,
@@ -545,6 +548,8 @@ export class PartnerOnboardingService {
     input: z.infer<typeof completePartnerRegistrationSchema>,
     meta: RequestMeta,
   ): Promise<CompletePartnerRegistrationResponseData> {
+    await this.productLines.assertActive(input.services.map((s) => s.serviceCategoryCode), 'services');
+    await this.tiers.assertRange(input.maxRadiusKm);
     const normalizedEmail = input.email.trim().toLowerCase();
 
     // 1. Validate uniqueness of email, phone, and GSTIN together + role lookup
@@ -726,7 +731,7 @@ export class PartnerOnboardingService {
             teamSize: input.teamSize,
             approvalStatus: PartnerApprovalStatus.PENDING_REVIEW,
             status: PartnerStatus.ACTIVE,
-            tier: PartnerTierCode.C,
+            tier: DEFAULT_PARTNER_TIER,
             maxOpenTickets: 0,
             maxRadiusKm: input.maxRadiusKm,
             documentsValid: false,
@@ -1210,6 +1215,7 @@ export class PartnerOnboardingService {
     input: z.infer<typeof partnerOnboardingProfileSchema>,
     meta: RequestMeta,
   ) {
+    await this.tiers.assertRange(input.maxRadiusKm);
     if (input.gstin) {
       const existingGstin = await this.prisma.partner.findFirst({
         where: { gstin: input.gstin, id: { not: partnerId } },
@@ -1527,6 +1533,7 @@ export class PartnerOnboardingService {
     input: z.infer<typeof partnerServicesUpdateSchema>,
   ) {
     const codes = input.services.map((s) => s.serviceCategoryCode);
+    await this.productLines.assertActive(codes, 'services');
     await this.prisma.$transaction(async (tx) => {
       await tx.partnerService.deleteMany({
         where: { partnerId, serviceCategoryCode: { notIn: codes } },
@@ -1567,6 +1574,7 @@ export class PartnerOnboardingService {
   }
 
   async addCoverage(partnerId: string, input: { pincode: string; radiusKm: number; label?: string }) {
+    await this.tiers.assertRange(input.radiusKm, 'radiusKm');
     const pin = await this.geo.ensureGeocoded(input.pincode);
     const existing = await this.prisma.partnerCoverage.findUnique({
       where: { partnerId_pincode: { partnerId, pincode: input.pincode } },

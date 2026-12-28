@@ -47,14 +47,6 @@ enum PartnerStatus {
   @@map("partner_status")
 }
 
-enum PartnerTierCode {
-  A
-  B
-  C
-
-  @@map("partner_tier_code")
-}
-
 enum OtpPurpose {
   LOGIN
   ARRIVAL
@@ -360,7 +352,8 @@ model Partner {
   approvedAt        DateTime?             @map("approved_at") @db.Timestamptz(6)
   acceptedTermsAt   DateTime?             @map("accepted_terms_at") @db.Timestamptz(6)
   status            PartnerStatus         @default(ACTIVE)
-  tier              PartnerTierCode       @default(C)
+  /// Tier code from partner_tiers (A, B, C or one an admin added).
+  tier              String                @default("C") @db.VarChar(20)
   maxOpenTickets    Int                   @default(5) @map("max_open_tickets")
   maxRadiusKm       Int                   @default(10) @map("max_radius_km")
   openTicketCount   Int                   @default(0) @map("open_ticket_count")
@@ -402,7 +395,7 @@ model PartnerCertificate {
   city              String?         @db.VarChar(100)
   state             String?         @db.VarChar(100)
   serviceCategories String[]        @default([]) @map("service_categories")
-  tier              PartnerTierCode
+  tier              String           @db.VarChar(20)
   issuedAt          DateTime        @map("issued_at") @db.Timestamptz(6)
   validUntil        DateTime        @map("valid_until") @db.Timestamptz(6)
   bucket            String          @db.VarChar(120)
@@ -424,13 +417,15 @@ model PartnerCertificate {
 }
 
 model PartnerTier {
-  code                  PartnerTierCode @id
+  code                  String          @id @db.VarChar(20)
   name                  String          @db.VarChar(80)
   defaultMaxOpenTickets Int             @map("default_max_open_tickets")
   defaultMaxRadiusKm    Int             @map("default_max_radius_km")
   priorityWeight        Int             @map("priority_weight")
   minVerifiedEngineers  Int             @default(1) @map("min_verified_engineers")
   description           String?         @db.VarChar(300)
+  sortOrder             Int             @default(0) @map("sort_order")
+  isActive              Boolean         @default(true) @map("is_active")
   updatedAt             DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("partner_tiers")
@@ -783,6 +778,8 @@ model ServiceCategory {
   id          String   @id @db.Uuid
   code        String   @unique @db.VarChar(60)
   name        String   @db.VarChar(120)
+  /// Compact chip label, e.g. "Fire Alarm (AFAS)"; falls back to name.
+  shortName   String?  @map("short_name") @db.VarChar(40)
   description String?  @db.VarChar(400)
   sortOrder   Int      @default(0) @map("sort_order")
   isActive    Boolean  @default(true) @map("is_active")

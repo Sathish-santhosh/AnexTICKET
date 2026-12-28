@@ -93,6 +93,38 @@ export interface IndiaGeoMapProps {
   /** Extra classes on the outer frame (e.g. h-full inside a flex modal). */
   frameClassName?: string;
   resetSignal?: number;
+  /** Fly to the highlight on its own when part of it is off-screen (default true). Turn off on the
+   *  map the pointer is hovering: moving the map would slide the pin away from the cursor. */
+  autoFit?: boolean;
+  /** Bump to fly to the current highlight (ticket + its nearest partners). */
+  fitSignal?: number;
+  /** Rings take the mouse and show tooltips (default true). Turn off where rings sit over ticket pins. */
+  highlightInteractive?: boolean;
+  /** Short ticket tooltips and no click popup: the full-view side panel shows the details instead. */
+  compact?: boolean;
+  /** A click on empty map (not on a pin). */
+  onBackgroundClick?: () => void;
+}
+
+/** Compact ticket tooltip for the full view (details live in the side panel). */
+function ticketTooltipCompactHtml(t: TicketMapPin): string {
+  const color = PRIORITY_COLOR[t.priority] ?? 'var(--navy-m)';
+  return `
+    <div style="font-size:11px;line-height:1.35;color:var(--ink);max-width:220px;">
+      <div style="display:flex;align-items:center;gap:6px;">
+        <strong style="font-family:var(--font-mono),monospace;font-size:12px;">${escapeHtml(t.ticketNo)}</strong>
+        <span style="background:${color};color:#fff;padding:1px 6px;border-radius:999px;font-size:9px;font-weight:800;">${escapeHtml(t.priority)}</span>
+        ${t.slaBreached ? '<span style="background:var(--red-50);color:var(--red-ink);padding:1px 5px;border-radius:999px;font-size:9px;font-weight:800;">SLA</span>' : ''}
+      </div>
+      <div style="margin-top:2px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(t.issueName)} · ${escapeHtml(t.city)}</div>
+    </div>`;
+}
+
+function highlightBounds(h: MapHighlight): L.LatLngBounds {
+  return L.latLngBounds([
+    L.latLng(h.ticket.latitude, h.ticket.longitude),
+    ...h.partners.map((p) => L.latLng(p.latitude, p.longitude)),
+  ]);
 }
 
 // Stable defaults so parent re-renders (chart hover etc.) do not rebuild every marker.
@@ -112,17 +144,26 @@ export default function IndiaGeoMap({
   heightClass = 'h-[340px] sm:h-[380px]',
   frameClassName = '',
   resetSignal = 0,
+  autoFit = true,
+  fitSignal = 0,
+  highlightInteractive = true,
+  compact = false,
+  onBackgroundClick,
 }: IndiaGeoMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
   const highlightRef = useRef<L.LayerGroup | null>(null);
   const ticketMarkers = useRef(new Map<string, L.Marker>());
-  // Latest callbacks without rebuilding markers when the parent re-renders
+  // Latest callbacks / highlight without rebuilding markers when the parent re-renders
   const hoverRef = useRef(onTicketHover);
   const selectRef = useRef(onTicketSelect);
+  const bgClickRef = useRef(onBackgroundClick);
+  const latestHighlight = useRef(highlight);
   hoverRef.current = onTicketHover;
   selectRef.current = onTicketSelect;
+  bgClickRef.current = onBackgroundClick;
+  latestHighlight.current = highlight;
 
   useEffect(() => {
     const map = mapRef.current;
@@ -183,6 +224,8 @@ export default function IndiaGeoMap({
 
     const layerGroup = L.layerGroup().addTo(map);
     const highlightGroup = L.layerGroup().addTo(map);
+    // Marker clicks do not bubble to the map, so this fires only for empty map
+    map.on('click', () => bgClickRef.current?.());
     mapRef.current = map;
     layerRef.current = layerGroup;
     highlightRef.current = highlightGroup;
@@ -306,17 +349,17 @@ export default function IndiaGeoMap({
           iconAnchor: [size / 2, size / 2],
         });
         const marker = L.marker([t.latitude, t.longitude], { icon, riseOnHover: true })
-          .bindTooltip(ticketCardHtml(t, false), {
+          .bindTooltip(compact ? ticketTooltipCompactHtml(t) : ticketCardHtml(t, false), {
             direction: 'top',
             offset: [0, -(size / 2) - 2],
             className: 'anex-map-tooltip',
             opacity: 1,
           })
-          .bindPopup(ticketCardHtml(t, true), { maxWidth: 300 })
           .on('mouseover', () => hoverRef.current?.(t))
           .on('mouseout', () => hoverRef.current?.(null))
           .on('click', () => selectRef.current?.(t))
           .addTo(layer);
+        if (!compact) marker.bindPopup(ticketCardHtml(t, true), { maxWidth: 300 });
         ticketMarkers.current.set(t.id, marker);
       }
     } else {
@@ -370,7 +413,7 @@ export default function IndiaGeoMap({
           .addTo(layer);
       }
     }
-  }, [variant, partnerPins, customerClusters, ticketPins]);
+  }, [variant, partnerPins, customerClusters, ticketPins, compact]);
 
   // Mark the hovered / pinned ticket on the ticket map
   useEffect(() => {
@@ -398,7 +441,9 @@ export default function IndiaGeoMap({
       const at = L.latLng(p.latitude, p.longitude);
       points.push(at);
       L.polyline([origin, at], { className: 'map-hl-line', weight: 2, dashArray: '5 6', interactive: false }).addTo(group);
-      L.marker(at, {
+      // Non-interactive rings let the pointer pass through to ticket pins underneath
+      // (a ring sitting on the hovered pin would otherwise end the hover and wipe the panel).
+      const ring = L.marker(at, {
         icon: L.divIcon({
           className: 'map-dot-wrapper',
           html: `<div class="map-hl${p.withinRadius ? ' is-in-range' : ''}"><span>${i + 1}</span></div>`,
@@ -407,12 +452,15 @@ export default function IndiaGeoMap({
         }),
         zIndexOffset: 2000 - i,
         keyboard: false,
-      })
-        .bindTooltip(
+        interactive: highlightInteractive,
+      });
+      if (highlightInteractive) {
+        ring.bindTooltip(
           `<b>${i + 1}. ${escapeHtml(p.name)}</b><br/><span style="color:var(--mute)">Tier ${escapeHtml(p.tier)} · ${escapeHtml(p.distanceKm)} km from ${escapeHtml(highlight.ticket.ticketNo)}</span>`,
           { direction: 'top', offset: [0, -14], className: 'anex-map-tooltip', opacity: 1 },
-        )
-        .addTo(group);
+        );
+      }
+      ring.addTo(group);
     });
     L.marker(origin, {
       icon: L.divIcon({
@@ -426,11 +474,20 @@ export default function IndiaGeoMap({
     }).addTo(group);
 
     // Only move the map when part of the group is off-screen (avoids jitter while scanning pins)
+    if (!autoFit) return;
     const view = map.getBounds();
     if (!points.every((pt) => view.contains(pt))) {
       map.flyToBounds(L.latLngBounds(points), { padding: [36, 36], maxZoom: 9, duration: 0.6 });
     }
-  }, [highlight]);
+  }, [highlight, autoFit, highlightInteractive]);
+
+  // Parent asks to frame the current ticket + its nearest partners (click / "Zoom to fit")
+  useEffect(() => {
+    const map = mapRef.current;
+    const h = latestHighlight.current;
+    if (!fitSignal || !map || !h) return;
+    map.flyToBounds(highlightBounds(h), { padding: [48, 48], maxZoom: 10, duration: 0.6 });
+  }, [fitSignal]);
 
   const label =
     variant === 'partner'

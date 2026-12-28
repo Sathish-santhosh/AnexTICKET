@@ -7,7 +7,6 @@ import { ChevronRight, ClipboardList, Download, Search, UserRoundCheck, UserRoun
 import {
   PARTNER_TICKET_FILTERS,
   PREFERRED_SLOT_LABELS,
-  PRODUCT_LINES,
   type PartnerTicketFilter,
   type PartnerTicketSummary,
   type Priority,
@@ -15,6 +14,7 @@ import {
 } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
 import { PriorityBadge, PRODUCT_LABEL, SlaBadge, StatusBadge, formatAge } from '@/components/ticket-ui';
+import { useProductLines } from '@/lib/product-lines';
 import { PartnerComplaintFlag } from '@/components/complaints-ui';
 import { usePartnerSelfDossierQuery } from '@/lib/api-hooks';
 import { useAuth } from '@/lib/auth-context';
@@ -78,6 +78,7 @@ function toCsv(rows: PartnerTicketSummary[]): string {
 }
 
 function PartnerRequestsInner() {
+  const productLines = useProductLines();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -222,9 +223,9 @@ function PartnerRequestsInner() {
               </select>
               <select aria-label="Product" className="input-light text-xs" value={filters.productLine ?? ''} onChange={(e) => setFilter('productLine', e.target.value as ProductLine)}>
                 <option value="">Any product</option>
-                {PRODUCT_LINES.map((p) => (
-                  <option key={p} value={p}>
-                    {PRODUCT_LABEL[p]}
+                {productLines.lines.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.name}
                   </option>
                 ))}
               </select>

@@ -105,7 +105,7 @@ function SettingsBody() {
                 <label htmlFor="set-name" className="mb-1 block text-sm font-semibold text-ink-900">
                   Full name
                 </label>
-                <input
+                <input placeholder="Your full name"
                   id="set-name"
                   className="input-light min-h-[44px] text-sm disabled:opacity-70"
                   value={fullName}

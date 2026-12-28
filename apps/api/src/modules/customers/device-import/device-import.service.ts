@@ -11,15 +11,14 @@ import {
   DeviceImportResult,
   DeviceImportRow,
   DeviceImportRowError,
-  isProductLine,
-  PRODUCT_LINE_LABELS,
-  PRODUCT_LINES,
+  ProductLineOption,
 } from '@anexticket/shared';
 import { AppException } from '../../../common/exceptions/app-exception';
 import { RequestMeta } from '../../../common/types/auth-principal';
 import { newId } from '../../../common/utils/uuid';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
+import { ProductLinesService } from '../../catalog/product-lines.service';
 import { MAX_DEVICES_PER_CUSTOMER } from '../customers.service';
 import { parseCsv } from './csv';
 
@@ -39,6 +38,8 @@ interface Catalog {
   types: Array<{ name: string; productLine: string | null }>;
   brandByKey: Map<string, { id: string; name: string }>;
   brands: string[];
+  /** Active product lines, in display order. */
+  lines: ProductLineOption[];
 }
 
 const TEMPLATE_SHEET = 'Products';
@@ -149,6 +150,7 @@ export class DeviceImportService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly productLines: ProductLinesService,
   ) {}
 
   private async requireCustomerId(userId: string): Promise<string> {
@@ -188,9 +190,11 @@ export class DeviceImportService {
       else if (existing !== 'AMBIGUOUS' && existing.id !== s.id) siteByKey.set(k, 'AMBIGUOUS');
     }
 
-    const lineOrder = (line: string | null) => (line && isProductLine(line) ? PRODUCT_LINES.indexOf(line) : PRODUCT_LINES.length);
+    const lines = await this.productLines.active();
+    const lineCodes = lines.map((l) => l.code);
+    const lineOrder = (line: string | null) => (line && lineCodes.includes(line) ? lineCodes.indexOf(line) : lineCodes.length);
     const types = typeRows
-      .map((t) => ({ id: t.id, code: t.code, name: t.name, productLine: t.serviceCategoryCode && isProductLine(t.serviceCategoryCode) ? t.serviceCategoryCode : null }))
+      .map((t) => ({ id: t.id, code: t.code, name: t.name, productLine: t.serviceCategoryCode && lineCodes.includes(t.serviceCategoryCode) ? t.serviceCategoryCode : null }))
       .sort((a, b) => lineOrder(a.productLine) - lineOrder(b.productLine));
     const typeByKey = new Map<string, { id: string; name: string; productLine: string | null }>();
     for (const t of types) {
@@ -210,6 +214,7 @@ export class DeviceImportService {
       types: types.map((t) => ({ name: t.name, productLine: t.productLine })),
       brandByKey,
       brands: brandRows.map((b) => b.name),
+      lines,
     };
   }
 
@@ -250,7 +255,7 @@ export class DeviceImportService {
       return `${LISTS_SHEET}!$${col}$2:$${col}$${Math.max(2, values.length + 1)}`;
     };
     const siteRange = fill('A', 'Sites', catalog.sites.map((s) => s.display));
-    const categoryRange = fill('B', 'Categories', [...PRODUCT_LINES]);
+    const categoryRange = fill('B', 'Categories', catalog.lines.map((l) => l.code));
     const typeRange = fill('C', 'Device types', catalog.types.map((t) => t.name));
     const brandRange = fill('D', 'Brands', catalog.brands);
 
@@ -293,7 +298,7 @@ export class DeviceImportService {
     help.getRow(1).font = { bold: true };
     for (const c of DEVICE_IMPORT_COLUMNS) help.addRow({ column: c.header, required: c.required ? 'Yes' : 'No', hint: c.hint });
     help.addRow({});
-    help.addRow({ column: 'Categories', hint: PRODUCT_LINES.map((l) => `${l} = ${PRODUCT_LINE_LABELS[l]}`).join('; ') });
+    help.addRow({ column: 'Categories', hint: catalog.lines.map((l) => `${l.code} = ${l.name}`).join('; ') });
     help.addRow({ column: 'Limits', hint: `Up to ${DEVICE_IMPORT_MAX_ROWS} rows per file, file size up to 5 MB. You can also upload this sheet saved as CSV.` });
     help.addRow({ column: 'Duplicates', hint: 'A row whose serial number is already saved at the same site, or repeats an earlier row, is skipped.' });
     help.addRow({ column: 'Errors', hint: 'Rows with errors are skipped; the rest are saved. You can download the skipped rows with reasons.' });
@@ -396,7 +401,9 @@ export class DeviceImportService {
 
       if (v.category) {
         const cat = v.category.trim().toUpperCase();
-        if (!isProductLine(cat)) errors.push({ field: 'category', message: 'Use CCTV, IAS, ACS or AFAS' });
+        if (!catalog.lines.some((l) => l.code === cat)) {
+          errors.push({ field: 'category', message: `Use one of: ${catalog.lines.map((l) => l.code).join(', ')}` });
+        }
         else if (type?.productLine && type.productLine !== cat) {
           errors.push({ field: 'category', message: `${type.name} belongs to ${type.productLine}, not ${cat}` });
         }

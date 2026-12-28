@@ -5,6 +5,7 @@ import { apiRequest } from '@anexticket/api-client';
 import type {
   AcknowledgeComplaintInput,
   AdminComplaintDto,
+  AdminComplaintSummary,
   Paginated,
   ResolveComplaintInput,
 } from '@anexticket/shared';
@@ -17,6 +18,8 @@ export type ComplaintStatusFilter = 'UNRESOLVED' | 'OPEN' | 'ACKNOWLEDGED' | 'RE
 export interface ComplaintFilters {
   status: ComplaintStatusFilter;
   overdue: boolean;
+  q?: string;
+  category?: string;
   page: number;
   pageSize: number;
 }
@@ -36,10 +39,21 @@ export function useAdminComplaintsQuery(filters: ComplaintFilters, enabled = tru
         pageSize: String(filters.pageSize),
       });
       if (filters.overdue) p.set('overdue', 'true');
+      if (filters.q) p.set('q', filters.q);
+      if (filters.category) p.set('category', filters.category);
       return (await apiRequest<Paginated<AdminComplaintDto>>(`/admin/complaints?${p.toString()}`)).data;
     },
     enabled,
     placeholderData: (prev) => prev,
+  });
+}
+
+export function useAdminComplaintSummaryQuery(enabled = true) {
+  return useQuery({
+    queryKey: [...complaintKeys.all, 'summary'] as const,
+    queryFn: async () => (await apiRequest<AdminComplaintSummary>('/admin/complaints/summary')).data,
+    enabled,
+    staleTime: 30_000,
   });
 }
 

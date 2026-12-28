@@ -1,20 +1,16 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { PartnerTierCode, Prisma, PriorityLevel } from '@prisma/client';
+import { Prisma, PriorityLevel } from '@prisma/client';
 import {
   CreateHolidayInput,
   HolidayDto,
   OpsSettingsDto,
   PRIORITIES,
-  PARTNER_TIERS,
-  PartnerTier,
   Priority,
   SETTING_VALUE_SCHEMAS,
   SlaPolicyDto,
   TemplateDto,
-  TierDto,
   UpdateSlaPolicyInput,
   UpdateTemplateInput,
-  UpdateTierInput,
 } from '@anexticket/shared';
 import { AppException } from '../../common/exceptions/app-exception';
 import { RequestMeta } from '../../common/types/auth-principal';
@@ -22,6 +18,8 @@ import { newId } from '../../common/utils/uuid';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { RulesService } from '../rules/rules.service';
+import { ProductLinesService } from '../catalog/product-lines.service';
+import { TiersService } from '../catalog/tiers.service';
 
 /** Rule keys an admin edits from the settings screens. */
 export const EDITABLE_RULE_KEYS = ['ops_rules', 'complaint_rules', 'scorecard_rules', 'ticket_rules'] as const;
@@ -36,21 +34,27 @@ export class OpsSettingsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
     private readonly rules: RulesService,
+    private readonly productLines: ProductLinesService,
+    private readonly tiers: TiersService,
   ) {}
 
   async get(now = new Date()): Promise<OpsSettingsDto> {
     const since = new Date(now.getTime() - HOLIDAY_PAST_DAYS * 24 * 3600 * 1000);
-    const [sla, holidays, tiers, templates, ops, complaints, scorecard, closureWindowHours] = await Promise.all([
+    const [sla, holidays, tiers, templates, ops, complaints, scorecard, closureWindowHours, productLines, serviceRanges] = await Promise.all([
       this.prisma.slaPolicy.findMany(),
       this.prisma.holidayCalendar.findMany({ where: { date: { gte: since } }, orderBy: [{ date: 'asc' }, { stateCode: 'asc' }] }),
-      this.prisma.partnerTier.findMany(),
+      this.tiers.listTiers(),
       this.prisma.notificationTemplate.findMany({ orderBy: [{ code: 'asc' }, { channel: 'asc' }, { language: 'asc' }, { version: 'desc' }] }),
       this.rules.ops(),
       this.rules.complaints(),
       this.rules.scorecard(),
       this.rules.closureWindowHours(),
+      this.productLines.listForAdmin(),
+      this.tiers.listRanges(),
     ]);
     return {
+      productLines,
+      serviceRanges,
       slaPolicies: sla
         .sort((a, b) => PRIORITIES.indexOf(a.priority as Priority) - PRIORITIES.indexOf(b.priority as Priority))
         .map(
@@ -70,19 +74,7 @@ export class OpsSettingsService {
       holidays: holidays.map(
         (h): HolidayDto => ({ id: h.id, date: h.date.toISOString().slice(0, 10), name: h.name, stateCode: h.stateCode }),
       ),
-      tiers: tiers
-        .sort((a, b) => PARTNER_TIERS.indexOf(a.code as PartnerTier) - PARTNER_TIERS.indexOf(b.code as PartnerTier))
-        .map(
-          (t): TierDto => ({
-            code: t.code as PartnerTier,
-            name: t.name,
-            defaultMaxOpenTickets: t.defaultMaxOpenTickets,
-            defaultMaxRadiusKm: t.defaultMaxRadiusKm,
-            priorityWeight: t.priorityWeight,
-            minVerifiedEngineers: t.minVerifiedEngineers,
-            description: t.description,
-          }),
-        ),
+      tiers,
       templates: templates.map(
         (t): TemplateDto => ({
           id: t.id,
@@ -155,15 +147,6 @@ export class OpsSettingsService {
     if (!h) throw new AppException('HOLIDAY_NOT_FOUND', 'Holiday not found', HttpStatus.NOT_FOUND);
     await this.prisma.holidayCalendar.delete({ where: { id } });
     await this.record(userId, meta, 'HOLIDAY_REMOVED', 'holiday', id, { date: h.date.toISOString().slice(0, 10), name: h.name, stateCode: h.stateCode }, null);
-  }
-
-  /** Tier defaults apply to partners approved or re-tiered after the change. */
-  async updateTier(code: PartnerTier, input: UpdateTierInput, userId: string, meta: RequestMeta): Promise<void> {
-    const before = await this.prisma.partnerTier.findUnique({ where: { code: code as PartnerTierCode } });
-    if (!before) throw new AppException('TIER_NOT_FOUND', 'Tier not found', HttpStatus.NOT_FOUND);
-    await this.prisma.partnerTier.update({ where: { code: code as PartnerTierCode }, data: input });
-    const { updatedAt: _u, ...old } = before;
-    await this.record(userId, meta, 'TIER_UPDATED', 'partner_tier', code, old, input);
   }
 
   async updateTemplate(id: string, input: UpdateTemplateInput, userId: string, meta: RequestMeta): Promise<void> {

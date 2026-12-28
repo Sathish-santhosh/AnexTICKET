@@ -7,17 +7,37 @@ import { ReqMeta } from '../../common/decorators/request-meta.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { AuthenticatedPrincipal, RequestMeta } from '../../common/types/auth-principal';
 import { SettingsService } from './settings.service';
+import { ProductLinesService } from '../catalog/product-lines.service';
+import { TiersService } from '../catalog/tiers.service';
 
 @ApiTags('App & Settings')
 @Controller()
 export class SettingsController {
-  constructor(private readonly settingsService: SettingsService) {}
+  constructor(
+    private readonly settingsService: SettingsService,
+    private readonly productLines: ProductLinesService,
+    private readonly tiers: TiersService,
+  ) {}
 
   @Public()
   @Get('app/config')
   @ApiOperation({ summary: 'Public bootstrap config (min versions, support info, feature flags)' })
-  getAppConfig() {
-    return this.settingsService.getAppConfig();
+  async getAppConfig() {
+    return { ...this.settingsService.getAppConfig(), productLines: await this.productLines.activeCodes() };
+  }
+
+  @Public()
+  @Get('catalog/product-lines')
+  @ApiOperation({ summary: 'Active product lines for pickers (sign-up, requests, filters)' })
+  getProductLines() {
+    return this.productLines.active();
+  }
+
+  @Public()
+  @Get('catalog/service-ranges')
+  @ApiOperation({ summary: 'Service range options (km) partners can pick' })
+  getServiceRanges() {
+    return this.tiers.rangeOptions();
   }
 
   @Get('settings/master-data')

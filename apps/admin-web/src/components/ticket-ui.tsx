@@ -14,14 +14,24 @@ import {
   type TicketSlaDto,
   type TicketStatus,
 } from '@anexticket/shared';
+import { liveProductName } from '@/lib/product-lines';
 
 /** Admin wording for service-request status / priority (internal view; customers see softer labels). */
 
 /** Product-line names. Retired codes (old tickets and skills) still resolve to a "(retired)" name. */
-export const PRODUCT_LABEL: Record<ProductLine, string> & Record<string, string | undefined> = {
+const STATIC_PRODUCT_LABELS: Record<string, string> = {
   ...RETIRED_PRODUCT_LINE_LABELS,
   ...PRODUCT_LINE_LABELS,
 };
+
+/**
+ * Display name for any product-line code: admin-added lines (from the live catalogue),
+ * built-ins, then retired codes. Unknown codes read as their code with spaces.
+ */
+export const PRODUCT_LABEL: Record<ProductLine, string> = new Proxy({} as Record<string, string>, {
+  get: (_target, code) =>
+    typeof code === 'string' ? (liveProductName(code) ?? STATIC_PRODUCT_LABELS[code] ?? code.replace(/_/g, ' ')) : undefined,
+});
 
 const STATUS_CHIP: Record<TicketStatus, string> = {
   CREATED: 'chip-red',

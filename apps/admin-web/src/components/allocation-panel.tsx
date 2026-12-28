@@ -3,7 +3,9 @@
 import React, { useMemo, useState } from 'react';
 import {
   Building2,
+  Car,
   CheckCircle2,
+  Clock3,
   Loader2,
   MapPin,
   RefreshCw,
@@ -15,6 +17,8 @@ import {
   INELIGIBLE_REASON_LABELS,
   allocateTicketSchema,
   reallocateTicketSchema,
+  estimateTravelMinutes,
+  formatTravelMinutes,
   type AdminTicketDetail,
   type AllocationRingKm,
   type PartnerCandidate,
@@ -75,6 +79,7 @@ export function AllocationPanel({ t, mode = 'allocate' }: { t: AdminTicketDetail
   const [includeIneligible, setIncludeIneligible] = useState(false);
   const [ring, setRing] = useState<RingFilter | null>(null);
   const [selected, setSelected] = useState<PartnerCandidate | null>(null);
+  const [sort, setSort] = useState<'distance' | 'load' | 'rating'>('distance');
   const reallocating = mode === 'reallocate';
   const query = usePartnerCandidates(t.id, includeIneligible, reallocating ? t.canReallocate : t.canAllocate);
 
@@ -87,10 +92,29 @@ export function AllocationPanel({ t, mode = 'allocate' }: { t: AdminTicketDetail
   // Start on the smallest ring that has someone eligible
   const activeRing: RingFilter =
     ring ?? rings.find((r) => eligibleCount(r) > 0) ?? rings[rings.length - 1];
-  const visible = useMemo(
-    () => candidates.filter((c) => c.ringKm <= activeRing),
-    [candidates, activeRing],
-  );
+  const visible = useMemo(() => {
+    const list = candidates.filter((c) => c.ringKm <= activeRing);
+    const load = (c: PartnerCandidate) => c.openTicketCount / Math.max(1, c.maxOpenTickets);
+    const by =
+      sort === 'load'
+        ? (a: PartnerCandidate, b: PartnerCandidate) => load(a) - load(b) || a.distanceKm - b.distanceKm
+        : sort === 'rating'
+          ? (a: PartnerCandidate, b: PartnerCandidate) => b.ratingAvg - a.ratingAvg || a.distanceKm - b.distanceKm
+          : (a: PartnerCandidate, b: PartnerCandidate) => a.distanceKm - b.distanceKm;
+    // eligible partners first, then the chosen order
+    return [...list].sort((a, b) => Number(b.eligible) - Number(a.eligible) || by(a, b));
+  }, [candidates, activeRing, sort]);
+  // Best match: nearest eligible partner that still has room, tie-broken by lighter load
+  const bestId = useMemo(() => {
+    const pool = candidates.filter((c) => c.eligible && c.openTicketCount < c.maxOpenTickets);
+    pool.sort(
+      (a, b) =>
+        a.distanceKm - b.distanceKm ||
+        a.openTicketCount / Math.max(1, a.maxOpenTickets) - b.openTicketCount / Math.max(1, b.maxOpenTickets),
+    );
+    return pool[0]?.partnerId ?? null;
+  }, [candidates]);
+  const slaMinutesLeft = t.sla.minutesLeft;
 
   return (
     <section
@@ -147,6 +171,20 @@ export function AllocationPanel({ t, mode = 'allocate' }: { t: AdminTicketDetail
             </button>
           ))}
         </div>
+        <div className="flex flex-wrap items-center gap-3">
+        <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-500">
+          Sort
+          <select
+            value={sort}
+            onChange={(e) => setSort(e.target.value as typeof sort)}
+            aria-label="Sort partners"
+            className="rounded-lg border border-line bg-canvas-card px-2 py-1 text-[11px] font-bold text-ink-950"
+          >
+            <option value="distance">Nearest first</option>
+            <option value="load">Least busy first</option>
+            <option value="rating">Best rated first</option>
+          </select>
+        </label>
         <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-ink-700">
           <input
             type="checkbox"
@@ -156,7 +194,19 @@ export function AllocationPanel({ t, mode = 'allocate' }: { t: AdminTicketDetail
           />
           Show partners who can’t take it
         </label>
+        </div>
       </div>
+
+      {t.sla.stageLabel && slaMinutesLeft !== null && (
+        <p
+          className={`mt-3 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+            t.sla.breached ? 'bg-signalRed-50 text-signalRed-700' : 'bg-canvas-well text-ink-700'
+          }`}
+        >
+          <Clock3 className="h-3.5 w-3.5" />
+          {t.sla.stageLabel}: {t.sla.breached ? `late by ${formatTravelMinutes(Math.abs(slaMinutesLeft))}` : `${formatTravelMinutes(slaMinutesLeft)} left`}
+        </p>
+      )}
 
       <div className="mt-4 space-y-2.5">
         {query.isPending && (
@@ -179,7 +229,13 @@ export function AllocationPanel({ t, mode = 'allocate' }: { t: AdminTicketDetail
           </p>
         )}
         {visible.map((c) => (
-          <CandidateRow key={c.partnerId} c={c} action={reallocating ? 'Move here' : 'Allocate'} onAllocate={() => setSelected(c)} />
+          <CandidateRow
+            key={c.partnerId}
+            c={c}
+            best={c.partnerId === bestId}
+            action={reallocating ? 'Move here' : 'Allocate'}
+            onAllocate={() => setSelected(c)}
+          />
         ))}
       </div>
 
@@ -193,23 +249,39 @@ export function AllocationPanel({ t, mode = 'allocate' }: { t: AdminTicketDetail
   );
 }
 
-function CandidateRow({ c, action, onAllocate }: { c: PartnerCandidate; action: string; onAllocate: () => void }) {
+function CandidateRow({
+  c,
+  action,
+  onAllocate,
+  best = false,
+}: {
+  c: PartnerCandidate;
+  action: string;
+  onAllocate: () => void;
+  best?: boolean;
+}) {
+  const travel = estimateTravelMinutes(c.distanceKm);
   const loadPct = Math.min(
     100,
     Math.round((c.openTicketCount / Math.max(1, c.maxOpenTickets)) * 100),
   );
   return (
     <div
-      className={`rounded-xl border p-3.5 ${
-        c.eligible
-          ? 'border-line bg-canvas-card'
-          : 'border-dashed border-line bg-canvas-muted opacity-80'
+      className={`rounded-xl border p-3.5 transition ${
+        best
+          ? 'border-tealBrand-600/50 bg-canvas-card ring-2 ring-tealBrand-600/15'
+          : c.eligible
+            ? 'border-line bg-canvas-card hover:border-navy-900/25'
+            : 'border-dashed border-line bg-canvas-muted opacity-80'
       }`}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <b className="text-[13px] text-ink-950">{c.displayName}</b>
+            {best && (
+              <span className="rounded-full bg-tealBrand-600 px-2 py-0.5 text-[10px] font-bold text-white">Best match</span>
+            )}
             <span className="chip-navy rounded-full px-2 py-0.5 text-[10px] font-bold">
               Tier {c.tier}
             </span>
@@ -229,6 +301,10 @@ function CandidateRow({ c, action, onAllocate }: { c: PartnerCandidate; action: 
               <MapPin className="h-3 w-3" aria-hidden="true" />
               <b className="tabular-nums text-ink-900">{c.distanceKm} km</b>
               {c.city ? ` · ${c.city}` : ''}
+            </span>
+            <span className="inline-flex items-center gap-1" title="Estimated drive time from the partner's nearest coverage centre">
+              <Car className="h-3 w-3" aria-hidden="true" />
+              <b className="tabular-nums text-ink-900">≈ {formatTravelMinutes(travel)}</b> drive
             </span>
             <span className="inline-flex items-center gap-1">
               <UsersRound className="h-3 w-3" aria-hidden="true" />
@@ -330,7 +406,7 @@ function AllocateDialog({
             Allocate {t.ticketNo} to {partner.displayName}?
           </h2>
           <p className="mt-0.5 text-xs text-ink-500">
-            {partner.distanceKm} km away · Tier {partner.tier} · {partner.openTicketCount}/
+            {partner.distanceKm} km away (≈ {formatTravelMinutes(estimateTravelMinutes(partner.distanceKm))} drive) · Tier {partner.tier} · {partner.openTicketCount}/
             {partner.maxOpenTickets} open tickets. The partner is notified; the customer sees
             “Service team assigned by AnexSECURE”.
           </p>
@@ -433,7 +509,7 @@ function ReallocateDialog({
         </label>
         <label className="block text-xs font-bold text-ink-900">
           Note for {partner.displayName} <span className="font-normal text-ink-500">(optional)</span>
-          <textarea
+          <textarea placeholder="Anything the partner should know (optional)"
             rows={2}
             maxLength={500}
             value={note}
