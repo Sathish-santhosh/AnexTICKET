@@ -195,6 +195,49 @@ export interface OpsMapDto {
   partners: Array<{ id: string; name: string; latitude: number; longitude: number; radiusKm: number; tier: PartnerTier }>;
 }
 
+/** Nearest approved + active partner coverage centre to an open ticket (dashboard hover). */
+export interface TicketMapNearbyPartner {
+  partnerId: string;
+  name: string;
+  tier: PartnerTier;
+  /** Straight-line km from the ticket site to the partner's nearest coverage centre. */
+  distanceKm: number;
+  /** Ticket sits inside that coverage radius (same rule as allocation). */
+  withinRadius: boolean;
+  latitude: number;
+  longitude: number;
+}
+
+/** One open ticket plotted at its site, with its 5 nearest partners. */
+export interface TicketMapPin {
+  id: string;
+  ticketNo: string;
+  status: TicketStatus;
+  priority: Priority;
+  categoryCode: string;
+  categoryName: string;
+  issueName: string;
+  city: string;
+  state: string;
+  pincode: string;
+  latitude: number;
+  longitude: number;
+  createdAt: string;
+  /** Partner the ticket is allocated to, if any. */
+  partnerId: string | null;
+  slaBreached: boolean;
+  nearbyPartners: TicketMapNearbyPartner[];
+}
+
+export interface TicketMapDto {
+  tickets: TicketMapPin[];
+  /** All open tickets; `tickets` is capped at TICKET_MAP_LIMIT, newest first. */
+  totalOpen: number;
+}
+
+export const TICKET_MAP_LIMIT = 500;
+export const TICKET_MAP_NEARBY = 5;
+
 export interface CoverageGapDto {
   pincode: string;
   city: string;

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { MessageSquareWarning } from 'lucide-react';
 import {
@@ -33,6 +33,12 @@ export default function AdminComplaintsPage() {
     page: 1,
     pageSize: 25,
   });
+  // Deep link from notifications: /complaints?overdue=1
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('overdue') === '1') {
+      setFilters((f) => ({ ...f, overdue: true, page: 1 }));
+    }
+  }, []);
   const complaints = useAdminComplaintsQuery(filters, canRead);
 
   const columns = useMemo<DataTableColumn<AdminComplaintDto>[]>(

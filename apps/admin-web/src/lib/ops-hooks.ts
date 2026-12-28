@@ -16,6 +16,7 @@ import type {
   ReportJobDto,
   ScoreBand,
   ScorecardListDto,
+  TicketMapDto,
   UpdateSlaPolicyInput,
   UpdateTemplateInput,
   UpdateTierInput,
@@ -27,6 +28,7 @@ export const opsKeys = {
   controlCentre: ['admin', 'ops', 'control-centre'] as const,
   summary: (days: number) => ['admin', 'ops', 'summary', days] as const,
   map: ['admin', 'ops', 'map'] as const,
+  ticketPins: ['admin', 'ops', 'ticket-pins'] as const,
   gaps: (days: number) => ['admin', 'ops', 'gaps', days] as const,
   scorecards: (band: string, q: string) => ['admin', 'ops', 'scorecards', band, q] as const,
   myScorecard: ['partner', 'scorecard'] as const,
@@ -63,6 +65,17 @@ export function useOpsMapQuery(enabled: boolean) {
     queryFn: () => get<OpsMapDto>('/admin/dashboard/map'),
     enabled,
     refetchInterval: 120_000,
+  });
+}
+
+/** Open tickets at their site + 5 nearest approved partners (linked dashboard maps). */
+export function useTicketPinsQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: opsKeys.ticketPins,
+    queryFn: () => get<TicketMapDto>('/admin/dashboard/ticket-pins'),
+    enabled,
+    refetchInterval: 60_000,
+    placeholderData: (prev) => prev,
   });
 }
 

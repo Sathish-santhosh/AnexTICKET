@@ -737,6 +737,45 @@ export async function onboardingUploadDocument(
   });
 }
 
+/** Add Partner wizard follow-ups (admin on behalf of a just-created partner). */
+export async function adminAddPartnerCoverage(partnerId: string, input: { pincode: string; radiusKm: number }) {
+  return (
+    await apiRequest(`/admin/partners/${partnerId}/coverage`, { method: 'POST', body: JSON.stringify(input) })
+  ).data;
+}
+
+export async function adminSavePartnerFinancials(partnerId: string, input: Record<string, unknown>) {
+  return (
+    await apiRequest(`/admin/partners/${partnerId}/financials`, { method: 'PUT', body: JSON.stringify(input) })
+  ).data;
+}
+
+export async function adminUploadPartnerDocument(
+  partnerId: string,
+  file: File,
+  meta: { docType: string; docNumberMasked?: string },
+): Promise<PartnerDocumentRow> {
+  const presigned = (
+    await apiRequest<PresignedPostPayload>(`/admin/partners/${partnerId}/documents/presign`, {
+      method: 'POST',
+      body: JSON.stringify({
+        docType: meta.docType,
+        fileName: file.name,
+        mimeType: file.type,
+        sizeBytes: file.size,
+        ...(meta.docNumberMasked ? { docNumberMasked: meta.docNumberMasked } : {}),
+      }),
+    })
+  ).data;
+  await uploadFileToPresignedPost(presigned, file);
+  return (
+    await apiRequest<PartnerDocumentRow>(`/admin/partners/${partnerId}/documents/confirm`, {
+      method: 'POST',
+      body: JSON.stringify({ documentId: presigned.documentId }),
+    })
+  ).data;
+}
+
 export function useCreatePartnerMutation() {
   const qc = useQueryClient();
   return useMutation({

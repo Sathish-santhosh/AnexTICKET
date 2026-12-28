@@ -80,6 +80,13 @@ export class AdminOpsController {
     return this.dashboard.map();
   }
 
+  @Get('dashboard/ticket-pins')
+  @RequirePermissions('dashboard:admin_read')
+  @ApiOperation({ summary: 'Open tickets at their site, each with its 5 nearest approved partners, for the linked dashboard maps' })
+  getTicketPins() {
+    return this.dashboard.ticketPins();
+  }
+
   @Get('dashboard/coverage-gaps')
   @RequirePermissions('dashboard:admin_read')
   @ApiOperation({ summary: 'Pincodes with demand that no approved, active partner covers' })

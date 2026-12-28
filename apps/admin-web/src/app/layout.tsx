@@ -28,6 +28,13 @@ export const metadata: Metadata = {
   title: 'AnexTicket — Operations Command Center',
   description:
     'Unified AnexSECURE Admin command console and Authorized Service Partner operations desk for AnexGATE products (CCTV, Intrusion Alarm, Access Control & Time Attendance, Fire Alarm).',
+  icons: {
+    icon: [
+      { url: '/favicon-32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/favicon-48.png', sizes: '48x48', type: 'image/png' },
+    ],
+    apple: '/apple-touch-icon.png',
+  },
 };
 
 // Runs before first paint to prevent theme flash on hard refresh (follows browser by default)

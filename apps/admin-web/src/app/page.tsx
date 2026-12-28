@@ -13,9 +13,6 @@ import {
   Flame,
   Layers,
   MapPin,
-  Maximize2,
-  Minimize2,
-  RotateCcw,
   Siren,
   Users,
   Wrench,
@@ -25,37 +22,23 @@ const OpsLoginPage = dynamic(() => import('@/app/login/page'), { ssr: false });
 import { AdminShell } from '@/components/admin-shell';
 import { useChartTooltip } from '@/components/chart-tooltip';
 import {
-  CoverageHoneycomb,
-  DispatchRingsClock,
   ReadinessArcGauge,
-  SlaWindowBars,
   useCountUp,
 } from '@/components/command-visuals';
 import { DataTable, DataTableColumn } from '@/components/data-table';
+import { LinkedMaps } from '@/components/linked-maps';
 import { Skeleton } from '@/components/skeleton';
 import {
   OverviewResponse,
   useAdminGeoOverviewQuery,
   useAdminOverviewQuery,
   useAdminPartnersQuery,
-  useMasterDataQuery,
 } from '@/lib/api-hooks';
 import { useAuth } from '@/lib/auth-context';
 import { resolveOpsPostLoginPath } from '@/lib/safe-path';
 
-const IndiaGeoMap = dynamic(() => import('@/components/india-geo-map'), {
-  ssr: false,
-  loading: () => <Skeleton className="h-[340px] w-full rounded-[14px] sm:h-[360px]" />,
-});
 
 type RecentAuditRow = OverviewResponse['recentAudits'][number];
-type PartnerMapFilter = 'ALL' | 'APPROVED' | 'PENDING';
-
-function fmtMins(m: number): string {
-  if (m < 60) return `${m}m`;
-  const h = m / 60;
-  return `${Number.isInteger(h) ? h : h.toFixed(1)}h`;
-}
 
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -108,13 +91,6 @@ const CATEGORY_META: Record<
   },
 };
 
-const SLA_DOT_COLOR: Record<string, string> = {
-  CRITICAL: 'var(--red)',
-  HIGH: 'var(--orange)',
-  NORMAL: 'var(--navy-m)',
-  LOW: 'var(--teal)',
-};
-
 function entityChipClass(entity: string): string {
   const e = entity.toLowerCase();
   if (e.includes('partner')) return 'chip-red';
@@ -126,23 +102,9 @@ function entityChipClass(entity: string): string {
 export default function AdminIndexOrDashboardPage() {
   const { user, loading, hintChecked, roleHint, sessionOffline, hasPermission } = useAuth();
   const router = useRouter();
-  const [geoTab, setGeoTab] = useState<'RINGS' | 'HONEYCOMB'>('RINGS');
-  const [partnerMapFilter, setPartnerMapFilter] = useState<PartnerMapFilter>('ALL');
-  const [partnerMapReset, setPartnerMapReset] = useState(0);
-  const [customerMapReset, setCustomerMapReset] = useState(0);
-  const [fullscreenMap, setFullscreenMap] = useState<'partner' | 'customer' | null>(null);
   // One tooltip binder for every inline dashboard visual (keys are namespaced per chart)
   const { bind: tipBind, activeKey: tipKey } = useChartTooltip();
   const tipActiveIn = (chart: string) => Boolean(tipKey && tipKey.startsWith(`${chart}:`));
-
-  useEffect(() => {
-    if (!fullscreenMap) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFullscreenMap(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [fullscreenMap]);
 
   const isAdminSession =
     user?.userType === 'ADMIN' || ((loading || sessionOffline) && roleHint === 'ADMIN');
@@ -154,7 +116,6 @@ export default function AdminIndexOrDashboardPage() {
 
   const overviewQuery = useAdminOverviewQuery(isAuthedAdmin);
   const geoQuery = useAdminGeoOverviewQuery(isAuthedAdmin);
-  const masterQuery = useMasterDataQuery(isAuthedAdmin);
   const partnersQuery = useAdminPartnersQuery('ALL', canReadPartners);
 
   useEffect(() => {
@@ -196,13 +157,6 @@ export default function AdminIndexOrDashboardPage() {
         .slice(0, 4),
     [partnerItems],
   );
-
-  const filteredPartnerPins = useMemo(() => {
-    const pins = geoQuery.data?.partners ?? [];
-    if (partnerMapFilter === 'APPROVED') return pins.filter((p) => p.approvalStatus === 'APPROVED');
-    if (partnerMapFilter === 'PENDING') return pins.filter((p) => p.approvalStatus !== 'APPROVED');
-    return pins;
-  }, [geoQuery.data?.partners, partnerMapFilter]);
 
   const auditColumns = useMemo<DataTableColumn<RecentAuditRow>[]>(
     () => [
@@ -270,10 +224,8 @@ export default function AdminIndexOrDashboardPage() {
 
   const overview = overviewQuery.data;
   const geo = geoQuery.data;
-  const master = masterQuery.data;
   const overviewLoading = !user || overviewQuery.isPending;
   const geoLoading = !user || geoQuery.isPending;
-  const masterLoading = !user || masterQuery.isPending;
   const partnersLoading = !user || (canReadPartners && partnersQuery.isPending);
 
   const totalPartnersCount = geo?.stats.totalPartners ?? partnerItems.length;
@@ -666,10 +618,18 @@ export default function AdminIndexOrDashboardPage() {
 
         <p className="-mt-2 text-xs text-ink-400">
           All counts, fleet tiles and breakdown bars reflect live PostgreSQL &amp; PostGIS data —
-          hover (or tap) any bar, tile, ring or map pin for exact figures.
+          hover (or tap) any bar, tile or map pin for exact figures.
         </p>
 
-        {/* Row 2: Partner Onboarding Pipeline (7fr) + Waiting for Approval Queue (5fr) */}
+        {/* Row 2: Linked maps — partner network + open tickets (hover a ticket → its 5 nearest partners blink) */}
+        <LinkedMaps
+          geo={geo}
+          geoLoading={geoLoading}
+          pincodesCached={overview?.counts.pincodesLoaded ?? 0}
+          ticketsEnabled={hasPermission('dashboard:admin_read')}
+        />
+
+        {/* Row 3: Partner Onboarding Pipeline (7fr) + Waiting for Approval Queue (5fr) */}
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
           <div className="at-card bento-enter stagger-2 p-5">
             <div className="mb-3.5 flex items-start justify-between gap-2.5">
@@ -864,160 +824,8 @@ export default function AdminIndexOrDashboardPage() {
           </div>
         </section>
 
-        {/* Row 3: Dual Real Interactive Leaflet India Maps */}
-        <section id="maps" className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <div className="at-card bento-enter stagger-3 flex flex-col p-5">
-            <div className="mb-3.5 flex flex-wrap items-start justify-between gap-2.5">
-              <div>
-                <h3 className="text-base font-bold tracking-[-0.01em] text-ink-950">
-                  Partner network map
-                </h3>
-                <p className="text-[13px] text-ink-500">
-                  Partner HQs and PostGIS coverage zones
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <div className="inline-flex rounded-xl border border-line bg-canvas-well p-1">
-                  {(['ALL', 'APPROVED', 'PENDING'] as const).map((f) => (
-                    <button
-                      key={f}
-                      type="button"
-                      onClick={() => setPartnerMapFilter(f)}
-                      className={`rounded-[9px] px-3 py-1 text-[12.5px] font-bold transition ${
-                        partnerMapFilter === f
-                          ? 'bg-navy-900 text-white'
-                          : 'text-ink-500 hover:text-ink-950'
-                      }`}
-                    >
-                      {f === 'ALL' ? 'All' : f === 'APPROVED' ? 'Approved' : 'Pending'}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPartnerMapReset((n) => n + 1)}
-                  title="Reset India view"
-                  aria-label="Reset Partner India map view"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-canvas-card text-ink-500 transition hover:bg-navy-50 hover:text-ink-950"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFullscreenMap('partner')}
-                  title="Open fullscreen map"
-                  aria-label="Open Partner India map fullscreen"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-canvas-card text-ink-500 transition hover:bg-navy-50 hover:text-ink-950"
-                >
-                  <Maximize2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-canvas-well rounded-[14px]">
-              {geoLoading ? (
-                <Skeleton className="h-[340px] w-full rounded-[14px] sm:h-[360px]" />
-              ) : (
-                <IndiaGeoMap
-                  variant="partner"
-                  partnerPins={filteredPartnerPins}
-                  resetSignal={partnerMapReset}
-                />
-              )}
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-ink-500">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="inline-flex items-center gap-1.5">
-                  <i className="inline-block h-2.5 w-2.5 rounded-full bg-royal-700" />
-                  Approved
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <i className="inline-block h-2.5 w-2.5 rounded-full bg-brandRed" />
-                  Pending KYB
-                </span>
-                <span className="text-ink-400">
-                  · {geoLoading ? '…' : `${filteredPartnerPins.length} pins plotted`}
-                </span>
-              </div>
-              {geo && geo.stats.unmappedPartners > 0 && (
-                <Link href="/partners" className="chip-red rounded-full px-2.5 py-0.5 text-[11px] font-bold">
-                  +{geo.stats.unmappedPartners} without PIN →
-                </Link>
-              )}
-            </div>
-          </div>
-
-          <div className="at-card bento-enter stagger-4 flex flex-col p-5">
-            <div className="mb-3.5 flex flex-wrap items-start justify-between gap-2.5">
-              <div>
-                <h3 className="text-base font-bold tracking-[-0.01em] text-ink-950">
-                  Customer presence map
-                </h3>
-                <p className="text-[13px] text-ink-500">
-                  Customers clustered by PIN code (privacy-safe)
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="chip-teal rounded-full px-2.5 py-1 text-xs font-bold">
-                  {geoLoading ? '…' : `${geo?.stats.totalCustomers ?? 0} total`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setCustomerMapReset((n) => n + 1)}
-                  title="Reset India view"
-                  aria-label="Reset Customer India map view"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-canvas-card text-ink-500 transition hover:bg-tealBrand-50 hover:text-tealBrand-700"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFullscreenMap('customer')}
-                  title="Open fullscreen map"
-                  aria-label="Open Customer India map fullscreen"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-canvas-card text-ink-500 transition hover:bg-tealBrand-50 hover:text-tealBrand-700"
-                >
-                  <Maximize2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="bg-canvas-well rounded-[14px]">
-              {geoLoading ? (
-                <Skeleton className="h-[340px] w-full rounded-[14px] sm:h-[360px]" />
-              ) : (
-                <IndiaGeoMap
-                  variant="customer"
-                  customerClusters={geo?.customers}
-                  resetSignal={customerMapReset}
-                />
-              )}
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-ink-500">
-              <span className="inline-flex items-center gap-1.5 font-semibold">
-                <i className="inline-block h-2.5 w-2.5 rounded-full bg-tealBrand" />
-                {geoLoading ? (
-                  '…'
-                ) : (
-                  `${geo?.stats.mappedCustomerCount ?? 0} mapped · ${geo?.stats.customerPincodes ?? 0} active PIN${(geo?.stats.customerPincodes ?? 0) === 1 ? '' : 's'} · ${overview?.counts.pincodesLoaded ?? 0} cached`
-                )}
-              </span>
-              <div className="flex items-center gap-1.5 font-bold">
-                <span className="chip-navy rounded-full px-2 py-0.5 text-[11px]">
-                  {geo?.stats.customerTypeBreakdown.business ?? 0} Business
-                </span>
-                <span className="chip-teal rounded-full px-2 py-0.5 text-[11px]">
-                  {geo?.stats.customerTypeBreakdown.individual ?? 0} Individual
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Row 4: 3-column Mix & SLA Strip */}
-        <section className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+        {/* Row 4: Partner tier mix + product line coverage */}
+        <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <div className="at-card bento-enter stagger-4 p-5">
             <div className="mb-3.5 flex items-start justify-between gap-2">
               <div>
@@ -1151,142 +959,10 @@ export default function AdminIndexOrDashboardPage() {
                   })}
             </div>
           </div>
-
-          <div className="at-card bento-enter stagger-6 p-5 md:col-span-2 lg:col-span-1">
-            <div className="mb-3.5 flex items-start justify-between gap-2">
-              <div>
-                <h3 className="text-base font-bold tracking-[-0.01em] text-ink-950">
-                  Priority SLA windows
-                </h3>
-                <p className="text-[13px] text-ink-500">Assign vs on-site arrival targets</p>
-              </div>
-              <Link href="/settings" className="btn-ghost h-9 px-3 text-[13px] font-bold">
-                Configure
-              </Link>
-            </div>
-            {masterLoading ? (
-              <Skeleton className="h-[170px] w-full rounded-xl" />
-            ) : (
-              master?.slaPolicies && (
-                <SlaWindowBars
-                  items={master.slaPolicies.map((s) => ({
-                    priority: s.priority,
-                    assignMinutes: s.assignWithinMinutes,
-                    reachMinutes: s.reachWithinMinutes,
-                    calendar: s.calendar,
-                  }))}
-                />
-              )
-            )}
-            <div className="mt-3.5 grid grid-cols-2 gap-2">
-              {masterLoading
-                ? Array.from({ length: 4 }).map((_, i) => (
-                    <Skeleton key={i} className="h-14 rounded-xl" />
-                  ))
-                : master?.slaPolicies.map((sla) => (
-                    <div
-                      key={sla.id}
-                      className="rounded-xl bg-canvas-well px-3 py-2.5 text-[12.5px] text-ink-500"
-                    >
-                      <b className="flex items-center gap-1.5 text-[13px] font-bold capitalize text-ink-950">
-                        <i
-                          className="inline-block h-2 w-2 rounded-full"
-                          style={{ background: SLA_DOT_COLOR[sla.priority] ?? 'var(--navy-m)' }}
-                        />
-                        {sla.priority.toLowerCase()}
-                      </b>
-                      <span className="tabular-nums">
-                        {fmtMins(sla.assignWithinMinutes)} → {fmtMins(sla.reachWithinMinutes)} ·{' '}
-                        {sla.calendar === 'ALWAYS_24X7' ? '24×7' : 'business hrs'}
-                      </span>
-                    </div>
-                  ))}
-            </div>
-          </div>
         </section>
 
-        {/* Row 5: Dispatch Search Rings (4fr) + Recent Immutable Audit Events (8fr) */}
-        <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
-          <div className="at-card bento-enter stagger-5 flex flex-col p-5">
-            <div className="mb-3.5 flex items-start justify-between gap-2">
-              <div>
-                <h3 className="text-base font-bold tracking-[-0.01em] text-ink-950">
-                  {geoTab === 'RINGS' ? 'Dispatch search rings' : 'PostGIS cache density'}
-                </h3>
-                <p className="text-[13px] text-ink-500">
-                  {geoTab === 'RINGS'
-                    ? 'Nearest engineer search radius'
-                    : 'Cached postal zone matrix'}
-                </p>
-              </div>
-              <div className="inline-flex rounded-xl border border-line bg-canvas-well p-1">
-                <button
-                  type="button"
-                  onClick={() => setGeoTab('RINGS')}
-                  className={`rounded-[9px] px-2.5 py-1 text-xs font-bold transition ${
-                    geoTab === 'RINGS' ? 'bg-navy-900 text-white' : 'text-ink-500'
-                  }`}
-                >
-                  Rings
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setGeoTab('HONEYCOMB')}
-                  className={`rounded-[9px] px-2.5 py-1 text-xs font-bold transition ${
-                    geoTab === 'HONEYCOMB' ? 'bg-navy-900 text-white' : 'text-ink-500'
-                  }`}
-                >
-                  Density
-                </button>
-              </div>
-            </div>
-
-            {geoTab === 'RINGS' ? (
-              masterLoading ? (
-                <Skeleton className="h-[220px] w-full rounded-[14px]" />
-              ) : (
-                master?.dispatchPolicies && (
-                  <DispatchRingsClock
-                    rings={master.dispatchPolicies.map((w) => ({
-                      waveNo: w.waveNo,
-                      minRadiusKm: w.minRadiusKm,
-                      maxRadiusKm: w.maxRadiusKm,
-                      windowMinutes: w.windowMinutes,
-                    }))}
-                  />
-                )
-              )
-            ) : (
-              <CoverageHoneycomb
-                pincodesLoaded={overview?.counts.pincodesLoaded ?? 0}
-                activePartners={overview?.counts.activePartners ?? 0}
-              />
-            )}
-
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              {masterLoading
-                ? Array.from({ length: 3 }).map((_, i) => (
-                    <Skeleton key={i} className="h-14 rounded-xl" />
-                  ))
-                : master?.dispatchPolicies.map((w) => (
-                    <div
-                      key={w.id}
-                      className="rounded-xl border border-line p-2.5 text-[12px] text-ink-500"
-                    >
-                      <b className="flex items-center justify-between gap-1 text-[13px] font-bold text-ink-950">
-                        <span>Ring {w.waveNo}</span>
-                        <em className="rounded-full bg-navy-900 px-1.5 py-0.5 text-[10px] font-bold not-italic text-white">
-                          {w.windowMinutes}m
-                        </em>
-                      </b>
-                      <span>
-                        {w.minRadiusKm}–{w.maxRadiusKm} km
-                      </span>
-                    </div>
-                  ))}
-            </div>
-          </div>
-
+        {/* Row 5: Recent immutable audit events (full width) */}
+        <section className="grid grid-cols-1 gap-5">
           <div className="bento-enter stagger-6 min-w-0">
             <DataTable
               rows={overview?.recentAudits ?? []}
@@ -1331,97 +1007,6 @@ export default function AdminIndexOrDashboardPage() {
         </section>
       </div>
 
-      {/* Fullscreen Interactive India Map Modal */}
-      {fullscreenMap && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={
-            fullscreenMap === 'partner'
-              ? 'Fullscreen Partner Network India Map'
-              : 'Fullscreen Customer Presence India Map'
-          }
-          className="fixed inset-0 z-[90] flex flex-col bg-canvas/95 p-3 backdrop-blur-2xl sm:p-5"
-        >
-          <div className="at-card flex flex-1 flex-col overflow-hidden p-4 sm:p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className="flex h-9 w-9 items-center justify-center rounded-xl text-white"
-                  style={{
-                    background: fullscreenMap === 'partner' ? 'var(--navy)' : 'var(--teal)',
-                  }}
-                >
-                  {fullscreenMap === 'partner' ? (
-                    <Building2 className="h-4 w-4" />
-                  ) : (
-                    <Users className="h-4 w-4" />
-                  )}
-                </div>
-                <div>
-                  <h2 className="text-sm font-bold text-ink-950 sm:text-base">
-                    {fullscreenMap === 'partner'
-                      ? 'Partner network map (India)'
-                      : 'Customer presence map (India)'}
-                  </h2>
-                  <p className="text-[11px] text-ink-500">
-                    {fullscreenMap === 'partner'
-                      ? `${filteredPartnerPins.length} pins plotted · Scroll or pinch to zoom · Press Esc to exit`
-                      : `${geo?.stats.mappedCustomerCount ?? 0} customers across ${geo?.stats.customerPincodes ?? 0} PIN codes · Press Esc to exit`}
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {fullscreenMap === 'partner' && (
-                  <div className="inline-flex rounded-xl border border-line bg-canvas-well p-1 text-xs font-bold">
-                    {(['ALL', 'APPROVED', 'PENDING'] as const).map((f) => (
-                      <button
-                        key={f}
-                        type="button"
-                        onClick={() => setPartnerMapFilter(f)}
-                        className={`rounded-lg px-3 py-1 transition ${
-                          partnerMapFilter === f
-                            ? 'bg-navy-900 text-white'
-                            : 'text-ink-500 hover:text-ink-950'
-                        }`}
-                      >
-                        {f === 'ALL' ? 'All' : f === 'APPROVED' ? 'Approved' : 'Pending'}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    fullscreenMap === 'partner'
-                      ? setPartnerMapReset((n) => n + 1)
-                      : setCustomerMapReset((n) => n + 1)
-                  }
-                  className="btn-ghost h-9 px-3 text-xs font-bold"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> Reset India
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFullscreenMap(null)}
-                  className="btn-red h-9 px-3.5 text-xs font-bold"
-                >
-                  <Minimize2 className="h-3.5 w-3.5" /> Exit Fullscreen
-                </button>
-              </div>
-            </div>
-            <div className="min-h-0 flex-1">
-              <IndiaGeoMap
-                variant={fullscreenMap}
-                partnerPins={filteredPartnerPins}
-                customerClusters={geo?.customers}
-                heightClass="h-[calc(100vh-11rem)]"
-                resetSignal={fullscreenMap === 'partner' ? partnerMapReset : customerMapReset}
-              />
-            </div>
-          </div>
-        </div>
-      )}
     </AdminShell>
   );
 }

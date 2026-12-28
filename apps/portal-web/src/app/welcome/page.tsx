@@ -18,6 +18,7 @@ import {
   UserCheck,
   Wrench,
 } from 'lucide-react';
+import { BrandMark } from '@/components/brand-mark';
 
 const PRODUCTS = [
   {
@@ -109,10 +110,7 @@ export default function LandingPage() {
       <header className="glass-header sticky top-0 z-40">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-3 sm:px-6 lg:px-8">
           <Link href="/" className="flex min-w-0 items-center gap-2.5 rounded-xl">
-            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-navy-900 shadow-royal">
-              <ShieldCheck className="h-5 w-5 text-white" />
-              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-tealBrand ring-2 ring-white" />
-            </div>
+            <BrandMark size="sm" />
             <div className="flex min-w-0 items-center gap-2">
               <span className="truncate text-base font-bold tracking-tight text-ink-950">AnexTicket</span>
               <span className="hidden rounded-md bg-navy-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-navy-900 sm:inline">

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Camera, ClipboardList, Search } from 'lucide-react';
 import {
@@ -47,6 +47,19 @@ export default function AdminRequestsPage() {
     pageSize: 25,
   });
   const [search, setSearch] = useState('');
+  // Deep link from notifications: /requests?status=ADMIN_TRIAGE or ?sla=BREACHED
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const status = sp.get('status');
+    const sla = sp.get('sla');
+    if (!status && !sla) return;
+    setFilters((f) => ({
+      ...f,
+      ...(status && /^[A-Z_]{2,40}$/.test(status) ? { status } : {}),
+      ...(sla === 'BREACHED' ? { sla: 'BREACHED' as const, status: status ?? 'OPEN' } : {}),
+      page: 1,
+    }));
+  }, []);
   const q = useDebouncedValue(search, 300);
   const effective = useMemo(() => ({ ...filters, q }), [filters, q]);
   const tickets = useAdminTicketsQuery(effective, canRead);

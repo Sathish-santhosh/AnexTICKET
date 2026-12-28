@@ -23,7 +23,6 @@ import {
   RefreshCw,
   Search,
   Settings,
-  ShieldCheck,
   Sun,
   Users,
   WifiOff,
@@ -35,11 +34,14 @@ import {
   X,
 } from 'lucide-react';
 import { useTheme } from '@/components/theme-provider';
+import { BrandLockup, BrandMark } from '@/components/brand-mark';
 import { useAdminPartnersQuery, useApiHealthQuery } from '@/lib/api-hooks';
 import { useAdminTicketsQuery } from '@/lib/ticket-hooks';
 import { usePartnerTicketsQuery } from '@/lib/partner-ticket-hooks';
 import { useAuth } from '@/lib/auth-context';
 import { isPartnerOnlyPath } from '@/lib/safe-path';
+import { useNotificationCenter } from '@/lib/notifications';
+import { applyMotionPref, useUiPrefs } from '@/lib/ui-prefs';
 import { useAdminUiStore } from '@/lib/ui-store';
 
 const ADMIN_NAV_ITEMS = [
@@ -162,8 +164,23 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
         ? partnerAllocatedCount
         : 0
       : href === '/partners' ? pendingCount : href === '/requests' ? newTicketCount : 0;
-  const infoReqCount = pendingQuery.data?.infoRequestedCount ?? 0;
-  const totalAlerts = pendingCount + infoReqCount + (apiHealthy === false ? 1 : 0);
+  // Action Center: live items from the queues; badge counts what is new since "mark all read"
+  const notif = useNotificationCenter(shouldShowChrome, { respectMute: true });
+  const { prefs: uiPrefs } = useUiPrefs();
+  const lastUnread = useRef<number | null>(null);
+  // Settings → Notifications → browser pop-up: announce growth while the tab is in the background
+  useEffect(() => {
+    const prev = lastUnread.current;
+    lastUnread.current = notif.unreadCount;
+    if (prev === null || notif.unreadCount <= prev || !uiPrefs.browserAlerts) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted' || !document.hidden) return;
+    const top = notif.items.find((i) => notif.isUnread(i));
+    new Notification('AnexTicket', { body: top?.title ?? 'New items need attention', icon: '/brand/anexgate-symbol-192.png', tag: 'anexticket-alerts' });
+  }, [notif.unreadCount, notif.items, notif.isUnread, uiPrefs.browserAlerts]);
+  useEffect(() => applyMotionPref(), []);
+  const totalAlerts = notif.unreadCount;
+  const alertBadge = totalAlerts > 99 ? '99+' : String(totalAlerts);
+  const notificationsHref = isPartner ? '/partner/notifications' : '/notifications';
 
   useEffect(() => {
     if (isPublicPath || loading) return;
@@ -208,7 +225,9 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
   const activeItem = activeNavList.find((item) => matchesPath(item.href));
   // Title/breadcrumb resolve against every route: a page can be open without being in this role's nav.
   const pageItem =
-    activeItem ?? (isPartner ? PARTNER_NAV_ITEMS : ADMIN_NAV_ITEMS).find((item) => matchesPath(item.href));
+    activeItem ??
+    (isPartner ? PARTNER_NAV_ITEMS : ADMIN_NAV_ITEMS).find((item) => matchesPath(item.href)) ??
+    (pathname.endsWith('/notifications') ? { label: 'Notifications' } : undefined);
 
   const searchResults = useMemo(() => {
     const q = quickQuery.trim().toLowerCase();
@@ -350,16 +369,10 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
               className="flex items-center gap-3 rounded-xl"
               aria-label="AnexTicket home"
             >
-              <BrandMark isPartner={isPartner} />
-              {!sidebarCollapsed && (
-                <div className="min-w-0">
-                  <div className="truncate text-[17px] font-extrabold leading-tight tracking-tight text-ink-950">
-                    AnexTicket
-                  </div>
-                  <div className="truncate text-xs font-semibold text-ink-500">
-                    {isPartner ? 'Partner Desk' : 'AnexSECURE Ops'}
-                  </div>
-                </div>
+              {sidebarCollapsed ? (
+                <BrandMark />
+              ) : (
+                <BrandLockup subtitle={isPartner ? 'AnexTicket · Partner Desk' : 'AnexTicket · AnexSECURE Ops'} />
               )}
             </Link>
           </div>
@@ -369,12 +382,8 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
             {renderSidebarNav(sidebarCollapsed)}
           </div>
 
-          {/* Bottom: pending-review card, signed-in user + collapse toggle */}
+          {/* Bottom: signed-in user + collapse toggle */}
           <div className="shrink-0 space-y-3 p-3">
-            {!sidebarCollapsed && canReadPartners && pendingCount > 0 && (
-              <PendingPartnersCard count={pendingCount} />
-            )}
-
             <div
               className={`flex items-center border-t border-line pt-3 ${
                 sidebarCollapsed ? 'flex-col gap-2' : 'gap-2'
@@ -417,15 +426,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
             className="glass-sidebar relative z-10 flex h-full w-[min(18rem,86vw)] flex-col shadow-panel"
           >
             <div className="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-line px-4">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <BrandMark isPartner={isPartner} small />
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-extrabold text-ink-950">AnexTicket</div>
-                  <div className="truncate text-[11px] font-semibold text-ink-500">
-                    {isPartner ? 'Partner Desk' : 'AnexSECURE Ops'}
-                  </div>
-                </div>
-              </div>
+              <BrandLockup small subtitle={isPartner ? 'AnexTicket · Partner Desk' : 'AnexTicket · AnexSECURE Ops'} />
               <button
                 type="button"
                 onClick={() => setSidebarOpen(false)}
@@ -439,9 +440,6 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
               {renderSidebarNav(false, () => setSidebarOpen(false))}
             </div>
             <div className="shrink-0 space-y-3 p-3">
-              {canReadPartners && pendingCount > 0 && (
-                <PendingPartnersCard count={pendingCount} onNavigate={() => setSidebarOpen(false)} />
-              )}
               <div className="flex items-center gap-2 border-t border-line pt-3">
                 <SidebarUser user={user} />
               </div>
@@ -475,7 +473,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
               className={`shrink-0 items-center gap-2 rounded-xl ${navLayout === 'dock' ? 'flex' : 'flex lg:hidden'}`}
               aria-label="AnexTicket home"
             >
-              <BrandMark isPartner={isPartner} small />
+              <BrandMark size="sm" />
               <span className="hidden text-sm font-extrabold text-ink-950 lg:inline">AnexTicket</span>
             </Link>
             {/* Mobile: current page title */}
@@ -596,7 +594,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
                 <Bell className="h-[18px] w-[18px]" />
                 {totalAlerts > 0 && (
                   <span className="absolute right-0.5 top-0.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-chrome bg-brandRed px-1 text-[10px] font-bold text-white">
-                    {totalAlerts}
+                    {alertBadge}
                   </span>
                 )}
               </button>
@@ -614,8 +612,8 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
                       <Activity className="h-3.5 w-3.5 text-[#8BE3DC]" />
                     </div>
                     <div className="relative mt-1.5 text-sm font-bold">
-                      {totalAlerts > 0
-                        ? `${totalAlerts} item${totalAlerts === 1 ? '' : 's'} need attention`
+                      {notif.items.length > 0
+                        ? `${notif.items.length} item${notif.items.length === 1 ? '' : 's'} need attention`
                         : 'All systems running clean'}
                     </div>
                     <div className="relative mt-0.5 text-[11px] text-white/70">
@@ -623,43 +621,47 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
                     </div>
                   </div>
                   <div className="divide-y divide-line p-2 text-xs">
-                    {canReadPartners && pendingCount > 0 && (
+                    {notif.items.slice(0, 5).map((item) => (
                       <Link
-                        href="/partners"
+                        key={item.id}
+                        href={item.href}
                         onClick={() => setNotifOpen(false)}
-                        className="flex items-center justify-between rounded-xl px-3 py-2.5 transition hover:bg-navy-50"
+                        className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 transition hover:bg-navy-50"
                       >
-                        <div>
-                          <div className="font-bold text-ink-950">
-                            {pendingCount} Partner{pendingCount === 1 ? '' : 's'} Pending Approval
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 font-bold text-ink-950">
+                            {notif.isUnread(item) && (
+                              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-brandRed" aria-label="New" />
+                            )}
+                            <span className="truncate">{item.title}</span>
                           </div>
-                          <div className="text-[10px] text-ink-500">Review KYB &amp; assign tier</div>
+                          <div className="truncate text-[10px] text-ink-500">{item.detail}</div>
                         </div>
-                        <span className="chip-red rounded-full px-2 py-0.5 text-[10px] font-bold">
-                          Review
-                        </span>
+                        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-400" />
                       </Link>
-                    )}
-                    {canReadPartners && infoReqCount > 0 && (
-                      <Link
-                        href="/partners"
-                        onClick={() => setNotifOpen(false)}
-                        className="flex items-center justify-between rounded-xl px-3 py-2.5 transition hover:bg-navy-50"
-                      >
-                        <div>
-                          <div className="font-bold text-ink-950">
-                            {infoReqCount} Info Request{infoReqCount === 1 ? '' : 's'} Open
-                          </div>
-                          <div className="text-[10px] text-ink-500">Awaiting partner resubmission</div>
-                        </div>
-                        <ChevronRight className="h-3.5 w-3.5 text-ink-400" />
-                      </Link>
-                    )}
-                    {totalAlerts === 0 && (
+                    ))}
+                    {notif.items.length === 0 && (
                       <div className="px-3 py-4 text-center text-ink-500">
                         You are all caught up — no pending alerts.
                       </div>
                     )}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-line px-3 py-2.5">
+                    <button
+                      type="button"
+                      onClick={notif.markAllRead}
+                      disabled={totalAlerts === 0}
+                      className="text-[11.5px] font-bold text-ink-500 hover:text-ink-950 disabled:opacity-40"
+                    >
+                      Mark all read
+                    </button>
+                    <Link
+                      href={notificationsHref}
+                      onClick={() => setNotifOpen(false)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-navy-900 px-3 py-1.5 text-[11.5px] font-bold text-white hover:bg-navy-800"
+                    >
+                      View all{notif.items.length > 5 ? ` (${notif.items.length})` : ''} <ChevronRight className="h-3.5 w-3.5" />
+                    </Link>
                   </div>
                 </div>
               )}
@@ -803,41 +805,6 @@ function ThemeSwitch({
         <Moon className="h-4 w-4" />
         {labels && <span>Dark</span>}
       </button>
-    </div>
-  );
-}
-
-function BrandMark({ isPartner, small = false }: { isPartner: boolean; small?: boolean }) {
-  const Icon = isPartner ? Building2 : ShieldCheck;
-  return (
-    <span
-      className={`relative flex shrink-0 items-center justify-center rounded-xl bg-navy-900 text-white shadow-royal dark:bg-navy-700 ${
-        small ? 'h-9 w-9' : 'h-10 w-10'
-      }`}
-    >
-      <Icon className={small ? 'h-[18px] w-[18px]' : 'h-5 w-5'} />
-      <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-tealBrand ring-2 ring-chrome" />
-    </span>
-  );
-}
-
-function PendingPartnersCard({ count, onNavigate }: { count: number; onNavigate?: () => void }) {
-  return (
-    <div className="rounded-2xl bg-signalRed-50 p-3.5">
-      <div className="flex items-center gap-2 text-sm font-bold text-ink-950">
-        <span className="h-2 w-2 shrink-0 rounded-full bg-brandRed" aria-hidden="true" />
-        {count} partner{count === 1 ? '' : 's'} waiting
-      </div>
-      <p className="mt-1 text-xs leading-snug text-ink-500">
-        KYB review pending — inspect documents &amp; assign tiers.
-      </p>
-      <Link
-        href="/partners"
-        onClick={onNavigate}
-        className="btn-red mt-3 flex min-h-[38px] w-full items-center justify-center gap-1 rounded-xl text-xs"
-      >
-        Open review queue <ChevronRight className="h-3.5 w-3.5" />
-      </Link>
     </div>
   );
 }

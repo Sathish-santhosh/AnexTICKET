@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, PauseCircle, Wrench, XCircle } from 'lucide-react';
 import { EngineerRow } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
@@ -22,6 +22,11 @@ export default function AdminEngineersPage() {
   const canVerify = hasPermission('engineer:verify');
 
   const [tab, setTab] = useState<EngTab>('PENDING');
+  // Deep link from notifications: /engineers?tab=PENDING
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t && ['ALL', 'PENDING', 'VERIFIED', 'REJECTED', 'SUSPENDED'].includes(t)) setTab(t as EngTab);
+  }, []);
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');

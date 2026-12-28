@@ -406,6 +406,39 @@ describe('AnexTicket Phase 1 Foundation E2E (Postgres + PostGIS + Valkey + RLS)'
       .expect(201);
     expect(adminCreated.body.data.approvalStatus).toBe('APPROVED');
 
+    // 5b. Add Partner wizard: admin adds an extra coverage PIN and bank details on the partner's behalf
+    const adminCreatedId = adminCreated.body.data.id as string;
+    await request(app.getHttpServer())
+      .post(`/api/v1/admin/partners/${adminCreatedId}/coverage`)
+      .set('Authorization', `Bearer ${officerToken}`)
+      .send({ pincode: '600017', radiusKm: 25 })
+      .expect(201);
+    const fin = await request(app.getHttpServer())
+      .put(`/api/v1/admin/partners/${adminCreatedId}/financials`)
+      .set('Authorization', `Bearer ${officerToken}`)
+      .send({
+        bankName: 'State Bank of India',
+        accountHolderName: adminCompanyName,
+        bankAccountNumber: '123456789012',
+        ifscCode: 'SBIN0001234',
+        annualTurnoverPaise: 250000000,
+        turnoverBand: '2CR_TO_10CR',
+        financialYear: '2025-26',
+        consentGiven: true,
+      })
+      .expect(200);
+    expect(JSON.stringify(fin.body)).not.toContain('123456789012');
+    const dossierAfter = await request(app.getHttpServer())
+      .get(`/api/v1/admin/partners/${adminCreatedId}`)
+      .set('Authorization', `Bearer ${officerToken}`)
+      .expect(200);
+    expect(JSON.stringify(dossierAfter.body.data)).toContain('600017');
+    await request(app.getHttpServer())
+      .post('/api/v1/admin/partners/00000000-0000-4000-8000-000000000000/coverage')
+      .set('Authorization', `Bearer ${officerToken}`)
+      .send({ pincode: '600017', radiusKm: 10 })
+      .expect(404);
+
     await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ identifier: adminPartnerEmail, password: 'DirectPass@2027!', portal: 'PARTNER' })

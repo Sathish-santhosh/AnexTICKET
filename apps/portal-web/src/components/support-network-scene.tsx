@@ -7,11 +7,11 @@ import {
   CheckCircle2,
   Fingerprint,
   Flame,
-  ShieldCheck,
   Siren,
   Smartphone,
-  UserCheck,
+  UserCheck
 } from 'lucide-react';
+import { BrandMark } from '@/components/brand-mark';
 
 /**
  * 100% white-labeled AnexGATE / AnexSECURE animated illustration.
@@ -34,9 +34,7 @@ export function SupportNetworkScene() {
 
       <div className="relative flex items-center justify-between">
         <Link href="/welcome" className="flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-white/20 bg-white/10 shadow-lg backdrop-blur-md">
-            <ShieldCheck className="h-6 w-6 text-white" />
-          </div>
+          <BrandMark size="lg" className="ring-2 ring-white/30" />
           <div>
             <div className="text-lg font-bold tracking-tight">AnexTicket</div>
             <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#8BE3DC]">

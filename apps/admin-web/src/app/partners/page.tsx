@@ -1,9 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
-import { Controller, useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Building2,
@@ -14,28 +11,18 @@ import {
   PauseCircle,
   Plus,
   ShieldCheck,
-  X,
   XCircle,
 } from 'lucide-react';
 import {
-  adminCreatePartnerSchema,
   AdminPartnerRow,
-  PARTNER_ENTITY_TYPES,
   PARTNER_TIER_DEFAULTS,
-  PRODUCT_LINE_LABELS,
-  PRODUCT_LINE_SHORT_LABELS,
-  SUPPORT_SERVICE_CATEGORIES,
 } from '@anexticket/shared';
-import { ApiClientError } from '@anexticket/api-client';
+import { AddPartnerWizard } from '@/components/add-partner-wizard';
 import { AdminShell } from '@/components/admin-shell';
 import { DataTable, DataTableColumn } from '@/components/data-table';
-import { PasswordField } from '@/components/password-field';
-import { PhoneInput } from '@/components/phone-input';
-import { PincodeLookupFeedback } from '@/components/pincode-lookup';
 import {
   useAdminPartnersQuery,
   useApprovePartnerMutation,
-  useCreatePartnerMutation,
   usePartnerTiersQuery,
   useRejectPartnerMutation,
 } from '@/lib/api-hooks';
@@ -63,8 +50,12 @@ export default function AdminPartnersPage() {
   const canApprove = hasPermission('partner:approve');
 
   const [statusTab, setStatusTab] = useState<StatusTab>('ALL');
+  // Deep link from notifications: /partners?status=PENDING_REVIEW
+  useEffect(() => {
+    const s = new URLSearchParams(window.location.search).get('status');
+    if (s && ['PENDING_REVIEW', 'INFO_REQUESTED', 'APPROVED', 'SUSPENDED', 'REJECTED'].includes(s)) setStatusTab(s as StatusTab);
+  }, []);
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
-  const [createError, setCreateError] = useState<string | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [approveTarget, setApproveTarget] = useState<AdminPartnerRow | null>(null);
   const [approveTier, setApproveTier] = useState<'A' | 'B' | 'C'>('B');
@@ -76,7 +67,6 @@ export default function AdminPartnersPage() {
 
   const partnersQuery = useAdminPartnersQuery(statusTab, Boolean(user));
   const tiersQuery = usePartnerTiersQuery(Boolean(user));
-  const createMutation = useCreatePartnerMutation();
   const approveMutation = useApprovePartnerMutation();
   const rejectMutation = useRejectPartnerMutation();
 
@@ -90,38 +80,6 @@ export default function AdminPartnersPage() {
     }
     return PARTNER_TIER_DEFAULTS[tier];
   }
-
-  const createForm = useForm<
-    z.input<typeof adminCreatePartnerSchema>,
-    unknown,
-    z.output<typeof adminCreatePartnerSchema>
-  >({
-    resolver: zodResolver(adminCreatePartnerSchema),
-    defaultValues: {
-      companyName: '',
-      tradeName: '',
-      entityType: 'PVT_LTD',
-      contactName: '',
-      email: '',
-      phone: '',
-      password: '',
-      gstin: '',
-      pan: '',
-      addressLine: '',
-      city: '',
-      state: '',
-      pincode: '',
-      serviceCategories: ['CCTV'],
-      maxRadiusKm: 25,
-      teamSize: 2,
-      tier: 'B',
-      maxOpenTickets: PARTNER_TIER_DEFAULTS.B.maxOpenTickets,
-    },
-  });
-
-  const selectedCategories = createForm.watch('serviceCategories') ?? [];
-  const createPassword = createForm.watch('password') ?? '';
-  const createPincode = createForm.watch('pincode') ?? '';
 
   const partnerColumns = useMemo<DataTableColumn<AdminPartnerRow>[]>(
     () => [
@@ -279,38 +237,6 @@ export default function AdminPartnersPage() {
     [canApprove, tiersQuery.data],
   );
 
-  function toggleCategory(cat: (typeof SUPPORT_SERVICE_CATEGORIES)[number]) {
-    const next = selectedCategories.includes(cat)
-      ? selectedCategories.filter((c) => c !== cat)
-      : [...selectedCategories, cat];
-    createForm.setValue('serviceCategories', next, { shouldValidate: true });
-  }
-
-  async function onCreatePartner(values: z.output<typeof adminCreatePartnerSchema>) {
-    setBanner(null);
-    setCreateError(null);
-    try {
-      const created = await createMutation.mutateAsync(values);
-      setBanner({
-        kind: 'ok',
-        text: `Partner "${created.legalName}" created & AUTO-APPROVED! Owner can sign in immediately.`,
-      });
-      createForm.reset();
-      setShowCreateModal(false);
-    } catch (err) {
-      if (err instanceof ApiClientError && err.details.length > 0) {
-        for (const d of err.details) {
-          if (d.field) {
-            createForm.setError(d.field as keyof z.input<typeof adminCreatePartnerSchema>, {
-              message: d.message,
-            });
-          }
-        }
-      }
-      setCreateError(err instanceof Error ? err.message : 'Unable to create partner');
-    }
-  }
-
   async function onConfirmApprove() {
     if (!approveTarget) return;
     setBanner(null);
@@ -377,12 +303,11 @@ export default function AdminPartnersPage() {
               type="button"
               onClick={() => {
                 setBanner(null);
-                setCreateError(null);
                 setShowCreateModal(true);
               }}
               className="btn-royal shrink-0"
             >
-              <Plus className="h-4 w-4" /> Create Partner (Auto-Approved)
+              <Plus className="h-4 w-4" /> Add Partner
             </button>
           )}
         </div>
@@ -564,303 +489,12 @@ export default function AdminPartnersPage() {
         </div>
       )}
 
-      {/* Admin Create Partner Modal (AUTO-APPROVED) */}
+      {/* Admin Add Partner wizard (auto-approved) */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/55 p-4 backdrop-blur-sm">
-          <div
-            data-lenis-prevent
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line bg-canvas-card p-6 shadow-panel"
-          >
-            <div className="flex items-start justify-between border-b border-line-soft pb-4">
-              <div>
-                <h2 className="text-lg font-bold text-ink-950">Create Service Partner</h2>
-                <p className="mt-0.5 text-xs text-signalGreen-700">
-                  Admin-created partners are <strong>automatically APPROVED</strong> and can sign in
-                  immediately.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(false)}
-                className="rounded-lg p-1.5 text-ink-500 hover:bg-canvas-well hover:text-ink-950"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={createForm.handleSubmit(onCreatePartner)}
-              className="mt-5 space-y-4 text-xs"
-            >
-              {createError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3 text-xs font-medium text-signalRed-700"
-                >
-                  {createError}
-                </div>
-              )}
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">Company Legal Name *</label>
-                  <input className="input-light" {...createForm.register('companyName')} />
-                  {createForm.formState.errors.companyName && (
-                    <p className="mt-1 text-[11px] text-signalRed-600">
-                      {createForm.formState.errors.companyName.message}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">Trade Name</label>
-                  <input className="input-light" {...createForm.register('tradeName')} />
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">Entity Type *</label>
-                  <select className="input-light" {...createForm.register('entityType')}>
-                    {PARTNER_ENTITY_TYPES.map((t) => (
-                      <option key={t} value={t}>
-                        {t.replace(/_/g, ' ')}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">Primary Contact *</label>
-                  <input className="input-light" {...createForm.register('contactName')} />
-                  {createForm.formState.errors.contactName && (
-                    <p className="mt-1 text-[11px] text-signalRed-600">
-                      {createForm.formState.errors.contactName.message}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">Business Email *</label>
-                  <input type="email" className="input-light" {...createForm.register('email')} />
-                  {createForm.formState.errors.email && (
-                    <p className="mt-1 text-[11px] text-signalRed-600">
-                      {createForm.formState.errors.email.message}
-                    </p>
-                  )}
-                </div>
-                <Controller
-                  control={createForm.control}
-                  name="phone"
-                  render={({ field }) => (
-                    <PhoneInput
-                      id="ap-phone"
-                      label="Mobile Number *"
-                      value={field.value}
-                      onChange={field.onChange}
-                      onBlur={field.onBlur}
-                      error={createForm.formState.errors.phone?.message}
-                    />
-                  )}
-                />
-              </div>
-
-              <PasswordField
-                id="ap-password"
-                label="Initial Owner Password *"
-                placeholder="Strong password (8+ chars)"
-                showStrength
-                strengthValue={createPassword}
-                error={createForm.formState.errors.password?.message}
-                {...createForm.register('password')}
-              />
-
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">GSTIN (optional)</label>
-                  <input
-                    maxLength={15}
-                    className="input-light font-mono uppercase"
-                    placeholder="29AAACA1234A1Z5"
-                    {...createForm.register('gstin')}
-                  />
-                  {createForm.formState.errors.gstin && (
-                    <p className="mt-1 text-[11px] text-signalRed-600">
-                      {createForm.formState.errors.gstin.message}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">PAN (optional)</label>
-                  <input
-                    maxLength={10}
-                    className="input-light font-mono uppercase"
-                    placeholder="AAACA1234A"
-                    {...createForm.register('pan')}
-                  />
-                  {createForm.formState.errors.pan && (
-                    <p className="mt-1 text-[11px] text-signalRed-600">
-                      {createForm.formState.errors.pan.message}
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block font-semibold text-ink-900">
-                  Registered Office Address *
-                </label>
-                <input className="input-light" {...createForm.register('addressLine')} />
-                {createForm.formState.errors.addressLine && (
-                  <p className="mt-1 text-[11px] text-signalRed-600">
-                    {createForm.formState.errors.addressLine.message}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-                  <div>
-                    <label className="mb-1 block font-semibold text-ink-900">Pincode *</label>
-                    <input
-                      maxLength={6}
-                      inputMode="numeric"
-                      placeholder="560001"
-                      className="input-light font-mono"
-                      {...createForm.register('pincode', {
-                        onChange: (e) => {
-                          e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6);
-                        },
-                      })}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-semibold text-ink-900">City *</label>
-                    <input className="input-light" {...createForm.register('city')} />
-                  </div>
-                  <div>
-                    <label className="mb-1 block font-semibold text-ink-900">State *</label>
-                    <input className="input-light" {...createForm.register('state')} />
-                  </div>
-                </div>
-                <PincodeLookupFeedback
-                  pincode={createPincode}
-                  compact
-                  onResolved={(rec) => {
-                    createForm.setValue('city', rec.district, { shouldValidate: true });
-                    createForm.setValue('state', rec.state, { shouldValidate: true });
-                  }}
-                  onOfficeSelected={(rec) => {
-                    if (!createForm.getValues('addressLine')?.trim()) {
-                      createForm.setValue('addressLine', rec.officeName, { shouldValidate: true });
-                    }
-                  }}
-                />
-              </div>
-
-              <div>
-                <span className="mb-1.5 block font-semibold text-ink-900">
-                  Supported Product Categories *
-                </span>
-                <div className="flex flex-wrap gap-2">
-                  {SUPPORT_SERVICE_CATEGORIES.map((cat) => {
-                    const active = selectedCategories.includes(cat);
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => toggleCategory(cat)}
-                        title={PRODUCT_LINE_LABELS[cat]}
-                        aria-pressed={active}
-                        className={`rounded-lg border px-3 py-1.5 font-bold transition ${
-                          active
-                            ? 'border-navy-900 bg-navy-900 text-white'
-                            : 'border-line bg-canvas-well text-ink-700 hover:border-navy-900/40'
-                        }`}
-                      >
-                        {PRODUCT_LINE_SHORT_LABELS[cat]}
-                      </button>
-                    );
-                  })}
-                </div>
-                {createForm.formState.errors.serviceCategories && (
-                  <p className="mt-1 text-[11px] text-signalRed-600">
-                    {createForm.formState.errors.serviceCategories.message}
-                  </p>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-4">
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">Tier</label>
-                  <select
-                    className="input-light"
-                    {...createForm.register('tier', {
-                      onChange: (e) => {
-                        const nextTier = e.target.value as 'A' | 'B' | 'C';
-                        const defs = getTierDefaults(nextTier);
-                        createForm.setValue('maxOpenTickets', defs.maxOpenTickets, {
-                          shouldValidate: true,
-                        });
-                        createForm.setValue('maxRadiusKm', defs.maxRadiusKm, {
-                          shouldValidate: true,
-                        });
-                      },
-                    })}
-                  >
-                    <option value="A">Tier A</option>
-                    <option value="B">Tier B</option>
-                    <option value="C">Tier C</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">Max Tickets</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={500}
-                    className="input-light font-mono"
-                    {...createForm.register('maxOpenTickets', { valueAsNumber: true })}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">Radius (km)</label>
-                  <select
-                    className="input-light"
-                    {...createForm.register('maxRadiusKm', { valueAsNumber: true })}
-                  >
-                    <option value={10}>10 km</option>
-                    <option value={25}>25 km</option>
-                    <option value={50}>50 km</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-semibold text-ink-900">Team Size</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={5000}
-                    className="input-light font-mono"
-                    {...createForm.register('teamSize', { valueAsNumber: true })}
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 border-t border-line-soft pt-4">
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="btn-ghost"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={createForm.formState.isSubmitting || createMutation.isPending}
-                  className="btn-teal"
-                >
-                  {createMutation.isPending ? 'Creating…' : 'Create & Auto-Approve'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <AddPartnerWizard
+          onClose={() => setShowCreateModal(false)}
+          onCreated={(text) => setBanner({ kind: 'ok', text })}
+        />
       )}
     </AdminShell>
   );

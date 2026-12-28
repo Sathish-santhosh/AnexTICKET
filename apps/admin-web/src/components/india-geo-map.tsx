@@ -3,14 +3,27 @@
 import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { AdminMapCustomerCluster, AdminMapPartnerPin } from '@anexticket/shared';
+import type {
+  AdminMapCustomerCluster,
+  AdminMapPartnerPin,
+  TicketMapNearbyPartner,
+  TicketMapPin,
+} from '@anexticket/shared';
 
 const INDIA_CENTER: L.LatLngExpression = [22.3511, 79.0882];
 const INDIA_BOUNDS = L.latLngBounds([5.5, 65.5], [37.5, 98.5]);
+const INDIA_FIT = L.latLngBounds([7.5, 68.0], [34.5, 97.0]);
 const CUSTOM_TILE_URL = process.env.NEXT_PUBLIC_MAP_TILE_URL;
 const OSM_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
-function escapeHtml(raw: string | null | undefined): string {
+const PRIORITY_COLOR: Record<string, string> = {
+  CRITICAL: 'var(--red)',
+  HIGH: 'var(--orange)',
+  NORMAL: 'var(--navy-m)',
+  LOW: 'var(--teal)',
+};
+
+function escapeHtml(raw: string | number | null | undefined): string {
   return String(raw ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -19,28 +32,97 @@ function escapeHtml(raw: string | null | undefined): string {
     .replace(/'/g, '&#39;');
 }
 
+const humanize = (s: string) => s.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+
+/** Ticket hover / popup body, shared by the tooltip and the click popup. */
+export function ticketCardHtml(t: TicketMapPin, withLink: boolean): string {
+  const color = PRIORITY_COLOR[t.priority] ?? 'var(--navy-m)';
+  const partners = t.nearbyPartners.length
+    ? t.nearbyPartners
+        .map(
+          (p, i) => `
+          <li style="display:flex;align-items:center;gap:6px;padding:3px 0;">
+            <span style="flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:999px;background:var(--red);color:#fff;font-size:9px;font-weight:800;">${i + 1}</span>
+            <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:var(--ink);">${escapeHtml(p.name)}</span>
+            <span style="flex:none;font-variant-numeric:tabular-nums;color:var(--mute);">${escapeHtml(p.distanceKm)} km</span>
+            ${p.withinRadius ? '<span style="flex:none;background:var(--teal-50);color:var(--teal-ink);padding:1px 5px;border-radius:999px;font-size:9px;font-weight:800;">IN RANGE</span>' : ''}
+          </li>`,
+        )
+        .join('')
+    : '<li style="color:var(--mute);padding:3px 0;">No approved partner on the map yet</li>';
+  return `
+    <div style="min-width:230px;max-width:270px;font-size:11px;line-height:1.4;color:var(--ink);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <strong style="font-family:var(--font-mono),monospace;font-size:12px;">${escapeHtml(t.ticketNo)}</strong>
+        <span style="background:${color};color:#fff;padding:1px 7px;border-radius:999px;font-size:9px;font-weight:800;">${escapeHtml(t.priority)}</span>
+      </div>
+      <div style="margin-top:2px;color:var(--mute);">${escapeHtml(t.categoryName)} · ${escapeHtml(t.issueName)}</div>
+      <div style="margin-top:2px;color:var(--mute);">${escapeHtml(t.city)}, ${escapeHtml(t.state)} · ${escapeHtml(t.pincode)}</div>
+      <div style="margin-top:4px;display:flex;gap:6px;align-items:center;">
+        <span style="font-weight:700;">${escapeHtml(humanize(t.status))}</span>
+        ${t.slaBreached ? '<span style="background:var(--red-50);color:var(--red-ink);padding:1px 6px;border-radius:999px;font-size:9px;font-weight:800;">SLA MISSED</span>' : ''}
+      </div>
+      <div style="margin-top:7px;padding-top:6px;border-top:1px solid var(--line);">
+        <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin-bottom:2px;">Nearest ${t.nearbyPartners.length || ''} partners</div>
+        <ol style="margin:0;padding:0;list-style:none;">${partners}</ol>
+      </div>
+      ${
+        withLink
+          ? `<a href="/requests/${encodeURIComponent(t.id)}" style="display:inline-block;margin-top:7px;background:var(--navy);color:#fff;padding:4px 10px;border-radius:999px;text-decoration:none;font-size:10px;font-weight:700;">Open ticket →</a>`
+          : '<div style="margin-top:6px;color:var(--mute);font-size:10px;">Blinking on the partner map · click to pin</div>'
+      }
+    </div>`;
+}
+
+export interface MapHighlight {
+  ticket: { id: string; ticketNo: string; latitude: number; longitude: number };
+  partners: TicketMapNearbyPartner[];
+}
+
 export interface IndiaGeoMapProps {
-  variant: 'partner' | 'customer';
+  variant: 'partner' | 'customer' | 'ticket';
   partnerPins?: AdminMapPartnerPin[];
   customerClusters?: AdminMapCustomerCluster[];
+  ticketPins?: TicketMapPin[];
+  /** Nearest-partner overlay: blinking numbered rings + dashed lines from the ticket. */
+  highlight?: MapHighlight | null;
+  activeTicketId?: string | null;
+  onTicketHover?: (t: TicketMapPin | null) => void;
+  onTicketSelect?: (t: TicketMapPin) => void;
   heightClass?: string;
+  /** Extra classes on the outer frame (e.g. h-full inside a flex modal). */
+  frameClassName?: string;
   resetSignal?: number;
 }
 
 // Stable defaults so parent re-renders (chart hover etc.) do not rebuild every marker.
 const EMPTY_PINS: AdminMapPartnerPin[] = [];
 const EMPTY_CLUSTERS: AdminMapCustomerCluster[] = [];
+const EMPTY_TICKETS: TicketMapPin[] = [];
 
 export default function IndiaGeoMap({
   variant,
   partnerPins = EMPTY_PINS,
   customerClusters = EMPTY_CLUSTERS,
+  ticketPins = EMPTY_TICKETS,
+  highlight = null,
+  activeTicketId = null,
+  onTicketHover,
+  onTicketSelect,
   heightClass = 'h-[340px] sm:h-[380px]',
+  frameClassName = '',
   resetSignal = 0,
 }: IndiaGeoMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
+  const highlightRef = useRef<L.LayerGroup | null>(null);
+  const ticketMarkers = useRef(new Map<string, L.Marker>());
+  // Latest callbacks without rebuilding markers when the parent re-renders
+  const hoverRef = useRef(onTicketHover);
+  const selectRef = useRef(onTicketSelect);
+  hoverRef.current = onTicketHover;
+  selectRef.current = onTicketSelect;
 
   useEffect(() => {
     const map = mapRef.current;
@@ -77,7 +159,7 @@ export default function IndiaGeoMap({
       maxZoom: 19,
     }).addTo(map);
 
-    map.fitBounds(L.latLngBounds([7.5, 68.0], [34.5, 97.0]), { padding: [8, 8] });
+    map.fitBounds(INDIA_FIT, { padding: [8, 8] });
 
     // Handle BOTH mouse-wheel zoom and trackpad pinch (ctrlKey=true) strictly
     // inside the map so the browser page itself never zooms or scrolls away.
@@ -100,8 +182,10 @@ export default function IndiaGeoMap({
     el.addEventListener('wheel', handleWheel, { passive: false, capture: true });
 
     const layerGroup = L.layerGroup().addTo(map);
+    const highlightGroup = L.layerGroup().addTo(map);
     mapRef.current = map;
     layerRef.current = layerGroup;
+    highlightRef.current = highlightGroup;
 
     // Keep tiles perfectly sized when sidebar collapses/expands or dock toggles
     const ro = new ResizeObserver(() => {
@@ -115,24 +199,23 @@ export default function IndiaGeoMap({
       map.remove();
       mapRef.current = null;
       layerRef.current = null;
+      highlightRef.current = null;
     };
   }, []);
 
   // Reset zoom to full India when parent bumps resetSignal
   useEffect(() => {
     if (resetSignal > 0 && mapRef.current) {
-      mapRef.current.fitBounds(L.latLngBounds([7.5, 68.0], [34.5, 97.0]), {
-        padding: [8, 8],
-        animate: true,
-      });
+      mapRef.current.fitBounds(INDIA_FIT, { padding: [8, 8], animate: true });
     }
   }, [resetSignal]);
 
-  // Render pulsing blue (partners) or green (customers) dots
+  // Base markers: partners (blue / red), customer clusters (green) or tickets (priority colour)
   useEffect(() => {
     const layer = layerRef.current;
     if (!layer) return;
     layer.clearLayers();
+    ticketMarkers.current.clear();
 
     if (variant === 'partner') {
       // Group overlapping pins slightly by coordinate so multiple partners in 560001 stay clickable
@@ -152,7 +235,7 @@ export default function IndiaGeoMap({
         const dotClass = isPending ? 'map-dot map-dot-partner-pending' : 'map-dot map-dot-partner';
         const icon = L.divIcon({
           className: 'map-dot-wrapper',
-          html: `<div class="${dotClass}" style="width:${size}px;height:${size}px;">${escapeHtml(
+          html: `<div class="${dotClass}" data-partner-id="${escapeHtml(pin.partnerId)}" style="width:${size}px;height:${size}px;">${escapeHtml(
             pin.tier,
           )}</div>`,
           iconSize: [size, size],
@@ -212,6 +295,30 @@ export default function IndiaGeoMap({
           })
           .addTo(layer);
       }
+    } else if (variant === 'ticket') {
+      for (const t of ticketPins) {
+        const size = t.priority === 'CRITICAL' ? 18 : t.priority === 'HIGH' ? 16 : 14;
+        const cls = `map-dot map-dot-ticket map-dot-ticket-${t.priority.toLowerCase()}${t.slaBreached ? ' is-breached' : ''}`;
+        const icon = L.divIcon({
+          className: 'map-dot-wrapper',
+          html: `<div class="${cls}" style="width:${size}px;height:${size}px;"></div>`,
+          iconSize: [size, size],
+          iconAnchor: [size / 2, size / 2],
+        });
+        const marker = L.marker([t.latitude, t.longitude], { icon, riseOnHover: true })
+          .bindTooltip(ticketCardHtml(t, false), {
+            direction: 'top',
+            offset: [0, -(size / 2) - 2],
+            className: 'anex-map-tooltip',
+            opacity: 1,
+          })
+          .bindPopup(ticketCardHtml(t, true), { maxWidth: 300 })
+          .on('mouseover', () => hoverRef.current?.(t))
+          .on('mouseout', () => hoverRef.current?.(null))
+          .on('click', () => selectRef.current?.(t))
+          .addTo(layer);
+        ticketMarkers.current.set(t.id, marker);
+      }
     } else {
       for (const cluster of customerClusters) {
         const total = Number(cluster.count) || 0;
@@ -263,22 +370,78 @@ export default function IndiaGeoMap({
           .addTo(layer);
       }
     }
-  }, [variant, partnerPins, customerClusters]);
+  }, [variant, partnerPins, customerClusters, ticketPins]);
+
+  // Mark the hovered / pinned ticket on the ticket map
+  useEffect(() => {
+    for (const [id, marker] of ticketMarkers.current) {
+      const el = marker.getElement()?.querySelector('.map-dot');
+      el?.classList.toggle('is-active', id === activeTicketId);
+      if (id === activeTicketId) marker.setZIndexOffset(1000);
+      else marker.setZIndexOffset(0);
+    }
+  }, [activeTicketId, ticketPins]);
+
+  // Nearest-partner overlay: blinking numbered rings, dashed links and a gentle pan into view
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = highlightRef.current;
+    const el = containerRef.current;
+    if (!map || !group || !el) return;
+    group.clearLayers();
+    el.classList.toggle('has-highlight', Boolean(highlight));
+    if (!highlight) return;
+
+    const origin = L.latLng(highlight.ticket.latitude, highlight.ticket.longitude);
+    const points: L.LatLng[] = [origin];
+    highlight.partners.forEach((p, i) => {
+      const at = L.latLng(p.latitude, p.longitude);
+      points.push(at);
+      L.polyline([origin, at], { className: 'map-hl-line', weight: 2, dashArray: '5 6', interactive: false }).addTo(group);
+      L.marker(at, {
+        icon: L.divIcon({
+          className: 'map-dot-wrapper',
+          html: `<div class="map-hl${p.withinRadius ? ' is-in-range' : ''}"><span>${i + 1}</span></div>`,
+          iconSize: [26, 26],
+          iconAnchor: [13, 13],
+        }),
+        zIndexOffset: 2000 - i,
+        keyboard: false,
+      })
+        .bindTooltip(
+          `<b>${i + 1}. ${escapeHtml(p.name)}</b><br/><span style="color:var(--mute)">Tier ${escapeHtml(p.tier)} · ${escapeHtml(p.distanceKm)} km from ${escapeHtml(highlight.ticket.ticketNo)}</span>`,
+          { direction: 'top', offset: [0, -14], className: 'anex-map-tooltip', opacity: 1 },
+        )
+        .addTo(group);
+    });
+    L.marker(origin, {
+      icon: L.divIcon({
+        className: 'map-dot-wrapper',
+        html: '<div class="map-hl-ticket"></div>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 9],
+      }),
+      interactive: false,
+      zIndexOffset: 2500,
+    }).addTo(group);
+
+    // Only move the map when part of the group is off-screen (avoids jitter while scanning pins)
+    const view = map.getBounds();
+    if (!points.every((pt) => view.contains(pt))) {
+      map.flyToBounds(L.latLngBounds(points), { padding: [36, 36], maxZoom: 9, duration: 0.6 });
+    }
+  }, [highlight]);
+
+  const label =
+    variant === 'partner'
+      ? 'Interactive India map showing partner locations'
+      : variant === 'ticket'
+        ? 'Interactive India map showing open tickets coloured by priority'
+        : 'Interactive India map showing customer locations';
 
   return (
-    <div
-      data-lenis-prevent
-      className="relative touch-none overflow-hidden rounded-[14px] border border-line"
-    >
-      <div
-        ref={containerRef}
-        className={`anex-leaflet-map w-full ${heightClass}`}
-        aria-label={
-          variant === 'partner'
-            ? 'Interactive India map showing partner locations with blue dots'
-            : 'Interactive India map showing customer locations with green dots'
-        }
-      />
+    <div data-lenis-prevent className={`relative isolate touch-none overflow-hidden rounded-[14px] border border-line ${frameClassName}`}>
+      <div ref={containerRef} className={`anex-leaflet-map w-full ${heightClass}`} aria-label={label} />
     </div>
   );
 }

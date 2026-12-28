@@ -21,6 +21,10 @@ import {
   adminRejectPartnerSchema,
   adminRequestInfoSchema,
   adminSuspendPartnerSchema,
+  confirmDocumentUploadSchema,
+  partnerCoverageCreateSchema,
+  partnerFinancialsSchema,
+  presignPartnerDocumentSchema,
   reviewDocumentSchema,
   reviewFinancialsSchema,
   runKybChecksSchema,
@@ -221,6 +225,59 @@ export class PartnersController {
     @ReqMeta() meta: RequestMeta,
   ) {
     return this.partnersService.reviewDocument(id, docId, body, actor.userId, meta);
+  }
+
+  // ---- Admin onboarding on behalf of a partner (Add Partner wizard): documents, bank, coverage ----
+
+  @Post('partners/:id/documents/presign')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('partner:approve')
+  @ApiOperation({ summary: 'Presign an S3 upload of a KYB document for this partner (admin on behalf)' })
+  async adminPresignDoc(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(presignPartnerDocumentSchema)) body: z.infer<typeof presignPartnerDocumentSchema>,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+  ) {
+    await this.partnersService.assertPartnerExists(id);
+    return this.onboardingService.presignDocument(id, actor.userId, body);
+  }
+
+  @Post('partners/:id/documents/confirm')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('partner:approve')
+  @ApiOperation({ summary: 'Confirm an admin-uploaded partner document (magic-byte + malware scan)' })
+  async adminConfirmDoc(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(confirmDocumentUploadSchema)) body: z.infer<typeof confirmDocumentUploadSchema>,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.onboardingService.confirmDocument(id, actor.userId, body.documentId, meta);
+  }
+
+  @Put('partners/:id/financials')
+  @RequirePermissions('partner:approve')
+  @ApiOperation({ summary: 'Save bank & financials for this partner (account number encrypted, masked in responses)' })
+  async adminUpsertFinancials(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(partnerFinancialsSchema)) body: z.infer<typeof partnerFinancialsSchema>,
+    @CurrentUser() actor: AuthenticatedPrincipal,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    await this.partnersService.assertPartnerExists(id);
+    return this.onboardingService.upsertFinancials(id, actor.userId, body, meta);
+  }
+
+  @Post('partners/:id/coverage')
+  @HttpCode(HttpStatus.CREATED)
+  @RequirePermissions('partner:approve')
+  @ApiOperation({ summary: 'Add a service coverage PIN code + radius for this partner' })
+  async adminAddCoverage(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(partnerCoverageCreateSchema)) body: z.infer<typeof partnerCoverageCreateSchema>,
+  ) {
+    await this.partnersService.assertPartnerExists(id);
+    return this.onboardingService.addCoverage(id, body);
   }
 
   @Get('partners/:id/documents/:docId/download')

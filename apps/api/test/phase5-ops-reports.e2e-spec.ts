@@ -9,6 +9,7 @@ import {
   OpsSettingsDto,
   ReportJobDto,
   ScorecardListDto,
+  TicketMapDto,
 } from '@anexticket/shared';
 import { newId } from '../src/common/utils/uuid';
 import { ReportsService } from '../src/modules/ops/reports.service';
@@ -263,6 +264,26 @@ describe('AnexTicket Phase 5 admin operations and reports E2E', () => {
     const map = (await http().get('/api/v1/admin/dashboard/map').set(auth(opsToken)).expect(200)).body.data as OpsMapDto;
     expect(map.points.find((p) => p.pincode === GAP.pincode)).toMatchObject({ open: 1, breached: 1, city: GAP.city });
     expect(map.partners.some((p) => p.name === `E2E5 Island ${suffix}` && p.radiusKm === 10)).toBe(true);
+
+    // Linked dashboard maps: open tickets at their site with the 5 nearest approved partners
+    const pins = (await http().get('/api/v1/admin/dashboard/ticket-pins').set(auth(opsToken)).expect(200)).body.data as TicketMapDto;
+    expect(pins.totalOpen).toBeGreaterThanOrEqual(pins.tickets.length);
+    const gapPin = pins.tickets.find((t) => t.id === T.wait);
+    expect(gapPin).toMatchObject({ city: GAP.city, pincode: GAP.pincode, slaBreached: true, categoryCode: 'CCTV' });
+    expect(gapPin!.nearbyPartners.length).toBeLessThanOrEqual(5);
+    const kms = gapPin!.nearbyPartners.map((p) => p.distanceKm);
+    expect(kms).toEqual([...kms].sort((a, b) => a - b));
+    expect(gapPin!.nearbyPartners.every((p) => !p.withinRadius)).toBe(true);
+    const coveredPin = pins.tickets.find((t) => Object.values(T).includes(t.id) && t.pincode === COVERED.pincode);
+    // Earlier runs leave partners at the same spot (0 km ties), so look the test partner up instead of taking [0]
+    const ours = coveredPin!.nearbyPartners.find((p) => p.partnerId === partnerId);
+    if (ours) {
+      expect(ours).toMatchObject({ withinRadius: true, name: `E2E5 Island ${suffix}` });
+      expect(ours.distanceKm).toBeLessThan(1);
+    } else {
+      // pushed out only by 5 other partners at the same spot
+      expect(coveredPin!.nearbyPartners.filter((p) => p.distanceKm < 1)).toHaveLength(5);
+    }
 
     const gaps = (await http().get('/api/v1/admin/dashboard/coverage-gaps?days=30').set(auth(opsToken)).expect(200)).body.data as CoverageGapDto[];
     const gap = gaps.find((g) => g.pincode === GAP.pincode);

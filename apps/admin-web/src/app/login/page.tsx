@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   UserPlus,
 } from 'lucide-react';
+import { BrandMark } from '@/components/brand-mark';
 import {
   emailSchema,
   LoginResponseData,
@@ -357,9 +358,7 @@ function OpsLoginContent() {
           } items-center justify-between lg:hidden`}
         >
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-navy-900 to-royal-600 shadow-royal">
-              <ShieldCheck className="h-5 w-5 text-white" />
-            </div>
+            <BrandMark size="sm" />
             <div>
               <div className="text-sm font-bold text-ink-950">AnexTicket</div>
               <div className="text-[10px] font-semibold uppercase tracking-wider text-navy-900">

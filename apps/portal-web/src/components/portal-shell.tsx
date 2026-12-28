@@ -4,7 +4,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useIsFetching } from '@tanstack/react-query';
-import { BellRing, Building2, ClipboardList, LayoutDashboard, LogOut, RefreshCw, Settings, ShieldCheck, UserRound, WifiOff, Wrench, X } from 'lucide-react';
+import { BellRing, Building2, ClipboardList, LayoutDashboard, LogOut, RefreshCw, Settings, UserRound, WifiOff, Wrench, X } from 'lucide-react';
+import { BrandMark } from '@/components/brand-mark';
 import { ENGINEER_STATUS_LABELS, type CustomerTicketRealtimeEvent, type EngineerJobRealtimeEvent } from '@anexticket/shared';
 import { useLiveJobs } from '@/lib/engineer-api';
 import { useOutboxSync } from '@/lib/offline-sync';
@@ -164,10 +165,7 @@ export function PortalShell({
       <header className="glass-header relative z-30 shrink-0">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-3 sm:px-6">
           <Link href="/dashboard" className="flex min-w-0 items-center gap-2.5 rounded-xl" aria-label="AnexTicket home">
-            <div className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-navy-900 shadow-royal">
-              <ShieldCheck className="h-5 w-5 text-white" />
-              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-tealBrand ring-2 ring-white" />
-            </div>
+            <BrandMark size="sm" />
             <div className="min-w-0">
               <div className="truncate text-sm font-bold text-ink-950">AnexTicket</div>
               <div className="hidden truncate text-[10px] font-bold uppercase tracking-wider text-ink-500 min-[400px]:block">

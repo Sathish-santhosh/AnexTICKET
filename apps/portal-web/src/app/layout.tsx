@@ -21,6 +21,13 @@ export const metadata: Metadata = {
   title: 'AnexTicket by AnexGATE — Customer & Field Engineer Support Portal',
   description:
     'Official AnexSECURE pan-India support portal for CCTV surveillance, intrusion alarm, access control & time attendance, and fire alarm systems.',
+  icons: {
+    icon: [
+      { url: '/favicon-32.png', sizes: '32x32', type: 'image/png' },
+      { url: '/favicon-48.png', sizes: '48x48', type: 'image/png' },
+    ],
+    apple: '/apple-touch-icon.png',
+  },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

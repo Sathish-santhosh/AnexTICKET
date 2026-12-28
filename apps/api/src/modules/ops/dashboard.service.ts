@@ -9,6 +9,11 @@ import {
   PRIORITIES,
   PartnerTier,
   Priority,
+  TICKET_MAP_LIMIT,
+  TICKET_MAP_NEARBY,
+  TicketMapDto,
+  TicketMapNearbyPartner,
+  TicketMapPin,
 } from '@anexticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { toSlaDto } from '../tickets/sla.service';
@@ -173,6 +178,79 @@ export class OpsDashboardService {
         longitude: c.longitude,
         radiusKm: c.radiusKm,
         tier: c.partner.tier as PartnerTier,
+      })),
+    };
+  }
+
+  /**
+   * Open tickets at their site location, each with its 5 nearest approved + active
+   * partners (nearest coverage centre per partner). Feeds the linked dashboard maps.
+   */
+  async ticketPins(now = new Date()): Promise<TicketMapDto> {
+    const [rows, totalRows] = await Promise.all([
+      this.prisma.$queryRaw<Array<Record<string, unknown>>>`
+        SELECT t.id, t.ticket_no, t.status::text AS status, t.priority::text AS priority, t.created_at,
+               t.latitude, t.longitude, t.pincode, t.partner_id,
+               s.city, s.state, sc.code AS category_code, sc.name AS category_name, it.name AS issue_name,
+               ${breachedSql(now)} AS breached,
+               near.partners
+          FROM tickets t
+          JOIN customer_sites s ON s.id = t.site_id
+          JOIN service_categories sc ON sc.id = t.service_category_id
+          JOIN issue_types it ON it.id = t.issue_type_id
+          LEFT JOIN LATERAL (
+            SELECT COALESCE(json_agg(json_build_object(
+                     'partnerId', x.partner_id, 'name', x.name, 'tier', x.tier,
+                     'distanceKm', x.km, 'withinRadius', x.within,
+                     'latitude', x.latitude, 'longitude', x.longitude
+                   ) ORDER BY x.km), '[]'::json) AS partners
+              FROM (
+                SELECT d.* FROM (
+                  SELECT DISTINCT ON (c.partner_id)
+                         c.partner_id, COALESCE(p.trade_name, p.legal_name) AS name, p.tier::text AS tier,
+                         ROUND((ST_Distance(c.center, t.location) / 1000)::numeric, 1)::float8 AS km,
+                         ST_DWithin(c.center, t.location, c.radius_km * 1000) AS within,
+                         c.latitude, c.longitude
+                    FROM partner_coverage c JOIN partners p ON p.id = c.partner_id
+                   WHERE c.is_active AND p.approval_status = 'APPROVED' AND p.status = 'ACTIVE'
+                   ORDER BY c.partner_id, ST_Distance(c.center, t.location)
+                ) d
+                ORDER BY d.km
+                LIMIT ${TICKET_MAP_NEARBY}
+              ) x
+          ) near ON TRUE
+         WHERE t.status::text = ANY(${OPEN})
+         ORDER BY t.created_at DESC
+         LIMIT ${TICKET_MAP_LIMIT}`,
+      this.prisma.ticket.count({ where: { status: { in: [...OPEN_TICKET_STATUSES] } } }),
+    ]);
+    return {
+      totalOpen: totalRows,
+      tickets: rows.map((r) => ({
+        id: String(r.id),
+        ticketNo: String(r.ticket_no),
+        status: r.status as TicketMapPin['status'],
+        priority: r.priority as Priority,
+        categoryCode: String(r.category_code),
+        categoryName: String(r.category_name),
+        issueName: String(r.issue_name),
+        city: String(r.city ?? ''),
+        state: String(r.state ?? ''),
+        pincode: String(r.pincode),
+        latitude: num(r.latitude),
+        longitude: num(r.longitude),
+        createdAt: (r.created_at as Date).toISOString(),
+        partnerId: r.partner_id ? String(r.partner_id) : null,
+        slaBreached: Boolean(r.breached),
+        nearbyPartners: ((r.partners as TicketMapNearbyPartner[] | null) ?? []).map((p) => ({
+          partnerId: String(p.partnerId),
+          name: String(p.name),
+          tier: p.tier as PartnerTier,
+          distanceKm: num(p.distanceKm),
+          withinRadius: Boolean(p.withinRadius),
+          latitude: num(p.latitude),
+          longitude: num(p.longitude),
+        })),
       })),
     };
   }

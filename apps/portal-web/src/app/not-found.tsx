@@ -1,6 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Camera, Fingerprint, Flame, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Camera, Fingerprint, Flame } from 'lucide-react';
+import { BrandMark } from '@/components/brand-mark';
 
 export default function PortalNotFound() {
   return (
@@ -14,9 +15,7 @@ export default function PortalNotFound() {
         {/* Top subtle diagnostic bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft pb-4">
           <div className="flex items-center gap-2">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-navy-900 to-royal-600 text-white shadow-royal">
-              <ShieldCheck className="h-4 w-4" />
-            </span>
+            <BrandMark size="xs" />
             <span className="text-xs font-bold tracking-tight text-ink-950">AnexTicket</span>
             <span className="text-[10px] font-semibold text-ink-500">by AnexGATE</span>
           </div>

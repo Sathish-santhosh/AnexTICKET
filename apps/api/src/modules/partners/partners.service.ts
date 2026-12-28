@@ -157,6 +157,12 @@ export class PartnersService {
   /**
    * Admin-initiated partner creation: auto-approved immediately so the partner can log in right away.
    */
+  /** 404 unless the partner exists (admin sub-resource routes: documents, financials, coverage). */
+  async assertPartnerExists(partnerId: string): Promise<void> {
+    const found = await this.prisma.partner.findUnique({ where: { id: partnerId }, select: { id: true } });
+    if (!found) throw new AppException('NOT_FOUND', 'Partner not found', HttpStatus.NOT_FOUND);
+  }
+
   async createPartnerAutoApproved(
     input: z.infer<typeof adminCreatePartnerSchema>,
     actorUserId: string,
