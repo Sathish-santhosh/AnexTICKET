@@ -1,9 +1,17 @@
 'use client';
 
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { ChevronRight, ClipboardList, Download, Search, UserRoundCheck, UserRoundX, X } from 'lucide-react';
+import {
+  AlarmClock,
+  CheckCircle2,
+  ClipboardList,
+  Download,
+  Inbox,
+  RefreshCw,
+  UserRoundCheck,
+  UserRoundX,
+} from 'lucide-react';
 import {
   PARTNER_TICKET_FILTERS,
   PREFERRED_SLOT_LABELS,
@@ -13,6 +21,9 @@ import {
   type ProductLine,
 } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
+import { DataTable, type DataTableColumn } from '@/components/data-table';
+import { Banner, FilterSelect, PageHeader, StatTiles, ViewButton, type StatTile } from '@/components/list-kit';
+import { usePartnerDashboardQuery } from '@/lib/partner-self-hooks';
 import { PriorityBadge, PRODUCT_LABEL, SlaBadge, StatusBadge, formatAge } from '@/components/ticket-ui';
 import { useProductLines } from '@/lib/product-lines';
 import { PartnerComplaintFlag } from '@/components/complaints-ui';
@@ -93,6 +104,7 @@ function PartnerRequestsInner() {
   const [qInput, setQInput] = useState(filters.q ?? '');
   const debouncedQ = useDebouncedValue(qInput.trim(), 300);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
 
@@ -110,13 +122,93 @@ function PartnerRequestsInner() {
 
   useEffect(() => setPage(1), [status, effective]);
 
-  const list = usePartnerTicketsQuery(status, page, canRead, effective);
+  const list = usePartnerTicketsQuery(status, page, canRead, effective, pageSize);
   const live = useLivePartnerTickets(canRead);
-  const needsEngineer = usePartnerTicketsQuery('ALLOCATED', 1, canRead);
   const dossier = usePartnerSelfDossierQuery(canRead);
+  const dash = usePartnerDashboardQuery(canRead && hasPermission('dashboard:partner_read'));
 
   const data = list.data;
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const k = dash.data?.tickets;
+  const assignedCount = dash.data?.byStatus.find((x) => x.status === 'ENGINEER_ASSIGNED')?.count ?? 0;
+  const tiles: StatTile[] = [
+    { key: 'ACTIVE', label: 'Active', value: k?.active ?? '-', hint: k ? `${k.inField} in the field · ${k.onHold} on hold` : undefined, icon: ClipboardList, tone: 'navy' },
+    { key: 'ALLOCATED', label: 'Needs an engineer', value: k?.awaitingEngineer ?? '-', hint: k?.awaitingEngineer ? 'Assign now' : 'All assigned', icon: UserRoundX, tone: k?.awaitingEngineer ? 'red' : 'ink' },
+    { key: 'ENGINEER_ASSIGNED', label: 'Engineer assigned', value: k ? assignedCount : '-', hint: 'Not started travelling yet', icon: UserRoundCheck, tone: 'teal' },
+    { key: 'SLA', label: 'Past due now', value: k?.slaBreachedNow ?? '-', hint: k ? `${k.slaMissedThisMonth} missed this month` : undefined, icon: AlarmClock, tone: k?.slaBreachedNow ? 'orange' : 'ink' },
+    { key: 'DONE', label: 'Done', value: k ? k.completedTotal + k.cancelledTotal : '-', hint: k ? `${k.completedThisMonth} completed this month` : undefined, icon: CheckCircle2, tone: 'green' },
+    { key: 'ALL', label: 'Everything', value: k ? k.active + k.completedTotal + k.cancelledTotal : '-', hint: 'Every request you have had', icon: Inbox, tone: 'ink' },
+  ];
+  const activeTile = filters.sla === 'BREACHED' && status === 'ACTIVE' ? 'SLA' : status;
+
+  const columns: DataTableColumn<PartnerTicketSummary>[] = [
+    {
+      key: 'ticket',
+      header: 'Request',
+      sortValue: (t) => t.minutesSinceAllocation ?? 0,
+      render: (t) => (
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono text-xs font-bold text-navy-700">{t.ticketNo}</span>
+            {live.recentIds[t.id] && <span className="chip-teal rounded-full px-1.5 py-0.5 text-[9px] font-bold">LIVE</span>}
+            {t.disputed && <PartnerComplaintFlag />}
+          </div>
+          <div className="max-w-[260px] truncate text-[13px] font-semibold text-ink-950" title={t.issueName}>
+            {t.issueName}
+          </div>
+          <div className="text-[11px] text-ink-500">
+            {PRODUCT_LABEL[t.productLine] ?? t.productLine}
+            {t.minutesSinceAllocation !== null && <> · allocated {formatAge(t.minutesSinceAllocation)} ago</>}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: 'where',
+      header: 'Location & visit',
+      sortValue: (t) => t.preferredDate,
+      render: (t) => (
+        <div className="text-[12px] text-ink-700">
+          {t.city} <span className="font-mono text-[11px] text-ink-500">{t.pincode}</span>
+          <div className="text-[11px] text-ink-500">
+            {new Date(`${t.preferredDate}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} ·{' '}
+            {PREFERRED_SLOT_LABELS[t.preferredSlot].split(' (')[0]}
+          </div>
+        </div>
+      ),
+    },
+    { key: 'priority', header: 'Priority', sortValue: (t) => PRIORITIES.indexOf(t.priority), render: (t) => <PriorityBadge priority={t.priority} /> },
+    {
+      key: 'sla',
+      header: 'SLA',
+      sortValue: (t) => (t.sla.minutesLeft === null ? Number.MAX_SAFE_INTEGER : t.sla.minutesLeft),
+      render: (t) => <SlaBadge sla={t.sla} compact />,
+    },
+    { key: 'status', header: 'Status', sortValue: (t) => t.status, render: (t) => <StatusBadge status={t.status} label={t.statusLabel} /> },
+    {
+      key: 'engineer',
+      header: 'Engineer',
+      sortValue: (t) => t.engineer?.fullName ?? '',
+      render: (t) =>
+        t.engineer ? (
+          <div className="text-[12px]">
+            <span className="inline-flex items-center gap-1 font-semibold text-ink-950">
+              <UserRoundCheck className="h-3.5 w-3.5 text-tealBrand-600" aria-hidden="true" /> {t.engineer.fullName}
+            </span>
+            <div className="font-mono text-[11px] text-ink-500">{t.engineer.anexEngineerId}</div>
+          </div>
+        ) : (
+          <span className="inline-flex items-center gap-1 text-[12px] font-bold text-signalRed-700">
+            <UserRoundX className="h-3.5 w-3.5" aria-hidden="true" /> No engineer
+          </span>
+        ),
+    },
+    {
+      key: 'view',
+      header: '',
+      align: 'right',
+      render: (t) => <ViewButton href={`/partner/requests/${t.id}`} label={t.status === 'ALLOCATED' ? 'Assign' : 'View'} />,
+    },
+  ];
 
   const setFilter = <K extends keyof PartnerTicketExtraFilters>(key: K, value: PartnerTicketExtraFilters[K] | '') =>
     setFilters((prev) => ({ ...prev, [key]: value || undefined }));
@@ -143,216 +235,147 @@ function PartnerRequestsInner() {
   return (
     <AdminShell scope="PARTNER">
       <div className="space-y-5">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="flex items-center gap-2.5 text-xl font-bold text-ink-950 sm:text-2xl">
-              <ClipboardList className="h-6 w-6 text-navy-900" /> Service Requests
-            </h1>
-            <p className="mt-0.5 text-xs text-ink-500">
-              Requests AnexSECURE allocated to your company. Assign a verified engineer to each new one.
-            </p>
-          </div>
-          {canRead && (
-            <div className="flex items-center gap-2 self-start sm:self-auto">
-              <button type="button" onClick={downloadCsv} disabled={exporting || !data?.total} className="btn-ghost px-3 py-1.5 text-[11px] disabled:opacity-50">
-                <Download className="h-3.5 w-3.5" /> {exporting ? 'Preparing…' : 'Download CSV'}
-              </button>
+        <PageHeader
+          icon={ClipboardList}
+          title="Service requests"
+          subtitle="Requests AnexSECURE allocated to your company. Open one to see the full details and photos, and to assign the nearest free engineer."
+          badge={
+            canRead ? (
               <span
                 role="status"
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold ${
-                  live.status === 'live' ? 'chip-teal' : 'bg-canvas-muted text-ink-500'
-                }`}
+                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${live.status === 'live' ? 'chip-teal' : 'bg-canvas-muted text-ink-500'}`}
               >
-                <span className={`h-1.5 w-1.5 rounded-full ${live.status === 'live' ? 'animate-pulse bg-tealBrand' : 'bg-ink-400'}`} aria-hidden="true" />
+                <span className={`h-1.5 w-1.5 rounded-full ${live.status === 'live' ? 'live-dot bg-tealBrand' : 'bg-ink-400'}`} aria-hidden="true" />
                 {live.status === 'live' ? 'Live' : 'Connecting…'}
               </span>
-            </div>
-          )}
-        </div>
+            ) : undefined
+          }
+          actions={[
+            { label: 'Needs an engineer', hint: 'Requests waiting for you to assign', icon: UserRoundX, onClick: () => setStatus('ALLOCATED') },
+            { label: 'Past due now', icon: AlarmClock, onClick: () => { setStatus('ACTIVE'); setFilter('sla', 'BREACHED'); } },
+            { label: exporting ? 'Preparing CSV…' : 'Download CSV', hint: 'Every request matching these filters', icon: Download, onClick: () => void downloadCsv(), disabled: exporting || !data?.total },
+            { label: 'Refresh', icon: RefreshCw, onClick: () => { void list.refetch(); void dash.refetch(); } },
+          ]}
+        />
 
-        {user && !canRead && (
-          <div className="rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3 text-xs font-medium text-signalRed-700">
-            Your role cannot view service requests (needs ticket:assign_engineer).
-          </div>
-        )}
-        {exportError && (
-          <div role="alert" className="rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3 text-xs font-medium text-signalRed-700">
-            {exportError}
-          </div>
-        )}
+        {user && !canRead && <Banner kind="err">Your role can&apos;t view service requests.</Banner>}
+        {exportError && <Banner kind="err" onClose={() => setExportError(null)}>{exportError}</Banner>}
+        {list.isError && <Banner kind="err">{list.error.message}</Banner>}
 
         {canRead && (
           <>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter requests by status">
-              {PARTNER_TICKET_FILTERS.map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  aria-pressed={status === f}
-                  onClick={() => setStatus(f)}
-                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold transition ${
-                    status === f ? 'bg-navy-700 text-white' : 'border border-line bg-canvas-card text-ink-700 hover:bg-canvas-muted'
-                  }`}
-                >
-                  {FILTER_LABELS[f]}
-                  {f === 'ALLOCATED' && (needsEngineer.data?.total ?? 0) > 0 && (
-                    <span className="rounded-full bg-brandRed px-1.5 text-[10px] tabular-nums text-white">{needsEngineer.data?.total}</span>
-                  )}
-                </button>
-              ))}
-            </div>
+            <StatTiles
+              items={tiles}
+              loading={dash.isPending && dash.fetchStatus !== 'idle'}
+              active={activeTile}
+              onSelect={(key) => {
+                if (key === 'SLA') {
+                  setStatus('ACTIVE');
+                  setFilter('sla', filters.sla === 'BREACHED' ? '' : 'BREACHED');
+                  return;
+                }
+                setFilter('sla', '');
+                setStatus(key as PartnerTicketFilter);
+              }}
+            />
 
-            <section className="at-card grid grid-cols-2 gap-2 rounded-2xl p-3 text-xs md:grid-cols-4 xl:grid-cols-8" aria-label="More filters">
-              <div className="relative col-span-2">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-ink-500" />
-                <input
-                  value={qInput}
-                  onChange={(e) => setQInput(e.target.value)}
-                  placeholder="Ticket no, city, pincode, customer"
-                  aria-label="Search requests"
-                  className="input-light pl-9 text-xs"
-                />
-              </div>
-              <select aria-label="Priority" className="input-light text-xs" value={filters.priority ?? ''} onChange={(e) => setFilter('priority', e.target.value as Priority)}>
-                <option value="">Any priority</option>
-                {PRIORITIES.map((p) => (
-                  <option key={p} value={p}>
-                    {p.charAt(0) + p.slice(1).toLowerCase()}
-                  </option>
-                ))}
-              </select>
-              <select aria-label="Product" className="input-light text-xs" value={filters.productLine ?? ''} onChange={(e) => setFilter('productLine', e.target.value as ProductLine)}>
-                <option value="">Any product</option>
-                {productLines.lines.map((l) => (
-                  <option key={l.code} value={l.code}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
-              <select aria-label="Engineer" className="input-light text-xs" value={filters.engineerId ?? ''} onChange={(e) => setFilter('engineerId', e.target.value)}>
-                <option value="">Any engineer</option>
-                <option value="UNASSIGNED">No engineer yet</option>
-                {dossier.data?.engineers.map((e) => (
-                  <option key={e.id} value={e.id}>
-                    {e.fullName}
-                  </option>
-                ))}
-              </select>
-              <select aria-label="SLA" className="input-light text-xs" value={filters.sla ?? ''} onChange={(e) => setFilter('sla', e.target.value as 'BREACHED' | 'MISSED')}>
-                <option value="">Any SLA</option>
-                <option value="BREACHED">Past due now</option>
-                <option value="MISSED">Missed any step</option>
-              </select>
-              <label className="flex items-center gap-1.5">
-                <span className="shrink-0 text-ink-500">From</span>
-                <input type="date" aria-label="Allocated from" className="input-light text-xs" value={filters.from ?? ''} max={filters.to} onChange={(e) => setFilter('from', e.target.value)} />
-              </label>
-              <label className="flex items-center gap-1.5">
-                <span className="shrink-0 text-ink-500">To</span>
-                <input type="date" aria-label="Allocated to" className="input-light text-xs" value={filters.to ?? ''} min={filters.from} onChange={(e) => setFilter('to', e.target.value)} />
-              </label>
-              {activeFilterCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilters({});
-                    setQInput('');
-                  }}
-                  className="btn-ghost col-span-2 justify-center px-3 py-1.5 text-[11px] md:col-span-1"
-                >
-                  <X className="h-3.5 w-3.5" /> Clear ({activeFilterCount})
-                </button>
-              )}
-            </section>
-
-            {data && (
-              <p className="text-[11px] text-ink-500" aria-live="polite">
-                {data.total} request{data.total === 1 ? '' : 's'}
-              </p>
-            )}
-
-            <section className="at-card overflow-hidden rounded-2xl">
-              {list.isPending && (
-                <div className="space-y-2 p-4" aria-busy="true">
-                  <div className="skeleton h-14 w-full rounded-xl" />
-                  <div className="skeleton h-14 w-full rounded-xl" />
-                  <div className="skeleton h-14 w-full rounded-xl" />
-                </div>
-              )}
-              {list.isError && (
-                <p className="m-4 rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3 text-xs font-medium text-signalRed-700">{list.error.message}</p>
-              )}
-              {data && data.items.length === 0 && (
-                <p className="p-8 text-center text-sm text-ink-500">
-                  {activeFilterCount > 0
-                    ? 'No requests match these filters.'
-                    : `No ${status === 'ALL' ? '' : `${FILTER_LABELS[status].toLowerCase()} `}requests right now. New allocations appear here live.`}
-                </p>
-              )}
-              {data && data.items.length > 0 && (
-                <ul className="divide-y divide-line">
-                  {data.items.map((t) => (
-                    <li key={t.id}>
-                      <Link
-                        href={`/partner/requests/${t.id}`}
-                        className={`flex items-center gap-3 px-4 py-3.5 transition hover:bg-canvas-muted ${live.recentIds[t.id] ? 'bg-navy-50' : ''}`}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-bold text-navy-700">{t.ticketNo}</span>
-                            <StatusBadge status={t.status} label={t.statusLabel} />
-                            <PriorityBadge priority={t.priority} />
-                            <SlaBadge sla={t.sla} compact />
-                            {t.disputed && <PartnerComplaintFlag />}
-                          </div>
-                          <div className="mt-1 truncate text-[13px] font-semibold text-ink-950">
-                            {PRODUCT_LABEL[t.productLine]} · {t.issueName}
-                          </div>
-                          <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-ink-500">
-                            <span>
-                              {t.city} <span className="font-mono">{t.pincode}</span>
-                            </span>
-                            <span>
-                              Visit{' '}
-                              {new Date(`${t.preferredDate}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} ·{' '}
-                              {PREFERRED_SLOT_LABELS[t.preferredSlot].split(' (')[0]}
-                            </span>
-                            {t.minutesSinceAllocation !== null && <span>Allocated {formatAge(t.minutesSinceAllocation)} ago</span>}
-                          </div>
-                        </div>
-                        <div className="hidden shrink-0 text-right text-[11px] sm:block">
-                          {t.engineer ? (
-                            <span className="inline-flex items-center gap-1 text-ink-700">
-                              <UserRoundCheck className="h-3.5 w-3.5 text-tealBrand-600" aria-hidden="true" />
-                              {t.engineer.fullName}
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 font-bold text-signalRed-700">
-                              <UserRoundX className="h-3.5 w-3.5" aria-hidden="true" /> No engineer
-                            </span>
-                          )}
-                        </div>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-ink-400" aria-hidden="true" />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            {pages > 1 && (
-              <div className="flex items-center justify-end gap-2 text-xs">
-                <button type="button" disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded-lg border border-line px-3 py-1.5 font-bold text-ink-700 disabled:opacity-40">
-                  Previous
-                </button>
-                <span className="tabular-nums text-ink-500">
-                  {page} / {pages}
-                </span>
-                <button type="button" disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="rounded-lg border border-line px-3 py-1.5 font-bold text-ink-700 disabled:opacity-40">
-                  Next
-                </button>
-              </div>
-            )}
+            <DataTable
+              rows={data?.items ?? []}
+              columns={columns}
+              getRowId={(t) => t.id}
+              loading={list.isPending}
+              minWidthClass="min-w-[980px]"
+              onRowClick={(t) => router.push(`/partner/requests/${t.id}`)}
+              emptyTitle={activeFilterCount > 0 ? 'No requests match these filters' : 'No requests here'}
+              emptyDescription={activeFilterCount > 0 ? 'Clear a filter to see more.' : 'New allocations appear here live.'}
+              searchValue={qInput}
+              onSearchChange={setQInput}
+              searchPlaceholder="Search request, city, PIN, customer"
+              filters={
+                <>
+                  <FilterSelect
+                    label="Status"
+                    allLabel="Active"
+                    value={status === 'ACTIVE' ? '' : status}
+                    onChange={(v) => setStatus((v || 'ACTIVE') as PartnerTicketFilter)}
+                    options={PARTNER_TICKET_FILTERS.filter((f) => f !== 'ACTIVE').map((f) => ({ value: f, label: FILTER_LABELS[f] }))}
+                  />
+                  <FilterSelect
+                    label="Priority"
+                    value={filters.priority ?? ''}
+                    onChange={(v) => setFilter('priority', v as Priority)}
+                    options={PRIORITIES.map((p) => ({ value: p, label: p.charAt(0) + p.slice(1).toLowerCase() }))}
+                  />
+                  <FilterSelect
+                    label="Product"
+                    value={filters.productLine ?? ''}
+                    onChange={(v) => setFilter('productLine', v as ProductLine)}
+                    options={productLines.lines.map((l) => ({ value: l.code, label: l.name }))}
+                  />
+                  <FilterSelect
+                    label="Engineer"
+                    value={filters.engineerId ?? ''}
+                    onChange={(v) => setFilter('engineerId', v)}
+                    options={[
+                      { value: 'UNASSIGNED', label: 'No engineer yet' },
+                      ...(dossier.data?.engineers ?? []).map((e) => ({ value: e.id, label: e.fullName })),
+                    ]}
+                  />
+                  <FilterSelect
+                    label="SLA"
+                    value={filters.sla ?? ''}
+                    onChange={(v) => setFilter('sla', v as 'BREACHED' | 'MISSED')}
+                    options={[
+                      { value: 'BREACHED', label: 'Past due now' },
+                      { value: 'MISSED', label: 'Missed any step' },
+                    ]}
+                  />
+                  <label className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-canvas-card px-3 text-[11px] font-semibold text-ink-500">
+                    From
+                    <input
+                      type="date"
+                      aria-label="Allocated from"
+                      className="bg-transparent text-[11px] font-bold text-ink-950 outline-none"
+                      value={filters.from ?? ''}
+                      max={filters.to}
+                      onChange={(e) => setFilter('from', e.target.value)}
+                    />
+                  </label>
+                  <label className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line bg-canvas-card px-3 text-[11px] font-semibold text-ink-500">
+                    To
+                    <input
+                      type="date"
+                      aria-label="Allocated to"
+                      className="bg-transparent text-[11px] font-bold text-ink-950 outline-none"
+                      value={filters.to ?? ''}
+                      min={filters.from}
+                      onChange={(e) => setFilter('to', e.target.value)}
+                    />
+                  </label>
+                </>
+              }
+              activeFilterCount={activeFilterCount + (status !== 'ACTIVE' ? 1 : 0)}
+              onClearFilters={() => {
+                setFilters({});
+                setQInput('');
+                setStatus('ACTIVE');
+              }}
+              pageSizeOptions={[10, 25, 50]}
+              serverPagination={
+                data
+                  ? {
+                      page,
+                      pageSize,
+                      total: data.total,
+                      onPageChange: setPage,
+                      onPageSizeChange: (n) => {
+                        setPageSize(n);
+                        setPage(1);
+                      },
+                    }
+                  : undefined
+              }
+            />
           </>
         )}
       </div>

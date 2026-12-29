@@ -8,8 +8,11 @@ import type {
   ChangePasswordInput,
   PartnerChangeRequestInput,
   PartnerContactUpdateInput,
+  AdminEngineerDetail,
   PartnerDashboard,
   PartnerInfoMessageRow,
+  PartnerInsights,
+  PartnerVerifyEngineerInput,
 } from '@anexticket/shared';
 
 /** Partner self-service: dashboard, company profile and account settings. */
@@ -18,7 +21,43 @@ export const partnerSelfKeys = {
   dashboard: ['partner', 'me', 'dashboard'] as const,
   dossier: ['partner', 'me', 'dossier'] as const,
   account: ['account', 'settings'] as const,
+  insights: (days: number) => ['partner', 'me', 'insights', days] as const,
+  engineer: (id: string) => ['partner', 'me', 'engineer', id] as const,
 };
+
+/** Performance charts for the last 7, 30 or 90 days. */
+export function usePartnerInsightsQuery(days: number, enabled: boolean) {
+  return useQuery({
+    queryKey: partnerSelfKeys.insights(days),
+    queryFn: async () => (await apiRequest<PartnerInsights>(`/partner/me/insights?days=${days}`)).data,
+    enabled,
+    staleTime: 60_000,
+    placeholderData: (prev) => prev,
+  });
+}
+
+/** Approve or reject one of your own engineers. */
+export function usePartnerVerifyEngineer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ engineerId, ...body }: PartnerVerifyEngineerInput & { engineerId: string }) =>
+      send<{ id: string; verificationStatus: string }>(`/partner/me/engineers/${engineerId}/verify`, 'POST', body),
+    onSuccess: (_r, v) => {
+      void qc.invalidateQueries({ queryKey: partnerSelfKeys.engineer(v.engineerId) });
+      void qc.invalidateQueries({ queryKey: partnerSelfKeys.dashboard });
+      void qc.invalidateQueries({ queryKey: partnerSelfKeys.dossier });
+    },
+  });
+}
+
+/** One of your engineers in full (KYC masked). */
+export function usePartnerEngineerDetailQuery(id: string | null) {
+  return useQuery({
+    queryKey: partnerSelfKeys.engineer(id ?? ''),
+    queryFn: async () => (await apiRequest<AdminEngineerDetail>(`/partner/me/engineers/${id}`)).data,
+    enabled: Boolean(id),
+  });
+}
 
 const send = async <T>(path: string, method: 'POST' | 'PATCH', body: unknown) =>
   (await apiRequest<T>(path, { method, body: JSON.stringify(body) })).data;

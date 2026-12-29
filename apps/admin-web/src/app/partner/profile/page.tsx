@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Building2, Lock, MessageSquare, Pencil, Send } from 'lucide-react';
+import { Banknote, Building2, FileText, History, Info, Lock, MapPin, MessageSquare, Pencil, RefreshCw, Send, Users } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import {
   PARTNER_CHANGE_FIELD_LABELS,
   PARTNER_CHANGE_FIELDS,
@@ -10,7 +11,7 @@ import {
   type PartnerChangeField,
 } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
-import { Notice, PartnerPageHeader } from '@/components/partner-desk-ui';
+import { Banner, PageHeader, StatTiles, type StatTile } from '@/components/list-kit';
 import { PhoneInput } from '@/components/phone-input';
 import { Skeleton } from '@/components/skeleton';
 import { PRODUCT_LABEL } from '@/components/ticket-ui';
@@ -27,8 +28,22 @@ function Field({ label, value, mono = false }: { label: string; value: React.Rea
   );
 }
 
+const STATUS_TEXT: Record<string, string> = {
+  APPROVED: 'Approved',
+  DRAFT: 'Draft',
+  PENDING_REVIEW: 'Waiting for approval',
+  INFO_REQUESTED: 'More details asked',
+  REJECTED: 'Rejected',
+  SUSPENDED: 'Suspended',
+  ACTIVE: 'Active',
+  INACTIVE: 'Inactive',
+};
+const statusText = (s: string | null) => (s ? (STATUS_TEXT[s] ?? s.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase())) : '—');
+
 export default function PartnerProfilePage() {
+  const router = useRouter();
   const { user, hasPermission } = useAuth();
+  const canFinance = Boolean(user && user.userType === 'PARTNER_USER' && hasPermission('financial:view'));
   const isPartner = Boolean(user && user.userType === 'PARTNER_USER');
   const canEdit = isPartner && hasPermission('partner:manage_own');
   const dossierQuery = usePartnerSelfDossierQuery(isPartner);
@@ -100,12 +115,80 @@ export default function PartnerProfilePage() {
     }
   }
 
+  const engineers = dossier?.engineers ?? [];
+  const verifiedEngineers = engineers.filter((e) => e.verificationStatus === 'VERIFIED').length;
+  const activeZones = (dossier?.coverages ?? []).filter((c) => c.isActive).length;
+  const approved = p?.approvalStatus === 'APPROVED';
+  const tiles: StatTile[] = p
+    ? [
+        { key: 'tier', label: 'Partner tier', value: `Tier ${p.tier}`, hint: 'set by AnexSECURE', icon: Building2, tone: 'navy' },
+        {
+          key: '/partner/engineers',
+          label: 'Engineers',
+          value: `${verifiedEngineers} / ${engineers.length}`,
+          hint: 'verified / on your team',
+          icon: Users,
+          tone: 'teal',
+        },
+        { key: '/partner/coverage', label: 'Active zones', value: activeZones, hint: `up to ${p.maxRadiusKm} km each`, icon: MapPin, tone: activeZones ? 'green' : 'red' },
+        {
+          key: '/partner/documents',
+          label: 'Documents',
+          value: p.documentsValid ? 'Valid' : 'Action needed',
+          hint: dossier?.expiringDocsCount ? `${dossier.expiringDocsCount} expire within 30 days` : 'nothing expiring soon',
+          icon: FileText,
+          tone: p.documentsValid ? (dossier?.expiringDocsCount ? 'orange' : 'green') : 'red',
+        },
+        {
+          key: '/partner/requests',
+          label: 'Capacity',
+          value: `${p.openTicketCount} / ${p.maxOpenTickets}`,
+          hint: 'open requests / your limit',
+          icon: Info,
+          tone: p.openTicketCount >= p.maxOpenTickets ? 'orange' : 'ink',
+        },
+      ]
+    : [];
+
   return (
     <AdminShell scope="PARTNER">
       <div className="space-y-5">
-        <PartnerPageHeader icon={Building2} title="Company Profile" subtitle="Your verified company details, contact information and messages with AnexSECURE." />
-        {banner && <Notice kind={banner.kind} text={banner.text} />}
-        {dossierQuery.isError && <Notice kind="err" text={dossierQuery.error.message} />}
+        <PageHeader
+          icon={Building2}
+          title="Company Profile"
+          subtitle="Your verified company details, contact information and messages with AnexSECURE."
+          badge={
+            p ? (
+              <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${approved ? 'chip-teal' : 'chip-org'}`}>
+                {statusText(p.approvalStatus)}
+              </span>
+            ) : undefined
+          }
+          primary={
+            canEdit && p && !editing ? (
+              <button type="button" onClick={() => setEditing(true)} className="btn-teal py-2 text-xs">
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Edit contact
+              </button>
+            ) : undefined
+          }
+          actions={[
+            { label: 'Request a change', icon: Send, href: '#change-request', hint: 'Legal name, GSTIN, PAN', hidden: !isPartner },
+            { label: 'Documents', icon: FileText, href: '/partner/documents' },
+            { label: 'Coverage', icon: MapPin, href: '/partner/coverage' },
+            { label: 'Refresh', icon: RefreshCw, onClick: () => void dossierQuery.refetch() },
+          ]}
+        />
+        {banner && (
+          <Banner kind={banner.kind} onClose={() => setBanner(null)}>
+            {banner.text}
+          </Banner>
+        )}
+        {dossierQuery.isError && <Banner kind="err">{dossierQuery.error.message}</Banner>}
+        {isPartner && !canEdit && (
+          <Banner kind="info">Only the company owner can edit contact details or send change requests. Ask them if something is wrong.</Banner>
+        )}
+
+        <StatTiles items={tiles} loading={!p && dossierQuery.isPending && isPartner} onSelect={(k) => k.startsWith('/') && router.push(k)} />
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <section className="at-card rounded-2xl p-5 lg:col-span-7" aria-labelledby="legal-title">
@@ -195,11 +278,14 @@ export default function PartnerProfilePage() {
         </div>
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          <section className="at-card rounded-2xl p-5 lg:col-span-5" aria-labelledby="cr-title">
+          <section id="change-request" className="at-card scroll-mt-24 rounded-2xl p-5 lg:col-span-5" aria-labelledby="cr-title">
             <h2 id="cr-title" className="flex items-center gap-2 text-sm font-bold text-ink-950">
               <Send className="h-4 w-4 text-navy-900" /> Request a change
             </h2>
             <p className="mt-0.5 text-[11px] text-ink-500">For legal name, GSTIN, PAN or entity type. AnexSECURE re-verifies before changing.</p>
+            {!canEdit ? (
+              <p className="mt-3 rounded-xl bg-canvas-well p-3 text-xs text-ink-700">Only the company owner can send change requests.</p>
+            ) : (
             <form onSubmit={sendChangeRequest} className="mt-3 space-y-2.5 text-xs">
               <select aria-label="What to change" className="input-light text-xs" value={crField} onChange={(e) => setCrField(e.target.value as PartnerChangeField)}>
                 {PARTNER_CHANGE_FIELDS.map((f) => (
@@ -222,6 +308,7 @@ export default function PartnerProfilePage() {
                 {changeRequest.isPending ? 'Sending…' : 'Send to AnexSECURE'}
               </button>
             </form>
+            )}
           </section>
 
           <section className="at-card rounded-2xl p-5 lg:col-span-7" aria-labelledby="msg-title">
@@ -245,6 +332,59 @@ export default function PartnerProfilePage() {
                   </div>
                 ))}
             </div>
+          </section>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <section className="at-card rounded-2xl p-5 lg:col-span-7" aria-labelledby="history-title">
+            <h2 id="history-title" className="flex items-center gap-2 text-sm font-bold text-ink-950">
+              <History className="h-4 w-4 text-navy-900" aria-hidden="true" /> Account history
+            </h2>
+            <p className="mt-0.5 text-[11px] text-ink-500">Every status change AnexSECURE made to your account, newest first.</p>
+            {!dossier ? (
+              <Skeleton className="mt-3 h-24 rounded-xl" />
+            ) : dossier.statusHistory.length === 0 ? (
+              <p className="mt-3 text-xs text-ink-500">No changes yet.</p>
+            ) : (
+              <ol className="mt-3 space-y-0 border-l-2 border-line pl-4 text-xs">
+                {[...dossier.statusHistory]
+                  .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+                  .slice(0, 12)
+                  .map((h) => (
+                    <li key={h.id} className="relative pb-3">
+                      <span className="absolute -left-[21px] top-1 h-2.5 w-2.5 rounded-full border-2 border-canvas-card bg-navy-800" aria-hidden="true" />
+                      <div className="font-semibold text-ink-950">
+                        {h.fromStatus ? `${statusText(h.fromStatus)} → ` : ''}
+                        {statusText(h.toStatus)}
+                      </div>
+                      <div className="text-[11px] text-ink-500">
+                        {new Date(h.createdAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })}
+                      </div>
+                      {h.note && <p className="mt-0.5 text-[11px] text-ink-700">{h.note}</p>}
+                    </li>
+                  ))}
+              </ol>
+            )}
+          </section>
+
+          <section className="at-card rounded-2xl p-5 lg:col-span-5" aria-labelledby="bank-title">
+            <h2 id="bank-title" className="flex items-center gap-2 text-sm font-bold text-ink-950">
+              <Banknote className="h-4 w-4 text-navy-900" aria-hidden="true" /> Bank & payouts
+            </h2>
+            {!canFinance ? (
+              <p className="mt-3 rounded-xl bg-canvas-well p-3 text-xs text-ink-700">Only the company owner can see bank and payout details.</p>
+            ) : (
+              <div className="mt-3 space-y-2 text-xs">
+                <p className="rounded-xl bg-canvas-well p-3 text-ink-700">
+                  {dossier?.hasFinancials
+                    ? 'Your bank details are on file with AnexSECURE. To change them, upload a new bank proof on the Documents page.'
+                    : 'No bank details on file yet. Upload a cancelled cheque or bank letter as Bank proof on the Documents page.'}
+                </p>
+                <p className="rounded-xl border border-dashed border-line p-3 text-ink-500">
+                  Payout statements and invoices will show here once billing goes live.
+                </p>
+              </div>
+            )}
           </section>
         </div>
       </div>

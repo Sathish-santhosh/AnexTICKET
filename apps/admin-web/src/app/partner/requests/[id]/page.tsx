@@ -1,12 +1,16 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   ArrowLeftRight,
   Undo2,
+  Car,
+  Clock3,
+  Star,
+  UserRound,
   CalendarDays,
   HardDrive,
   ImageIcon,
@@ -20,6 +24,8 @@ import {
 import {
   PREFERRED_SLOT_LABELS,
   assignEngineerSchema,
+  estimateTravelMinutes,
+  formatTravelMinutes,
   changeEngineerSchema,
   returnToAdminSchema,
   type AssignableEngineer,
@@ -98,7 +104,14 @@ function Detail({ t }: { t: PartnerTicketDetail }) {
           <SlaBadge sla={t.sla} />
           {t.disputed && <PartnerComplaintFlag />}
         </div>
-        <h1 className="mt-1.5 text-xl font-bold text-ink-950 sm:text-2xl">{t.issueName}</h1>
+        <div className="mt-1.5 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <h1 className="text-xl font-bold text-ink-950 sm:text-2xl">{t.issueName}</h1>
+          {t.canAssignEngineer && t.assignableEngineers.length > 0 && (
+            <a href="#assign" className="btn-royal inline-flex min-h-[38px] shrink-0 items-center gap-1.5 self-start rounded-xl px-3.5 text-xs font-bold">
+              <Wrench className="h-4 w-4" /> Assign engineer
+            </a>
+          )}
+        </div>
         <p className="mt-0.5 text-xs text-ink-500">
           {PRODUCT_LABEL[t.productLine]}
           {t.allocatedAt && (
@@ -109,6 +122,75 @@ function Detail({ t }: { t: PartnerTicketDetail }) {
             </>
           )}
         </p>
+        <dl className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+          {(
+            [
+              {
+                icon: UserRound,
+                label: 'Customer',
+                value: t.customer.fullName,
+                sub: t.customer.companyName ?? 'Individual',
+                href: t.customer.phone ? `tel:${t.customer.phone}` : undefined,
+              },
+              { icon: MapPin, label: 'Site', value: t.site.city, sub: `PIN ${t.site.pincode} · open map`, href: mapsUrl },
+              {
+                icon: CalendarDays,
+                label: 'Preferred visit',
+                value: new Date(`${t.preferredDate}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
+                sub: PREFERRED_SLOT_LABELS[t.preferredSlot].split(' (')[0],
+              },
+              {
+                icon: UserRoundCheck,
+                label: 'Engineer',
+                value: t.engineer?.fullName ?? 'Not assigned yet',
+                sub: t.engineer ? t.engineer.anexEngineerId : t.canAssignEngineer ? 'Pick one below' : '',
+                muted: !t.engineer,
+                href: t.engineer ? `/partner/engineers?view=${t.engineer.id}` : t.canAssignEngineer ? '#assign' : undefined,
+              },
+              {
+                icon: ImageIcon,
+                label: 'Photos',
+                value: `${t.photos.length} from customer`,
+                sub: t.field.workPhotos.length ? `${t.field.workPhotos.length} from the visit` : t.photos.length ? 'See below' : 'None uploaded',
+                muted: t.photos.length + t.field.workPhotos.length === 0,
+                href: t.photos.length ? '#photos' : undefined,
+              },
+              {
+                icon: Clock3,
+                label: 'With you for',
+                value: t.minutesSinceAllocation !== null ? formatAge(t.minutesSinceAllocation) : '-',
+                sub: t.sla.stageLabel ?? (t.allocatedAt ? new Date(t.allocatedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : ''),
+              },
+            ] as Array<{ icon: typeof UserRound; label: string; value: string; sub?: string; muted?: boolean; href?: string }>
+          ).map((f) => {
+            const body = (
+              <>
+                <dt className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-ink-400">
+                  <f.icon className="h-3.5 w-3.5" aria-hidden="true" /> {f.label}
+                </dt>
+                <dd className={`mt-1 truncate text-[13px] font-bold ${f.muted ? 'text-ink-400' : 'text-ink-950'}`} title={f.value}>
+                  {f.value}
+                </dd>
+                {f.sub && <dd className="truncate text-[11px] text-ink-500">{f.sub}</dd>}
+              </>
+            );
+            const cls = 'block min-w-0 rounded-xl bg-canvas-well px-3 py-2.5';
+            return f.href ? (
+              <a
+                key={f.label}
+                href={f.href}
+                {...(f.href.startsWith('http') ? { target: '_blank', rel: 'noreferrer' } : {})}
+                className={`${cls} transition hover:ring-1 hover:ring-navy-900/20`}
+              >
+                {body}
+              </a>
+            ) : (
+              <div key={f.label} className={cls}>
+                {body}
+              </div>
+            );
+          })}
+        </dl>
         {t.allocationNote && (
           <p className="mt-3 flex items-start gap-2 rounded-xl bg-canvas-muted p-3 text-xs text-ink-700">
             <MessageSquareText
@@ -158,7 +240,7 @@ function Detail({ t }: { t: PartnerTicketDetail }) {
               </b>
             </div>
             {t.photos.length > 0 && (
-              <div className="mt-4 flex flex-wrap gap-2.5">
+              <div id="photos" className="mt-4 flex scroll-mt-24 flex-wrap gap-2.5">
                 {t.photos.map((p) => (
                   <Thumb key={p.id} ticketId={t.id} photoId={p.id} name={p.fileName} />
                 ))}
@@ -348,7 +430,9 @@ const textareaClass =
 function ChangeEngineerDialog({ t, onClose }: { t: PartnerTicketDetail; onClose: () => void }) {
   const change = useChangeEngineer(t.id);
   const skilled = t.assignableEngineers.filter((e) => e.hasSkill);
-  const [engineerId, setEngineerId] = useState(skilled[0]?.id ?? '');
+  const bestId = useMemo(() => bestEngineerId(t.assignableEngineers), [t.assignableEngineers]);
+  const sorted = useMemo(() => sortEngineers(t.assignableEngineers, 'best', bestId), [t.assignableEngineers, bestId]);
+  const [engineerId, setEngineerId] = useState(bestId);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
 
@@ -379,8 +463,8 @@ function ChangeEngineerDialog({ t, onClose }: { t: PartnerTicketDetail; onClose:
         ) : (
           <fieldset className="space-y-2">
             <legend className="text-xs font-bold text-ink-900">New engineer</legend>
-            {t.assignableEngineers.map((e) => (
-              <EngineerOption key={e.id} e={e} checked={engineerId === e.id} onChange={() => setEngineerId(e.id)} />
+            {sorted.map((e) => (
+              <EngineerOption key={e.id} e={e} best={e.id === bestId} checked={engineerId === e.id} onChange={() => setEngineerId(e.id)} />
             ))}
           </fieldset>
         )}
@@ -541,10 +625,60 @@ function FieldVisitSection({ t }: { t: PartnerTicketDetail }) {
   );
 }
 
+type EngineerSort = 'best' | 'distance' | 'load' | 'rating';
+
+/** Best match: has the skill, then the fewest jobs in hand, then the nearest. */
+function bestEngineerId(list: AssignableEngineer[]): string {
+  const pool = list.filter((e) => e.hasSkill);
+  pool.sort(
+    (a, b) =>
+      a.activeJobs - b.activeJobs ||
+      (a.distanceKm ?? Number.MAX_SAFE_INTEGER) - (b.distanceKm ?? Number.MAX_SAFE_INTEGER) ||
+      (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0),
+  );
+  return pool[0]?.id ?? '';
+}
+
+function sortEngineers(list: AssignableEngineer[], sort: EngineerSort, bestId: string): AssignableEngineer[] {
+  const far = Number.MAX_SAFE_INTEGER;
+  const by =
+    sort === 'distance'
+      ? (a: AssignableEngineer, b: AssignableEngineer) => (a.distanceKm ?? far) - (b.distanceKm ?? far) || a.activeJobs - b.activeJobs
+      : sort === 'load'
+        ? (a: AssignableEngineer, b: AssignableEngineer) => a.activeJobs - b.activeJobs || (a.distanceKm ?? far) - (b.distanceKm ?? far)
+        : sort === 'rating'
+          ? (a: AssignableEngineer, b: AssignableEngineer) => (b.ratingAvg ?? 0) - (a.ratingAvg ?? 0) || b.completedTotal - a.completedTotal
+          : (a: AssignableEngineer, b: AssignableEngineer) =>
+              Number(b.id === bestId) - Number(a.id === bestId) || a.activeJobs - b.activeJobs || (a.distanceKm ?? far) - (b.distanceKm ?? far);
+  // engineers with the skill always come first
+  return [...list].sort((a, b) => Number(b.hasSkill) - Number(a.hasSkill) || by(a, b));
+}
+
+function SortSelect({ value, onChange }: { value: EngineerSort; onChange: (v: EngineerSort) => void }) {
+  return (
+    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-500">
+      Sort
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as EngineerSort)}
+        aria-label="Sort engineers"
+        className="rounded-lg border border-line bg-canvas-card px-2 py-1 text-[11px] font-bold text-ink-950"
+      >
+        <option value="best">Best match first</option>
+        <option value="distance">Nearest first</option>
+        <option value="load">Least busy first</option>
+        <option value="rating">Best rated first</option>
+      </select>
+    </label>
+  );
+}
+
 function AssignEngineerForm({ t }: { t: PartnerTicketDetail }) {
   const assign = useAssignEngineer(t.id);
-  const skilled = t.assignableEngineers.filter((e) => e.hasSkill);
-  const [engineerId, setEngineerId] = useState<string>(skilled[0]?.id ?? '');
+  const bestId = useMemo(() => bestEngineerId(t.assignableEngineers), [t.assignableEngineers]);
+  const [sort, setSort] = useState<EngineerSort>('best');
+  const sorted = useMemo(() => sortEngineers(t.assignableEngineers, sort, bestId), [t.assignableEngineers, sort, bestId]);
+  const [engineerId, setEngineerId] = useState<string>(bestId);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async (e: React.FormEvent) => {
@@ -560,32 +694,51 @@ function AssignEngineerForm({ t }: { t: PartnerTicketDetail }) {
 
   return (
     <section
-      className="at-card rounded-2xl border-l-4 border-l-brandRed p-5"
+      id="assign"
+      className="at-card scroll-mt-24 rounded-2xl border-l-4 border-l-brandRed p-5"
       aria-labelledby="assign-title"
     >
-      <h2 id="assign-title" className="flex items-center gap-2 text-sm font-bold text-ink-950">
-        <Wrench className="h-4 w-4 text-navy-700" aria-hidden="true" /> Assign an engineer
-      </h2>
-      <p className="mt-0.5 text-[11px] text-ink-500">
-        Only AnexSECURE-verified engineers with {PRODUCT_LABEL[t.productLine]} skill can take this
-        request.
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 id="assign-title" className="flex items-center gap-2 text-sm font-bold text-ink-950">
+            <Wrench className="h-4 w-4 text-navy-700" aria-hidden="true" /> Assign an engineer
+          </h2>
+          <p className="mt-0.5 text-[11px] text-ink-500">
+            Only verified engineers with {PRODUCT_LABEL[t.productLine]} skill can take this request. Distance and drive
+            time are estimates.
+          </p>
+        </div>
+        {t.assignableEngineers.length > 1 && <SortSelect value={sort} onChange={setSort} />}
+      </div>
+      {t.sla.stageLabel && t.sla.minutesLeft !== null && (
+        <p
+          className={`mt-3 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+            t.sla.breached ? 'bg-signalRed-50 text-signalRed-700' : 'bg-canvas-well text-ink-700'
+          }`}
+        >
+          <Clock3 className="h-3.5 w-3.5" />
+          {t.sla.stageLabel}:{' '}
+          {t.sla.breached ? `late by ${formatTravelMinutes(Math.abs(t.sla.minutesLeft))}` : `${formatTravelMinutes(t.sla.minutesLeft)} left`}
+        </p>
+      )}
       {t.assignableEngineers.length === 0 ? (
         <p className="mt-3 rounded-xl bg-canvas-muted p-3 text-xs text-ink-700">
           You have no verified engineers yet. Add engineers on the{' '}
-          <Link href="/partner" className="font-bold text-navy-700 hover:underline">
-            Partner Desk
+          <Link href="/partner/engineers" className="font-bold text-navy-700 hover:underline">
+            Engineers page
           </Link>{' '}
-          and wait for AnexSECURE verification.
+          and verify them there.
         </p>
       ) : (
         <form onSubmit={submit} className="mt-3 space-y-3" noValidate>
           <fieldset className="space-y-2">
             <legend className="sr-only">Engineer</legend>
-            {t.assignableEngineers.map((e) => (
+            {sorted.map((e) => (
               <EngineerOption
                 key={e.id}
                 e={e}
+                best={e.id === bestId}
+                slaMinutesLeft={t.sla.breached ? null : t.sla.minutesLeft}
                 checked={engineerId === e.id}
                 onChange={() => setEngineerId(e.id)}
               />
@@ -610,22 +763,32 @@ function AssignEngineerForm({ t }: { t: PartnerTicketDetail }) {
   );
 }
 
+const FROM_LABEL: Record<NonNullable<AssignableEngineer['distanceFrom']>, string> = {
+  CURRENT_JOB: 'from their current job',
+  HOME_AREA: 'from their home area',
+  BASE: 'from your nearest coverage area',
+};
+
 function EngineerOption({
   e,
   checked,
   onChange,
+  best = false,
+  slaMinutesLeft = null,
 }: {
   e: AssignableEngineer;
   checked: boolean;
   onChange: () => void;
+  best?: boolean;
+  slaMinutesLeft?: number | null;
 }) {
+  const travel = e.distanceKm !== null ? estimateTravelMinutes(e.distanceKm) : null;
+  const tight = travel !== null && slaMinutesLeft !== null && travel > slaMinutesLeft;
   return (
     <label
-      className={`flex items-center gap-3 rounded-xl border p-3 text-xs ${
-        e.hasSkill
-          ? 'cursor-pointer border-line hover:bg-canvas-muted'
-          : 'cursor-not-allowed border-dashed border-line opacity-60'
-      } ${checked ? 'border-navy-500 bg-navy-50' : ''}`}
+      className={`flex items-start gap-3 rounded-xl border p-3 text-xs transition ${
+        e.hasSkill ? 'cursor-pointer border-line hover:bg-canvas-muted' : 'cursor-not-allowed border-dashed border-line opacity-60'
+      } ${checked ? 'border-navy-500 bg-navy-50' : ''} ${best && !checked ? 'ring-2 ring-tealBrand-600/15' : ''}`}
     >
       <input
         type="radio"
@@ -634,15 +797,49 @@ function EngineerOption({
         checked={checked}
         disabled={!e.hasSkill}
         onChange={onChange}
-        className="h-4 w-4 accent-navy-700"
+        className="mt-0.5 h-4 w-4 accent-navy-700"
       />
       <div className="min-w-0 flex-1">
-        <b className="text-ink-950">{e.fullName}</b>{' '}
-        <span className="font-mono text-ink-500">{e.anexEngineerId}</span>
-        <div className="text-[11px] text-ink-500">
-          {e.hasSkill
-            ? `${e.activeJobs} active job${e.activeJobs === 1 ? '' : 's'}`
-            : 'No skill for this product line'}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <b className="text-ink-950">{e.fullName}</b>
+          <span className="font-mono text-ink-500">{e.anexEngineerId}</span>
+          {best && <span className="rounded-full bg-tealBrand-600 px-2 py-0.5 text-[10px] font-bold text-white">Best match</span>}
+          {!e.hasSkill && <span className="rounded-full bg-canvas-muted px-2 py-0.5 text-[10px] font-bold text-ink-500">No skill for this product</span>}
+        </div>
+        <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-ink-500">
+          {e.distanceKm !== null ? (
+            <span className="inline-flex items-center gap-1" title={e.distanceFrom ? `Straight-line distance ${FROM_LABEL[e.distanceFrom]}` : undefined}>
+              <MapPin className="h-3 w-3" aria-hidden="true" />
+              <b className="tabular-nums text-ink-900">{e.distanceKm} km</b>
+              {e.distanceFrom && <span className="hidden sm:inline">{FROM_LABEL[e.distanceFrom]}</span>}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1">
+              <MapPin className="h-3 w-3" aria-hidden="true" /> Distance unknown
+            </span>
+          )}
+          {travel !== null && (
+            <span className={`inline-flex items-center gap-1 ${tight ? 'font-bold text-signalRed-700' : ''}`}>
+              <Car className="h-3 w-3" aria-hidden="true" />
+              <b className={`tabular-nums ${tight ? '' : 'text-ink-900'}`}>≈ {formatTravelMinutes(travel)}</b> drive
+              {tight && ' (longer than the SLA time left)'}
+            </span>
+          )}
+          <span className="inline-flex items-center gap-1">
+            <Wrench className="h-3 w-3" aria-hidden="true" />
+            <b className={`tabular-nums ${e.activeJobs ? 'text-coral-600' : 'text-tealBrand-700'}`}>
+              {e.activeJobs ? `${e.activeJobs} job${e.activeJobs === 1 ? '' : 's'} in hand` : 'Free now'}
+            </b>
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Star className="h-3 w-3" aria-hidden="true" />
+            {e.ratingAvg !== null ? <b className="tabular-nums text-ink-900">{e.ratingAvg.toFixed(1)}</b> : 'No ratings'} · {e.completedTotal} done
+          </span>
+          {(e.city || e.experienceYears !== null) && (
+            <span>
+              {[e.city, e.experienceYears !== null ? `${e.experienceYears} yr experience` : null].filter(Boolean).join(' · ')}
+            </span>
+          )}
         </div>
       </div>
     </label>

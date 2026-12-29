@@ -465,7 +465,7 @@ export default function AddEngineerPage() {
     <PartnerPageHeader
       icon={UserPlus}
       title="Add engineer"
-      subtitle="Full profile, identity and bank details. AnexSECURE verifies the engineer before they get jobs."
+      subtitle="Full profile, identity and bank details. You verify the engineer on the Engineers page before they get jobs."
       actions={
         <Link href="/partner/engineers" className="btn-ghost inline-flex items-center gap-1.5 text-xs">
           <ArrowLeft className="h-3.5 w-3.5" /> Back to engineers

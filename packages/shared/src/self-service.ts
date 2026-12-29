@@ -221,3 +221,28 @@ export const changePasswordSchema = z
     path: ['newPassword'],
   });
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+// -----------------------------------------------------------------------------
+// Partner performance insights (charts on the partner Performance page)
+// -----------------------------------------------------------------------------
+
+export const PARTNER_INSIGHT_DAYS = [7, 30, 90] as const;
+export type PartnerInsightDays = (typeof PARTNER_INSIGHT_DAYS)[number];
+
+export interface PartnerInsights {
+  generatedAt: string;
+  days: number;
+  /** One row per IST day, oldest first; `date` is YYYY-MM-DD. */
+  daily: Array<{ date: string; received: number; completed: number }>;
+  /** Customer ratings in the period, 1–5 stars. */
+  ratings: Array<{ stars: number; count: number }>;
+  /** Requests allocated in the period, by priority: how many missed any SLA step. */
+  slaByPriority: Array<{ priority: string; total: number; missed: number }>;
+  /** Requests allocated in the period, by product line. */
+  byProduct: Array<{ productLine: string; count: number }>;
+  /** Average minutes from allocation to completion for requests completed in the period. */
+  avgCompletionMinutes: number | null;
+  received: number;
+  completed: number;
+  returned: number;
+}

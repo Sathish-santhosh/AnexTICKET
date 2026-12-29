@@ -4,9 +4,20 @@ import React from 'react';
 import Link from 'next/link';
 import { Star } from 'lucide-react';
 import type { PartnerDashboard, PartnerDashboardEngineerRow } from '@anexticket/shared';
+import { VIZ } from '@/components/charts';
 import { PRODUCT_LABEL } from '@/components/ticket-ui';
 
 /** Shared pieces of the partner desk pages. */
+
+/** Ticket statuses grouped the way partners think about them (dashboard + performance donuts). */
+export const PARTNER_STATUS_BUCKETS: Array<{ key: string; label: string; statuses: string[]; color: string }> = [
+  { key: 'assign', label: 'Needs an engineer', statuses: ['ALLOCATED'], color: VIZ[1] },
+  { key: 'field', label: 'Engineer working', statuses: ['ENGINEER_ASSIGNED', 'ON_THE_WAY', 'REACHED', 'IN_PROGRESS'], color: VIZ[0] },
+  { key: 'hold', label: 'On hold', statuses: ['ON_HOLD'], color: VIZ[3] },
+  { key: 'otp', label: 'Waiting for customer OTP', statuses: ['PENDING_CONFIRMATION'], color: VIZ[4] },
+  { key: 'done', label: 'Completed', statuses: ['COMPLETED', 'CLOSED'], color: VIZ[2] },
+  { key: 'cancelled', label: 'Cancelled', statuses: ['CANCELLED'], color: VIZ[5] },
+];
 
 export function PartnerPageHeader({
   icon: Icon,

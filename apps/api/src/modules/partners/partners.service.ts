@@ -1219,6 +1219,13 @@ export class PartnersService {
     }));
   }
 
+  /** Partner desk: the same masked engineer view, only for an engineer of this partner. */
+  async getOwnEngineerDetail(partnerId: string, engineerId: string): Promise<AdminEngineerDetail> {
+    const own = await this.prisma.engineer.findFirst({ where: { id: engineerId, partnerId }, select: { id: true } });
+    if (!own) throw new AppException('NOT_FOUND', 'Engineer not found', HttpStatus.NOT_FOUND);
+    return this.getEngineerDetail(engineerId);
+  }
+
   /** Admin read-only view of one engineer: KYC (masked), documents, partner, account and job history. */
   async getEngineerDetail(engineerId: string): Promise<AdminEngineerDetail> {
     const e = await this.prisma.engineer.findUnique({
@@ -1384,6 +1391,42 @@ export class PartnersService {
       requestId: meta.requestId,
     });
     return updated;
+  }
+
+  /**
+   * Partner desk verification: only the partner's own engineer, only from PENDING or REJECTED
+   * (a SUSPENDED engineer was stopped by AnexSECURE and stays with AnexSECURE), and approval
+   * needs the KYC profile on file.
+   */
+  async partnerVerifyEngineer(
+    partnerId: string,
+    engineerId: string,
+    input: { decision: 'VERIFIED' | 'REJECTED'; rejectionReason?: string },
+    actorUserId: string,
+    meta: RequestMeta,
+  ) {
+    const eng = await this.prisma.engineer.findFirst({ where: { id: engineerId, partnerId } });
+    if (!eng) throw new AppException('NOT_FOUND', 'Engineer not found', HttpStatus.NOT_FOUND);
+    if (eng.verificationStatus === 'SUSPENDED') {
+      throw new AppException('FORBIDDEN', 'AnexSECURE suspended this engineer. Contact AnexSECURE support to review it.', HttpStatus.FORBIDDEN);
+    }
+    if (eng.verificationStatus === 'VERIFIED' && input.decision === 'REJECTED') {
+      throw new AppException('INVALID_STATUS', 'This engineer is already verified. Contact AnexSECURE support to take them off jobs.', HttpStatus.CONFLICT);
+    }
+    if (eng.verificationStatus === input.decision) {
+      throw new AppException('INVALID_STATUS', `This engineer is already ${input.decision === 'VERIFIED' ? 'verified' : 'rejected'}.`, HttpStatus.CONFLICT);
+    }
+    if (input.decision === 'VERIFIED') {
+      const complete = Boolean(eng.dateOfBirth && eng.addressLine && eng.emergencyContactPhone && eng.aadhaarHash && eng.bankAccountLast4);
+      if (!complete) {
+        throw new AppException(
+          'PROFILE_INCOMPLETE',
+          'Finish the KYC profile first: date of birth, address, emergency contact, Aadhaar and bank details.',
+          HttpStatus.UNPROCESSABLE_ENTITY,
+        );
+      }
+    }
+    return this.verifyEngineer(engineerId, input, actorUserId, meta);
   }
 
   async presignEngineerDocument(

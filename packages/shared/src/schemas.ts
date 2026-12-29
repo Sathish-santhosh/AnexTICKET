@@ -511,6 +511,18 @@ export const verifyEngineerSchema = z.object({
   rejectionReason: z.string().trim().max(500).optional(),
 });
 
+/** Partner desk: approve or reject one of your own engineers after checking their KYC. */
+export const partnerVerifyEngineerSchema = z
+  .object({
+    decision: z.enum(['VERIFIED', 'REJECTED']),
+    rejectionReason: z.string().trim().max(500).optional(),
+  })
+  .refine((v) => v.decision === 'VERIFIED' || (v.rejectionReason?.length ?? 0) >= 3, {
+    message: 'Tell the engineer why in a few words',
+    path: ['rejectionReason'],
+  });
+export type PartnerVerifyEngineerInput = z.infer<typeof partnerVerifyEngineerSchema>;
+
 export const presignEngineerDocumentSchema = z.object({
   docType: z.enum(engineerDocumentTypes),
   fileName: z.string().trim().min(1).max(255),

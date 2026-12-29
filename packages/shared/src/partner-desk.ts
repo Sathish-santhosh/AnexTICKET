@@ -145,6 +145,20 @@ export interface AssignableEngineer {
   hasSkill: boolean;
   /** Requests this engineer is already working on (ENGINEER_ASSIGNED … PENDING_CONFIRMATION). */
   activeJobs: number;
+  city: string | null;
+  pincode: string | null;
+  experienceYears: number | null;
+  /** Completed or closed requests, all time. */
+  completedTotal: number;
+  /** Average customer rating (1–5) on rated jobs, or null when none yet. */
+  ratingAvg: number | null;
+  /**
+   * Straight-line km to this site, from the best position we know: the site of the job the
+   * engineer is on now, else their home pincode when it is one of your coverage areas,
+   * else your nearest coverage centre. Null when none of those is known.
+   */
+  distanceKm: number | null;
+  distanceFrom: 'CURRENT_JOB' | 'HOME_AREA' | 'BASE' | null;
 }
 
 export interface PartnerTicketDetail extends PartnerTicketSummary {

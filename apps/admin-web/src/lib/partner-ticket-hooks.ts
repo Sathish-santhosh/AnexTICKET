@@ -20,8 +20,8 @@ import {
 
 export const partnerTicketKeys = {
   all: ['partner', 'tickets'] as const,
-  list: (status: PartnerTicketFilter, page: number, filters: PartnerTicketExtraFilters = {}) =>
-    ['partner', 'tickets', 'list', status, page, filters] as const,
+  list: (status: PartnerTicketFilter, page: number, filters: PartnerTicketExtraFilters = {}, pageSize = 25) =>
+    ['partner', 'tickets', 'list', status, page, filters, pageSize] as const,
   detail: (id: string) => ['partner', 'tickets', 'detail', id] as const,
   photo: (ticketId: string, photoId: string) =>
     // Outside the ['…','tickets'] prefix: ticket invalidations must not refetch every signed URL.
@@ -51,11 +51,12 @@ export function usePartnerTicketsQuery(
   page: number,
   enabled = true,
   filters: PartnerTicketExtraFilters = {},
+  pageSize = 25,
 ) {
   return useQuery({
-    queryKey: partnerTicketKeys.list(status, page, filters),
+    queryKey: partnerTicketKeys.list(status, page, filters, pageSize),
     queryFn: async () =>
-      (await apiRequest<Paginated<PartnerTicketSummary>>(partnerTicketsPath(status, page, filters))).data,
+      (await apiRequest<Paginated<PartnerTicketSummary>>(partnerTicketsPath(status, page, filters, pageSize))).data,
     enabled,
     placeholderData: (prev) => prev,
   });

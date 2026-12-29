@@ -4,6 +4,7 @@ import {
   PARTNER_TICKET_FILTER_STATUSES,
   type PartnerDashboard,
   type PartnerDashboardEngineerRow,
+  type PartnerInsights,
   type ProductLine,
 } from '@anexticket/shared';
 import { AppException } from '../../common/exceptions/app-exception';
@@ -36,6 +37,77 @@ type MonthRow = { month: string; n: number };
 @Injectable()
 export class PartnerInsightsService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Performance charts for the last `days` IST days: daily received/completed, ratings,
+   * SLA by priority and product mix. Every query is scoped by partnerId.
+   */
+  async insights(partnerId: string, days: number, now = new Date()): Promise<PartnerInsights> {
+    const DAY = 86_400_000;
+    const IST = 330 * 60_000;
+    // IST midnight (days - 1) days ago
+    const todayIst = Math.floor((now.getTime() + IST) / DAY) * DAY - IST;
+    const start = new Date(todayIst - (days - 1) * DAY);
+    type DayRow = { d: string; n: number };
+    const [received, completed, ratings, sla, products, avg, returned] = await Promise.all([
+      this.prisma.$queryRaw<DayRow[]>`
+        SELECT to_char(allocated_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS d, count(*)::int AS n
+        FROM tickets WHERE partner_id = ${partnerId}::uuid AND allocated_at >= ${start}
+        GROUP BY 1`,
+      this.prisma.$queryRaw<DayRow[]>`
+        SELECT to_char(completed_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS d, count(*)::int AS n
+        FROM tickets WHERE partner_id = ${partnerId}::uuid AND completed_at >= ${start}
+          AND status IN ('COMPLETED', 'CLOSED')
+        GROUP BY 1`,
+      this.prisma.$queryRaw<Array<{ stars: number; n: number }>>`
+        SELECT rating_stars::int AS stars, count(*)::int AS n
+        FROM tickets WHERE partner_id = ${partnerId}::uuid AND rating_stars IS NOT NULL
+          AND completed_at >= ${start}
+        GROUP BY 1`,
+      this.prisma.$queryRaw<Array<{ priority: string; total: number; missed: number }>>`
+        SELECT priority::text AS priority, count(*)::int AS total,
+          count(*) FILTER (WHERE sla_assign_breached_at IS NOT NULL OR sla_reach_breached_at IS NOT NULL
+            OR sla_complete_breached_at IS NOT NULL)::int AS missed
+        FROM tickets WHERE partner_id = ${partnerId}::uuid AND allocated_at >= ${start}
+        GROUP BY 1`,
+      this.prisma.$queryRaw<Array<{ code: string; n: number }>>`
+        SELECT sc.code AS code, count(*)::int AS n
+        FROM tickets t JOIN service_categories sc ON sc.id = t.service_category_id
+        WHERE t.partner_id = ${partnerId}::uuid AND t.allocated_at >= ${start}
+        GROUP BY 1 ORDER BY 2 DESC`,
+      this.prisma.$queryRaw<Array<{ m: number | null }>>`
+        SELECT round(avg(extract(epoch FROM (completed_at - allocated_at)) / 60))::int AS m
+        FROM tickets WHERE partner_id = ${partnerId}::uuid AND completed_at >= ${start}
+          AND allocated_at IS NOT NULL AND status IN ('COMPLETED', 'CLOSED')`,
+      this.prisma.$queryRaw<Array<{ n: number }>>`
+        SELECT count(*)::int AS n FROM audit_logs
+        WHERE action = 'TICKET_RETURNED_BY_PARTNER' AND created_at >= ${start}
+          AND before->>'partnerId' = ${partnerId}`,
+    ]);
+    const rMap = new Map(received.map((r) => [r.d, r.n]));
+    const cMap = new Map(completed.map((r) => [r.d, r.n]));
+    const daily = Array.from({ length: days }, (_, i) => {
+      const date = new Date(todayIst - (days - 1 - i) * DAY + IST).toISOString().slice(0, 10);
+      return { date, received: rMap.get(date) ?? 0, completed: cMap.get(date) ?? 0 };
+    });
+    const starMap = new Map(ratings.map((r) => [r.stars, r.n]));
+    const order = ['CRITICAL', 'HIGH', 'NORMAL', 'LOW'];
+    return {
+      generatedAt: now.toISOString(),
+      days,
+      daily,
+      ratings: [1, 2, 3, 4, 5].map((stars) => ({ stars, count: starMap.get(stars) ?? 0 })),
+      slaByPriority: order.map((priority) => {
+        const row = sla.find((x) => x.priority === priority);
+        return { priority, total: row?.total ?? 0, missed: row?.missed ?? 0 };
+      }),
+      byProduct: products.map((p) => ({ productLine: p.code, count: p.n })),
+      avgCompletionMinutes: avg[0]?.m ?? null,
+      received: daily.reduce((s, d) => s + d.received, 0),
+      completed: daily.reduce((s, d) => s + d.completed, 0),
+      returned: returned[0]?.n ?? 0,
+    };
+  }
 
   async dashboard(partnerId: string, now = new Date()): Promise<PartnerDashboard> {
     const monthStart = istMonthStart(now);

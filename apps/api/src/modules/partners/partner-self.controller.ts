@@ -18,6 +18,7 @@ import {
   createEngineerProfileSchema,
   partnerCoverageCreateSchema,
   partnerServicesUpdateSchema,
+  partnerVerifyEngineerSchema,
   presignEngineerDocumentSchema,
   presignPartnerDocumentSchema,
 } from '@anexticket/shared';
@@ -134,6 +135,29 @@ export class PartnerSelfController {
   @ApiOperation({ summary: 'List own organization field engineers' })
   async listEngineers(@CurrentUser() user: AuthenticatedPrincipal) {
     return this.partners.listEngineersForPartner(this.requirePartnerId(user));
+  }
+
+  @Get('engineers/:engId')
+  @RequirePermissions('engineer:read_own_partner')
+  @ApiOperation({ summary: 'One of your engineers in full: KYC (masked), documents, verification and recent jobs' })
+  async getEngineer(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('engId', ParseUUIDPipe) engId: string,
+  ) {
+    return this.partners.getOwnEngineerDetail(this.requirePartnerId(user), engId);
+  }
+
+  @Post('engineers/:engId/verify')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('engineer:manage_own_partner')
+  @ApiOperation({ summary: 'Approve or reject one of your engineers (an AnexSECURE safety suspension stays with AnexSECURE)' })
+  async verifyEngineer(
+    @CurrentUser() user: AuthenticatedPrincipal,
+    @Param('engId', ParseUUIDPipe) engId: string,
+    @Body(new ZodValidationPipe(partnerVerifyEngineerSchema)) body: z.infer<typeof partnerVerifyEngineerSchema>,
+    @ReqMeta() meta: RequestMeta,
+  ) {
+    return this.partners.partnerVerifyEngineer(this.requirePartnerId(user), engId, body, user.userId, meta);
   }
 
   @Post('engineers')

@@ -19,6 +19,7 @@ import {
   PreferredSlot,
   PriorityAnswers,
   ProductLine,
+  distanceMeters,
 } from '@anexticket/shared';
 import { AppException } from '../../common/exceptions/app-exception';
 import { RequestMeta } from '../../common/types/auth-principal';
@@ -181,6 +182,7 @@ export class PartnerTicketsService {
   private async assignableEngineers(
     partnerId: string,
     productLine: string,
+    site?: { latitude: number; longitude: number },
   ): Promise<AssignableEngineer[]> {
     const engineers = await this.prisma.engineer.findMany({
       where: {
@@ -202,15 +204,62 @@ export class PartnerTicketsService {
       _count: { _all: true },
     });
     const jobs = new Map(busy.map((b) => [b.engineerId, b._count._all]));
+    const ids = engineers.map((e) => e.id);
+    const [done, currentSites, coverage] = await Promise.all([
+      this.prisma.ticket.groupBy({
+        by: ['engineerId'],
+        where: { engineerId: { in: ids }, status: { in: ['COMPLETED', 'CLOSED'] } },
+        _count: { _all: true },
+        _avg: { ratingStars: true },
+      }),
+      site
+        ? this.prisma.ticket.findMany({
+            where: { engineerId: { in: ids }, status: { in: ENGINEER_BUSY_STATUSES } },
+            select: { engineerId: true, latitude: true, longitude: true },
+            orderBy: { updatedAt: 'desc' },
+          })
+        : Promise.resolve([]),
+      site
+        ? this.prisma.partnerCoverage.findMany({
+            where: { partnerId },
+            select: { pincode: true, latitude: true, longitude: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const doneMap = new Map(done.map((d) => [d.engineerId, d]));
+    const current = new Map<string, { latitude: number; longitude: number }>();
+    for (const c of currentSites) if (c.engineerId && !current.has(c.engineerId)) current.set(c.engineerId, c);
+    const km = (p: { latitude: number; longitude: number }) =>
+      site ? Math.round(distanceMeters(p, site) / 100) / 10 : null;
+    const nearestBase = coverage.length && site ? Math.min(...coverage.map((c) => km(c) ?? Infinity)) : null;
+    const position = (e: (typeof engineers)[number]): Pick<AssignableEngineer, 'distanceKm' | 'distanceFrom'> => {
+      if (!site) return { distanceKm: null, distanceFrom: null };
+      const job = current.get(e.id);
+      if (job) return { distanceKm: km(job), distanceFrom: 'CURRENT_JOB' };
+      const home = e.pincode ? coverage.find((c) => c.pincode === e.pincode) : undefined;
+      if (home) return { distanceKm: km(home), distanceFrom: 'HOME_AREA' };
+      if (nearestBase !== null && Number.isFinite(nearestBase)) return { distanceKm: nearestBase, distanceFrom: 'BASE' };
+      return { distanceKm: null, distanceFrom: null };
+    };
     return (
       engineers
-        .map((e) => ({
-          id: e.id,
-          fullName: e.fullName,
-          anexEngineerId: e.anexEngineerId,
-          hasSkill: e.skills.some((s) => s.serviceCategoryCode === productLine),
-          activeJobs: jobs.get(e.id) ?? 0,
-        }))
+        .map((e) => {
+          const d = doneMap.get(e.id);
+          const avg = d?._avg.ratingStars;
+          return {
+            id: e.id,
+            fullName: e.fullName,
+            anexEngineerId: e.anexEngineerId,
+            hasSkill: e.skills.some((s) => s.serviceCategoryCode === productLine),
+            activeJobs: jobs.get(e.id) ?? 0,
+            city: e.city,
+            pincode: e.pincode,
+            experienceYears: e.experienceYears,
+            completedTotal: d?._count._all ?? 0,
+            ratingAvg: avg === null || avg === undefined ? null : Math.round(avg * 10) / 10,
+            ...position(e),
+          };
+        })
         // Skilled first, then the least busy
         .sort((a, b) => Number(b.hasSkill) - Number(a.hasSkill) || a.activeJobs - b.activeJobs)
     );
@@ -306,7 +355,7 @@ export class PartnerTicketsService {
       canReturnToAdmin: RETURNABLE_STATUSES.includes(t.status),
       assignableEngineers:
         canAssign || canChange
-          ? (await this.assignableEngineers(partnerId, t.serviceCategory.code)).filter((e) => e.id !== t.engineerId)
+          ? (await this.assignableEngineers(partnerId, t.serviceCategory.code, { latitude: t.latitude, longitude: t.longitude })).filter((e) => e.id !== t.engineerId)
           : [],
       field: {
         workPhotos: t.attachments.filter((a) => a.stage !== 'ISSUE').map(toWorkPhotoDto),

@@ -1,24 +1,49 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { FileUp, Loader2, Mail, UserPlus, Users, Wrench, X } from 'lucide-react';
+import {
+  BadgeCheck,
+  CheckCircle2,
+  ClipboardList,
+  Download,
+  FileUp,
+  Hourglass,
+  KeyRound,
+  Loader2,
+  Mail,
+  RefreshCw,
+  Truck,
+  UserPlus,
+  UserX,
+  Users,
+  Wrench,
+  X,
+  XCircle,
+} from 'lucide-react';
 import { ApiClientError } from '@anexticket/api-client';
 import { engineerDocumentTypes, type PartnerDashboardEngineerRow } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
 import { DataTable, type DataTableColumn } from '@/components/data-table';
-import { Notice, PartnerPageHeader, StatTile, Stars, VerificationChip } from '@/components/partner-desk-ui';
-import { Skeleton } from '@/components/skeleton';
+import { EngineerBody, EngStatus } from '@/components/engineer-detail';
+import { Avatar, Banner, DetailDrawer, FilterSelect, PageHeader, StatTiles, ViewButton, type StatTile } from '@/components/list-kit';
+import { Stars, VerificationChip } from '@/components/partner-desk-ui';
 import { PRODUCT_LABEL } from '@/components/ticket-ui';
 import { partnerUploadEngineerDocument, usePartnerSelfDossierQuery } from '@/lib/api-hooks';
 import { useAuth } from '@/lib/auth-context';
-import { usePartnerDashboardQuery, useResendEngineerOnboarding } from '@/lib/partner-self-hooks';
+import {
+  usePartnerDashboardQuery,
+  usePartnerEngineerDetailQuery,
+  usePartnerVerifyEngineer,
+  useResendEngineerOnboarding,
+} from '@/lib/partner-self-hooks';
+import { useProductLines } from '@/lib/product-lines';
 
 type EngFilter = 'ALL' | 'VERIFIED' | 'PENDING' | 'BUSY' | 'LOGIN' | 'INCOMPLETE' | 'INACTIVE';
 const FILTER_LABELS: Record<EngFilter, string> = {
   ALL: 'All',
   VERIFIED: 'Verified',
-  PENDING: 'Pending verification',
+  PENDING: 'Waiting for you to verify',
   BUSY: 'On a job',
   LOGIN: 'Login pending',
   INCOMPLETE: 'Profile incomplete',
@@ -50,6 +75,7 @@ export default function PartnerEngineersPage() {
   const { user, hasPermission } = useAuth();
   const isPartner = Boolean(user && user.userType === 'PARTNER_USER');
   const canManage = isPartner && hasPermission('engineer:manage_own_partner');
+  const productLines = useProductLines();
 
   const dossierQuery = usePartnerSelfDossierQuery(isPartner);
   const dash = usePartnerDashboardQuery(isPartner && hasPermission('dashboard:partner_read'));
@@ -61,11 +87,22 @@ export default function PartnerEngineersPage() {
 
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<EngFilter>('ALL');
+  const [skill, setSkill] = useState('');
+  const [viewId, setViewId] = useState<string | null>(null);
   const [uploadFor, setUploadFor] = useState<PartnerDashboardEngineerRow | null>(null);
   const resendInvite = useResendEngineerOnboarding();
   const [inviteNote, setInviteNote] = useState<{ ok: boolean; text: string } | null>(null);
 
-  async function resend(e: PartnerDashboardEngineerRow) {
+  // Deep links: ?tab=PENDING opens a filter, ?view=<id> opens one engineer
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const tab = sp.get('tab');
+    if (tab && tab in FILTER_LABELS) setFilter(tab as EngFilter);
+    const view = sp.get('view');
+    if (view && /^[0-9a-f-]{36}$/i.test(view)) setViewId(view);
+  }, []);
+
+  async function resend(e: { id: string; fullName: string }) {
     setInviteNote(null);
     try {
       const r = await resendInvite.mutateAsync(e.id);
@@ -84,32 +121,65 @@ export default function PartnerEngineersPage() {
     () => Object.fromEntries((Object.keys(FILTER_LABELS) as EngFilter[]).map((f) => [f, allRows.filter((e) => matchesFilter(e, f)).length])) as Record<EngFilter, number>,
     [allRows],
   );
-  const rows = useMemo(() => allRows.filter((e) => matchesFilter(e, filter)), [allRows, filter]);
+  const rows = useMemo(
+    () => allRows.filter((e) => matchesFilter(e, filter) && (!skill || e.skills.includes(skill as never))),
+    [allRows, filter, skill],
+  );
 
-  const columns = useMemo<DataTableColumn<PartnerDashboardEngineerRow>[]>(() => {
-    const cols: DataTableColumn<PartnerDashboardEngineerRow>[] = [
+  const tiles: StatTile[] = [
+    { key: 'ALL', label: 'All engineers', value: d ? counts.ALL : '-', hint: d ? `${d.engineers.verified} verified and active` : undefined, icon: Users, tone: 'navy' },
+    { key: 'VERIFIED', label: 'Verified', value: d ? counts.VERIFIED : '-', hint: d ? `${d.engineers.free} free now` : undefined, icon: BadgeCheck, tone: 'green' },
+    { key: 'BUSY', label: 'On a job', value: d ? counts.BUSY : '-', hint: 'Have a request in hand', icon: Truck, tone: 'teal' },
+    { key: 'PENDING', label: 'To verify', value: d ? counts.PENDING : '-', hint: counts.PENDING ? 'Check KYC and approve' : 'Nothing waiting', icon: Hourglass, tone: counts.PENDING ? 'orange' : 'ink' },
+    { key: 'LOGIN', label: 'Login pending', value: d ? counts.LOGIN : '-', hint: 'Not signed in yet', icon: KeyRound, tone: 'ink' },
+    { key: 'INACTIVE', label: 'Inactive', value: d ? counts.INACTIVE : '-', hint: 'Rejected, suspended or off', icon: UserX, tone: counts.INACTIVE ? 'red' : 'ink' },
+  ];
+
+  function downloadCsv() {
+    const cell = (v: unknown) => {
+      const t = v === null || v === undefined ? '' : String(v);
+      return `"${(/^[=+\-@]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
+    };
+    const head = ['Name', 'AXE ID', 'Phone', 'Status', 'Active', 'Skills', 'Jobs in hand', 'Done this month', 'Done total', 'Rating', 'Profile complete', 'Login pending', 'Added'];
+    const lines = rows.map((e) =>
+      [e.fullName, e.anexEngineerId, e.phone, e.verificationStatus, e.isActive ? 'yes' : 'no', e.skills.map((x) => PRODUCT_LABEL[x] ?? x).join(' / '), e.activeJobs, e.completedThisMonth, e.completedTotal, e.ratingAvg ?? '', e.profileComplete ? 'yes' : 'no', e.loginPending ? 'yes' : 'no', e.createdAt.slice(0, 10)]
+        .map(cell)
+        .join(','),
+    );
+    const blob = new Blob([`\uFEFF${[head.map(cell).join(','), ...lines].join('\r\n')}`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'engineers.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const columns = useMemo<DataTableColumn<PartnerDashboardEngineerRow>[]>(
+    () => [
       {
         key: 'engineer',
         header: 'Engineer',
         sortValue: (e) => e.fullName.toLowerCase(),
         render: (e) => (
-          <div className="min-w-[180px]">
-            <div className="flex flex-wrap items-center gap-1.5 font-bold text-ink-950">
-              {e.fullName}
-              {!e.profileComplete && (
-                <span className="rounded-full bg-coral-50 px-2 py-0.5 text-[10px] font-bold text-coral-700">Profile incomplete</span>
-              )}
-              {e.loginPending && (
-                <span
-                  className="rounded-full bg-navy-50 px-2 py-0.5 text-[10px] font-bold text-navy-700"
-                  title={e.onboardingEmailSentAt ? `Invite emailed ${new Date(e.onboardingEmailSentAt).toLocaleString('en-IN')}` : 'No invite emailed yet'}
-                >
-                  Login pending
-                </span>
-              )}
-            </div>
-            <div className="font-mono text-[10px] text-ink-500">
-              {e.anexEngineerId} · {e.phone}
+          <div className="flex min-w-[200px] items-center gap-2.5">
+            <Avatar name={e.fullName} tone={e.activeJobs ? 'teal' : 'navy'} size="sm" />
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 font-bold text-ink-950">
+                {e.fullName}
+                {!e.profileComplete && <span className="rounded-full bg-coral-50 px-2 py-0.5 text-[10px] font-bold text-coral-700">Profile incomplete</span>}
+                {e.loginPending && (
+                  <span
+                    className="rounded-full bg-navy-50 px-2 py-0.5 text-[10px] font-bold text-navy-700"
+                    title={e.onboardingEmailSentAt ? `Invite emailed ${new Date(e.onboardingEmailSentAt).toLocaleString('en-IN')}` : 'No invite emailed yet'}
+                  >
+                    Login pending
+                  </span>
+                )}
+              </div>
+              <div className="font-mono text-[10px] text-ink-500">
+                {e.anexEngineerId} · {e.phone}
+              </div>
             </div>
           </div>
         ),
@@ -124,7 +194,17 @@ export default function PartnerEngineersPage() {
         key: 'skills',
         header: 'Skills',
         render: (e) => (
-          <span className="text-ink-700">{e.skills.length ? e.skills.map((s) => PRODUCT_LABEL[s] ?? s).join(', ') : '—'}</span>
+          <div className="flex max-w-[220px] flex-wrap gap-1">
+            {e.skills.length ? (
+              e.skills.map((x) => (
+                <span key={x} className="chip-navy rounded-full px-2 py-0.5 text-[10px] font-bold">
+                  {PRODUCT_LABEL[x] ?? x}
+                </span>
+              ))
+            ) : (
+              <span className="text-ink-400">None</span>
+            )}
+          </div>
         ),
       },
       {
@@ -134,7 +214,7 @@ export default function PartnerEngineersPage() {
         sortValue: (e) => docsCount.get(e.id) ?? 0,
         render: (e) => {
           const n = docsCount.get(e.id) ?? 0;
-          return <span className={`tabular-nums ${n ? 'text-ink-950' : 'font-bold text-coral-700'}`}>{dossierQuery.data ? n : '—'}</span>;
+          return <span className={`tabular-nums ${n ? 'text-ink-950' : 'font-bold text-coral-700'}`}>{dossierQuery.data ? n : '-'}</span>;
         },
       },
       {
@@ -142,21 +222,23 @@ export default function PartnerEngineersPage() {
         header: 'Jobs in hand',
         align: 'right',
         sortValue: (e) => e.activeJobs,
-        render: (e) => <span className={`tabular-nums ${e.activeJobs ? 'font-bold text-ink-950' : 'text-ink-500'}`}>{e.activeJobs}</span>,
+        render: (e) =>
+          e.activeJobs ? (
+            <span className="font-bold tabular-nums text-coral-600">{e.activeJobs}</span>
+          ) : (
+            <span className="text-[11px] font-bold text-tealBrand-700">Free</span>
+          ),
       },
       {
-        key: 'month',
-        header: 'Done this month',
-        align: 'right',
-        sortValue: (e) => e.completedThisMonth,
-        render: (e) => <span className="tabular-nums text-ink-950">{e.completedThisMonth}</span>,
-      },
-      {
-        key: 'total',
-        header: 'Done total',
+        key: 'done',
+        header: 'Done (month / total)',
         align: 'right',
         sortValue: (e) => e.completedTotal,
-        render: (e) => <span className="tabular-nums text-ink-700">{e.completedTotal}</span>,
+        render: (e) => (
+          <span className="tabular-nums text-ink-950">
+            {e.completedThisMonth} <span className="text-ink-400">/ {e.completedTotal}</span>
+          </span>
+        ),
       },
       {
         key: 'rating',
@@ -166,114 +248,54 @@ export default function PartnerEngineersPage() {
         render: (e) => <Stars value={e.ratingAvg} count={e.ratingCount || undefined} />,
       },
       {
-        key: 'joined',
-        header: 'Added',
-        align: 'right',
-        sortValue: (e) => e.createdAt,
-        render: (e) => (
-          <span className="whitespace-nowrap text-ink-500">
-            {new Date(e.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
-          </span>
-        ),
-      },
-    ];
-    if (canManage) {
-      cols.push({
-        key: 'actions',
+        key: 'view',
         header: '',
         align: 'right',
-        render: (e) => (
-          <div className="flex justify-end gap-1.5">
-            {e.loginPending && e.isActive && (
-              <button
-                type="button"
-                onClick={() => void resend(e)}
-                disabled={resendInvite.isPending}
-                className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[11px] font-semibold text-navy-700 hover:bg-canvas-muted disabled:opacity-50"
-                aria-label={`Resend the onboarding email to ${e.fullName}`}
-              >
-                <Mail className="h-3.5 w-3.5" /> Resend invite
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setUploadFor(e)}
-              className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[11px] font-semibold text-ink-700 hover:bg-canvas-muted"
-              aria-label={`Upload a document for ${e.fullName}`}
-            >
-              <FileUp className="h-3.5 w-3.5" /> Docs
-            </button>
-          </div>
-        ),
-      });
-    }
-    return cols;
-  }, [canManage, docsCount, dossierQuery.data, resendInvite.isPending]);
+        render: (e) => <ViewButton onClick={() => setViewId(e.id)} label={e.verificationStatus === 'PENDING' && canManage ? 'Review' : 'View'} />,
+      },
+    ],
+    [canManage, docsCount, dossierQuery.data],
+  );
+
+  const viewRow = allRows.find((e) => e.id === viewId) ?? null;
 
   return (
     <AdminShell scope="PARTNER">
       <div className="space-y-5">
-        <PartnerPageHeader
+        <PageHeader
           icon={Wrench}
           title="Engineers"
-          subtitle="Your field team: who is free, who is on a job, and how each one is doing."
-          actions={
+          subtitle="Your field team: who is free, who is on a job, and how each one is doing. Open an engineer to see their full profile, check their KYC and approve them for jobs."
+          primary={
             canManage ? (
-              <Link href="/partner/engineers/new" className="btn-royal inline-flex items-center gap-1.5 self-start text-xs sm:self-auto">
+              <Link href="/partner/engineers/new" className="btn-royal inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 text-xs font-bold">
                 <UserPlus className="h-4 w-4" /> Add engineer
               </Link>
             ) : undefined
           }
+          actions={[
+            { label: 'Engineers to verify', icon: Hourglass, onClick: () => setFilter('PENDING') },
+            { label: 'Download CSV', icon: Download, onClick: downloadCsv, disabled: rows.length === 0 },
+            { label: 'Refresh', icon: RefreshCw, onClick: () => { void dash.refetch(); void dossierQuery.refetch(); } },
+          ]}
         />
 
-        {dash.isError && <Notice kind="err" text={dash.error.message} />}
-
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {d ? (
-            <>
-              <StatTile label="Total engineers" value={d.engineers.total} icon={Users} />
-              <StatTile label="Verified & active" value={d.engineers.verified} icon={Wrench} tone="teal" />
-              <StatTile label="Free now" value={d.engineers.free} hint={`${d.engineers.busy} on a job`} icon={Wrench} tone="teal" />
-              <StatTile
-                label="Pending verification"
-                value={d.engineers.pending}
-                hint={counts.INCOMPLETE ? `${counts.INCOMPLETE} profile incomplete` : undefined}
-                icon={Users}
-                tone={d.engineers.pending ? 'coral' : 'navy'}
-              />
-            </>
-          ) : (
-            Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-[100px] rounded-2xl" />)
-          )}
-        </section>
-
-        {uploadFor && (
-          <DocUploadPanel
-            engineer={uploadFor}
-            onClose={() => setUploadFor(null)}
-            onUploaded={() => void dossierQuery.refetch()}
-          />
+        {dash.isError && <Banner kind="err">{dash.error.message}</Banner>}
+        {inviteNote && (
+          <Banner kind={inviteNote.ok ? 'ok' : 'err'} onClose={() => setInviteNote(null)}>
+            {inviteNote.text}
+          </Banner>
         )}
 
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter engineers">
-          {(Object.keys(FILTER_LABELS) as EngFilter[]).map((f) => (
-            <button
-              key={f}
-              type="button"
-              aria-pressed={filter === f}
-              onClick={() => setFilter(f)}
-              className={`min-h-[34px] rounded-xl px-3 text-xs font-bold transition ${
-                filter === f ? 'bg-navy-700 text-white' : 'border border-line bg-canvas-card text-ink-700 hover:bg-canvas-muted'
-              }`}
-            >
-              {FILTER_LABELS[f]}
-              {d && <span className={`ml-1.5 tabular-nums ${filter === f ? 'text-white/80' : 'text-ink-500'}`}>{counts[f]}</span>}
-            </button>
-          ))}
-        </div>
+        <StatTiles
+          items={tiles}
+          loading={!d && !dash.isError}
+          active={filter}
+          onSelect={(key) => setFilter((cur) => (cur === key ? 'ALL' : (key as EngFilter)))}
+        />
 
-        {inviteNote && (
-          <Notice kind={inviteNote.ok ? 'ok' : 'err'} text={inviteNote.text} />
+        {uploadFor && (
+          <DocUploadPanel engineer={uploadFor} onClose={() => setUploadFor(null)} onUploaded={() => void dossierQuery.refetch()} />
         )}
 
         <DataTable
@@ -281,14 +303,38 @@ export default function PartnerEngineersPage() {
           columns={columns}
           getRowId={(e) => e.id}
           loading={!d && !dash.isError}
-          title={<span className="text-sm font-bold text-ink-950">Field team</span>}
+          onRowClick={(e) => setViewId(e.id)}
           searchValue={q}
           onSearchChange={setQ}
-          searchPlaceholder="Search name, ID or phone"
+          searchPlaceholder="Search name, AXE ID or phone"
           searchFilter={(e, needle) => `${e.fullName} ${e.anexEngineerId} ${e.phone}`.toLowerCase().includes(needle)}
+          filters={
+            <>
+              <FilterSelect
+                label="Status"
+                value={filter === 'ALL' ? '' : filter}
+                onChange={(v) => setFilter((v || 'ALL') as EngFilter)}
+                options={(Object.keys(FILTER_LABELS) as EngFilter[])
+                  .filter((f) => f !== 'ALL')
+                  .map((f) => ({ value: f, label: FILTER_LABELS[f], count: d ? counts[f] : undefined }))}
+              />
+              <FilterSelect
+                label="Skill"
+                value={skill}
+                onChange={setSkill}
+                options={productLines.lines.map((l) => ({ value: l.code, label: l.name, count: allRows.filter((e) => e.skills.includes(l.code as never)).length }))}
+              />
+            </>
+          }
+          activeFilterCount={(filter !== 'ALL' ? 1 : 0) + (skill ? 1 : 0) + (q ? 1 : 0)}
+          onClearFilters={() => {
+            setFilter('ALL');
+            setSkill('');
+            setQ('');
+          }}
           pageSizeOptions={[10, 25, 50]}
           defaultPageSize={10}
-          minWidthClass="min-w-[900px]"
+          minWidthClass="min-w-[960px]"
           emptyTitle={allRows.length === 0 ? 'No engineers yet' : 'No engineers match'}
           emptyDescription={
             allRows.length === 0
@@ -297,10 +343,181 @@ export default function PartnerEngineersPage() {
                 : 'Your owner account can add field engineers.'
               : 'Try another filter or search.'
           }
-          compact
+        />
+
+        <PartnerEngineerDrawer
+          engineerId={viewId}
+          row={viewRow}
+          canManage={canManage}
+          resending={resendInvite.isPending}
+          onResend={(e) => void resend(e)}
+          onUpload={(r) => {
+            setViewId(null);
+            setUploadFor(r);
+          }}
+          onClose={() => setViewId(null)}
         />
       </div>
     </AdminShell>
+  );
+}
+
+function PartnerEngineerDrawer({
+  engineerId,
+  row,
+  canManage,
+  resending,
+  onResend,
+  onUpload,
+  onClose,
+}: {
+  engineerId: string | null;
+  row: PartnerDashboardEngineerRow | null;
+  canManage: boolean;
+  resending: boolean;
+  onResend: (e: { id: string; fullName: string }) => void;
+  onUpload: (r: PartnerDashboardEngineerRow) => void;
+  onClose: () => void;
+}) {
+  const detail = usePartnerEngineerDetailQuery(engineerId);
+  const verify = usePartnerVerifyEngineer();
+  const [rejecting, setRejecting] = useState(false);
+  const [reason, setReason] = useState('');
+  const [msg, setMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  if (!engineerId) return null;
+  const e = detail.data;
+  const profileComplete = row?.profileComplete ?? false;
+
+  const decide = async (decision: 'VERIFIED' | 'REJECTED') => {
+    if (!e) return;
+    setMsg(null);
+    try {
+      await verify.mutateAsync({ engineerId: e.id, decision, rejectionReason: decision === 'REJECTED' ? reason.trim() : undefined });
+      setMsg({
+        kind: 'ok',
+        text: decision === 'VERIFIED' ? `${e.fullName} is verified and can take jobs now.` : `${e.fullName} was rejected. They can't take jobs.`,
+      });
+      setRejecting(false);
+      setReason('');
+    } catch (err) {
+      setMsg({ kind: 'err', text: err instanceof Error ? err.message : 'Update failed' });
+    }
+  };
+
+  const close = () => {
+    setRejecting(false);
+    setReason('');
+    setMsg(null);
+    onClose();
+  };
+
+  const canDecide = canManage && e && (e.verificationStatus === 'PENDING' || e.verificationStatus === 'REJECTED');
+
+  const footer = e ? (
+    <div className="space-y-2">
+      {rejecting ? (
+        <div className="rounded-xl border border-signalRed-500/30 bg-signalRed-50 p-3">
+          <label htmlFor="eng-reject" className="text-xs font-bold text-signalRed-700">
+            Why reject {e.fullName}?
+          </label>
+          <textarea
+            id="eng-reject"
+            rows={2}
+            value={reason}
+            onChange={(ev) => setReason(ev.target.value)}
+            placeholder="e.g. Aadhaar photo is not readable, please upload again"
+            className="input-light mt-2 text-xs"
+          />
+          <div className="mt-2 flex justify-end gap-2">
+            <button type="button" onClick={() => setRejecting(false)} className="btn-ghost py-1.5 text-xs">
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={reason.trim().length < 3 || verify.isPending}
+              onClick={() => void decide('REJECTED')}
+              className="rounded-xl bg-signalRed-600 px-3.5 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+            >
+              Reject engineer
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Link href={`/partner/requests?engineerId=${e.id}&status=ALL`} className="btn-ghost mr-auto py-2 text-xs">
+            <ClipboardList className="h-3.5 w-3.5" /> Their requests
+          </Link>
+          {canManage && row && (
+            <button type="button" onClick={() => onUpload(row)} className="btn-ghost py-2 text-xs">
+              <FileUp className="h-3.5 w-3.5" /> Upload document
+            </button>
+          )}
+          {canManage && row?.loginPending && row.isActive && (
+            <button type="button" disabled={resending} onClick={() => onResend(e)} className="btn-ghost py-2 text-xs disabled:opacity-50">
+              <Mail className="h-3.5 w-3.5" /> Resend invite
+            </button>
+          )}
+          {canDecide && (
+            <>
+              {e.verificationStatus === 'PENDING' && (
+                <button
+                  type="button"
+                  onClick={() => setRejecting(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-signalRed-500/40 px-3.5 py-2 text-xs font-bold text-signalRed-700 hover:bg-signalRed-50"
+                >
+                  <XCircle className="h-3.5 w-3.5" /> Reject
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={verify.isPending || !profileComplete}
+                title={profileComplete ? undefined : 'Finish the KYC profile first'}
+                onClick={() => void decide('VERIFIED')}
+                className="btn-royal rounded-xl py-2 text-xs disabled:opacity-50"
+              >
+                {verify.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />} Verify engineer
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {canDecide && !profileComplete && !rejecting && (
+        <p className="text-right text-[11px] text-coral-700">
+          Verify unlocks once date of birth, address, emergency contact, Aadhaar and bank details are on file.
+        </p>
+      )}
+      {e.verificationStatus === 'SUSPENDED' && (
+        <p className="text-[11px] text-ink-500">AnexSECURE suspended this engineer. Contact AnexSECURE support to review it.</p>
+      )}
+    </div>
+  ) : undefined;
+
+  return (
+    <DetailDrawer
+      open
+      onClose={close}
+      title={e?.fullName ?? row?.fullName ?? 'Engineer'}
+      subtitle={e ? `${e.anexEngineerId}${e.employeeCode ? ` · ${e.employeeCode}` : ''}` : row?.anexEngineerId}
+      header={e ? <EngStatus status={e.verificationStatus} /> : undefined}
+      footer={footer}
+      width="max-w-2xl"
+    >
+      {msg && (
+        <Banner kind={msg.kind} onClose={() => setMsg(null)}>
+          {msg.text}
+        </Banner>
+      )}
+      {detail.isPending && (
+        <div className="space-y-3">
+          {Array.from({ length: 4 }, (_, i) => (
+            <div key={i} className="skeleton h-24 rounded-2xl" />
+          ))}
+        </div>
+      )}
+      {detail.isError && <Banner kind="err">{detail.error.message}</Banner>}
+      {e && <EngineerBody e={e} scope="partner" />}
+    </DetailDrawer>
   );
 }
 

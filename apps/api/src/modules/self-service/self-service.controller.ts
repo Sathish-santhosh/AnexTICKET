@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { z } from 'zod';
@@ -7,6 +7,7 @@ import {
   changePasswordSchema,
   partnerChangeRequestSchema,
   partnerContactUpdateSchema,
+  PARTNER_INSIGHT_DAYS,
 } from '@anexticket/shared';
 import { AllowPendingPasswordChange, AuthenticatedOnly, CurrentUser, RequirePermissions } from '../../common/decorators/auth.decorators';
 import { ReqMeta } from '../../common/decorators/request-meta.decorator';
@@ -46,6 +47,15 @@ export class PartnerInsightsController {
   @ApiOperation({ summary: 'Your company at a glance: engineers, requests, SLA, ratings and a 6-month trend' })
   dashboard(@CurrentUser() user: AuthenticatedPrincipal) {
     return this.insights.dashboard(requirePartnerId(user));
+  }
+
+  @Get('insights')
+  @RequirePermissions('dashboard:partner_read')
+  @ApiOperation({ summary: 'Performance charts: daily received/completed, ratings, SLA by priority, product mix (7, 30 or 90 days)' })
+  performanceInsights(@CurrentUser() user: AuthenticatedPrincipal, @Query('days') days?: string) {
+    const n = Number(days ?? 30);
+    const safe = (PARTNER_INSIGHT_DAYS as readonly number[]).includes(n) ? n : 30;
+    return this.insights.insights(requirePartnerId(user), safe);
   }
 
   @Patch('contact')
