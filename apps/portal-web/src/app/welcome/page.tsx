@@ -100,7 +100,7 @@ const LANDING_SECTIONS = [
   { href: '#products', label: 'Products' },
   { href: '#workflow', label: 'How It Works' },
   { href: '#access', label: 'Access Portal' },
-  { href: '#sla', label: 'SLA & Security' },
+  { href: '#sla', label: 'Target times & Security' },
 ];
 
 export default function LandingPage() {
@@ -190,7 +190,7 @@ export default function LandingPage() {
             <div className="grid max-w-lg grid-cols-3 gap-4 border-t border-line pt-6">
               {[
                 { val: '4 Lines', label: 'Unified Product Care' },
-                { val: '24 × 7', label: 'Critical SLA Clock' },
+                { val: '24 × 7', label: 'Critical Target-Time Clock' },
                 { val: 'OTP + GPS', label: 'Verified Field Proof' },
               ].map((stat) => (
                 <div key={stat.label}>
@@ -205,7 +205,7 @@ export default function LandingPage() {
           <div className="lg:col-span-5">
             <div className="relative rounded-3xl border border-line bg-canvas-card/95 p-6 shadow-panel backdrop-blur-xl">
               <div className="animate-float-slow absolute -right-3 -top-4 hidden items-center gap-1.5 rounded-full border border-signalGreen-600/30 bg-signalGreen-50 px-3 py-1 text-[11px] font-bold text-signalGreen-700 shadow-soft sm:inline-flex">
-                <Sparkles className="h-3 w-3" /> Live SLA Tracking
+                <Sparkles className="h-3 w-3" /> Live Target-Time Tracking
               </div>
 
               <div className="flex items-center justify-between border-b border-line-soft pb-4">
@@ -213,7 +213,7 @@ export default function LandingPage() {
                   <div className="font-mono text-[10px] font-bold uppercase tracking-wider text-navy-900">
                     AnexSECURE Command Desk
                   </div>
-                  <div className="text-base font-bold text-ink-950">Enterprise Response SLAs</div>
+                  <div className="text-base font-bold text-ink-950">Enterprise Response Target Times</div>
                 </div>
                 <span className="rounded-full border border-tealBrand-500/30 bg-tealBrand-50 px-3 py-1 text-[11px] font-bold text-tealBrand-700">
                   Pan-India
@@ -265,7 +265,7 @@ export default function LandingPage() {
               <div className="mt-5 flex items-center justify-between rounded-xl border border-navy-900/10 bg-navy-50/75 px-4 py-3 text-xs">
                 <span className="inline-flex items-center gap-2 font-semibold text-navy-900">
                   <MapPin className="h-4 w-4 text-tealBrand-600" />
-                  PostGIS Pincode Dispatch Ready
+                  Smart Coverage Pincode Dispatch Ready
                 </span>
                 <span className="font-mono text-[11px] font-bold text-tealBrand-700">ACTIVE</span>
               </div>
@@ -451,7 +451,7 @@ export default function LandingPage() {
               </h3>
               <p className="mt-2 text-sm text-ink-700">
                 Critical fire panel faults, door lockouts, alarm panel failures and full-site CCTV outages run on a 24×7
-                AnexSECURE SLA clock with automated escalation if delayed.
+                AnexSECURE target-time clock with automated escalation if delayed.
               </p>
               <div className="mt-6 grid grid-cols-2 gap-3 text-xs">
                 <div className="surface-well p-3.5">

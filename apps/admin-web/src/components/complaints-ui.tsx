@@ -137,8 +137,8 @@ export function ComplaintItem({ ticketId, c, canManage }: { ticketId: string; c:
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
         <ComplaintDue c={c} />
         {c.ownerName && <span className="text-ink-500">Owner: {c.ownerName}</span>}
-        {c.ackBreachedAt && <span className="font-semibold text-signalRed-700">Acknowledge SLA missed</span>}
-        {c.resolveBreachedAt && <span className="font-semibold text-signalRed-700">Resolve SLA missed</span>}
+        {c.ackBreachedAt && <span className="font-semibold text-signalRed-700">Acknowledge target missed</span>}
+        {c.resolveBreachedAt && <span className="font-semibold text-signalRed-700">Resolve target missed</span>}
       </div>
       {c.ackNote && (
         <p className="mt-2 text-[11px] text-ink-700">

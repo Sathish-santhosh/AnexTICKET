@@ -306,7 +306,7 @@ export class ReportsService {
         { header: 'Cancelled (IST)', key: 'cancelledAt', width: 18 },
         { header: 'Close reason', key: 'closeReason', width: 12 },
         { header: 'Rating', key: 'rating', width: 7 },
-        { header: 'SLA missed', key: 'slaMissed', width: 22 },
+        { header: 'Target missed', key: 'slaMissed', width: 22 },
         { header: 'Disputed', key: 'disputed', width: 9 },
       ],
       rows: rows.map((t) => ({

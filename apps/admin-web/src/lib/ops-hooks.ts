@@ -12,6 +12,8 @@ import type {
   CreateProductLineInput,
   CreateReportInput,
   OpsDashboardDto,
+  OpsTrendDto,
+  TrendBucket,
   OpsMapDto,
   OpsSettingsDto,
   PartnerScorecardDto,
@@ -36,6 +38,7 @@ export const opsKeys = {
   map: ['admin', 'ops', 'map'] as const,
   ticketPins: ['admin', 'ops', 'ticket-pins'] as const,
   gaps: (days: number) => ['admin', 'ops', 'gaps', days] as const,
+  trend: (bucket: string) => ['admin', 'ops', 'trend', bucket] as const,
   scorecards: (band: string, q: string) => ['admin', 'ops', 'scorecards', band, q] as const,
   myScorecard: ['partner', 'scorecard'] as const,
   reports: ['admin', 'ops', 'reports'] as const,
@@ -60,6 +63,15 @@ export function useOpsSummaryQuery(days: number, enabled: boolean) {
   return useQuery({
     queryKey: opsKeys.summary(days),
     queryFn: () => get<OpsDashboardDto>(`/admin/dashboard/summary?days=${days}`),
+    enabled,
+    placeholderData: (prev) => prev,
+  });
+}
+
+export function useOpsTrendQuery(bucket: TrendBucket, enabled: boolean) {
+  return useQuery({
+    queryKey: opsKeys.trend(bucket),
+    queryFn: () => get<OpsTrendDto>(`/admin/dashboard/trend?bucket=${bucket}`),
     enabled,
     placeholderData: (prev) => prev,
   });

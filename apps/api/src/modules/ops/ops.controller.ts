@@ -31,6 +31,7 @@ import {
   updateProductLineSchema,
   CreateReportInput,
   DashboardQuery,
+  DashboardTrendQuery,
   PRIORITIES,
   Priority,
   ScorecardListQuery,
@@ -40,6 +41,7 @@ import {
   createHolidaySchema,
   createReportSchema,
   dashboardQuerySchema,
+  dashboardTrendQuerySchema,
   scorecardListQuerySchema,
   updateSlaPolicySchema,
   updateTemplateSchema,
@@ -102,6 +104,13 @@ export class AdminOpsController {
   @ApiOperation({ summary: 'Period totals, daily trend, by priority and by state' })
   getSummary(@Query(new ZodValidationPipe(dashboardQuerySchema)) q: DashboardQuery) {
     return this.dashboard.summary(q.days);
+  }
+
+  @Get('dashboard/trend')
+  @RequirePermissions('dashboard:admin_read')
+  @ApiOperation({ summary: 'New vs completed requests per day (30), week (12), month (12) or year (5), IST' })
+  getTrend(@Query(new ZodValidationPipe(dashboardTrendQuerySchema)) q: DashboardTrendQuery) {
+    return this.dashboard.trend(q.bucket);
   }
 
   @Get('dashboard/map')

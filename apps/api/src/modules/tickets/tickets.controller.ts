@@ -4,6 +4,7 @@ import {
   acknowledgeComplaintSchema,
   addJobNoteSchema,
   adminComplaintListQuerySchema,
+  complaintSummaryQuerySchema,
   adminCompletionOverrideSchema,
   raiseComplaintSchema,
   resolveComplaintSchema,
@@ -668,9 +669,9 @@ export class AdminComplaintsController {
 
   @Get('summary')
   @RequirePermissions('complaint:read_all')
-  @ApiOperation({ summary: 'Complaint counts by status, overdue and category' })
-  summary() {
-    return this.complaints.summary();
+  @ApiOperation({ summary: 'Complaint counts by status, overdue and category (+ a 7/30/90-day window with ?days)' })
+  summary(@Query(new ZodValidationPipe(complaintSummaryQuerySchema)) q: z.output<typeof complaintSummaryQuerySchema>) {
+    return this.complaints.summary(q.days);
   }
 
   @Post(':complaintId/acknowledge')

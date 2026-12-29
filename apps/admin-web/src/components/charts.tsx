@@ -150,14 +150,28 @@ export interface TrendPoint {
   values: number[];
 }
 
+/** Top-rounded bar path (4px data end, square at the baseline). */
+function barPath(x: number, w: number, yTop: number, yBase: number) {
+  const r = Math.min(4, w / 2, Math.max(0, yBase - yTop));
+  return `M${x},${yBase}V${yTop + r}Q${x},${yTop} ${x + r},${yTop}H${x + w - r}Q${x + w},${yTop} ${x + w},${yTop + r}V${yBase}Z`;
+}
+
+export type TrendVariant = 'area' | 'line' | 'bar';
+
 export function AreaTrend({
   data,
   series,
   height = 230,
+  variant = 'area',
+  unit = 'days',
 }: {
   data: TrendPoint[];
   series: Array<{ name: string; color: string }>;
   height?: number;
+  /** area (default), line (no fill, dots) or grouped bars */
+  variant?: TrendVariant;
+  /** What one point is, for the screen-reader label: days, weeks, months, years */
+  unit?: string;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const { bind, activeKey } = useChartTooltip();
@@ -169,7 +183,11 @@ export function AreaTrend({
   const ticks = niceTicks(max);
   const top = ticks[ticks.length - 1] || 1;
   const n = data.length;
-  const x = (i: number) => pad.l + (n <= 1 ? iw / 2 : (i / (n - 1)) * iw);
+  const isBar = variant === 'bar';
+  const band = n > 0 ? iw / n : iw;
+  const x = (i: number) => (isBar ? pad.l + band * (i + 0.5) : pad.l + (n <= 1 ? iw / 2 : (i / (n - 1)) * iw));
+  const groupW = Math.min(band * 0.72, 18 * series.length + 4);
+  const barW = Math.max(2, (groupW - 2 * (series.length - 1)) / series.length);
   const y = (v: number) => pad.t + ih - (v / top) * ih;
   const labelEvery = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 70))));
   const activeIdx = activeKey === null ? -1 : data.findIndex((d) => d.key === activeKey);
@@ -186,7 +204,7 @@ export function AreaTrend({
   return (
     <div ref={ref} className="relative w-full">
       {width > 0 && n > 0 && (
-        <svg width={W} height={height} role="img" aria-label={`Trend of ${series.map((s) => s.name).join(' and ')} over ${n} days`}>
+        <svg key={`${variant}-${n}`} width={W} height={height} role="img" aria-label={`Trend of ${series.map((s) => s.name).join(' and ')} over ${n} ${unit}`}>
           {ticks.map((t) => (
             <g key={t}>
               <line x1={pad.l} x2={pad.l + iw} y1={y(t)} y2={y(t)} stroke="var(--viz-grid)" strokeWidth={1} />
@@ -202,7 +220,29 @@ export function AreaTrend({
             const area = `${line}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z`;
             return (
               <g key={s.name}>
-                <path d={area} fill={s.color} opacity={0.1} className="fade-in-slow" />
+                {isBar &&
+                  data.map((d, i) => {
+                    const v = d.values[si] ?? 0;
+                    if (!v) return null;
+                    const bx = x(i) - groupW / 2 + si * (barW + 2);
+                    return (
+                      <path
+                        key={d.key}
+                        d={barPath(bx, barW, y(v), y(0))}
+                        fill={s.color}
+                        className="svg-bar-rise"
+                        style={{ animationDelay: `${Math.min(i * 18, 500) + si * 60}ms` }}
+                        opacity={activeIdx >= 0 && activeIdx !== i ? 0.45 : 1}
+                      />
+                    );
+                  })}
+                {variant === 'area' && <path d={area} fill={s.color} opacity={0.1} className="fade-in-slow" />}
+                {variant === 'line' &&
+                  n <= 40 &&
+                  data.map((d, i) => (
+                    <circle key={d.key} cx={x(i)} cy={y(d.values[si] ?? 0)} r={3} fill={s.color} stroke="var(--card)" strokeWidth={1.5} className="fade-in-slow" />
+                  ))}
+                {!isBar && (
                 <path
                   d={line}
                   fill="none"
@@ -214,6 +254,7 @@ export function AreaTrend({
                   className="line-draw"
                   style={{ animationDelay: `${si * 150}ms` }}
                 />
+                )}
                 <text x={pad.l + iw + 8} y={(endY.get(si) ?? 0) + 3} className="fade-in-slow text-[11px] font-semibold" fill="currentColor">
                   <tspan className="fill-ink-950">{fmt(data[n - 1]?.values[si] ?? 0)}</tspan>
                   <tspan className="fill-ink-500" dx={4}>
@@ -232,8 +273,8 @@ export function AreaTrend({
           )}
           {activeIdx >= 0 && (
             <g pointerEvents="none">
-              <line x1={x(activeIdx)} x2={x(activeIdx)} y1={pad.t} y2={y(0)} stroke="var(--viz-axis)" strokeDasharray="3 3" />
-              {series.map((s, si) => (
+              {!isBar && <line x1={x(activeIdx)} x2={x(activeIdx)} y1={pad.t} y2={y(0)} stroke="var(--viz-axis)" strokeDasharray="3 3" />}
+              {!isBar && series.map((s, si) => (
                 <circle
                   key={s.name}
                   cx={x(activeIdx)}
@@ -248,7 +289,7 @@ export function AreaTrend({
           )}
           {/* hit targets: one full-height column per day */}
           {data.map((d, i) => {
-            const half = n <= 1 ? iw / 2 : iw / (n - 1) / 2;
+            const half = isBar ? band / 2 : n <= 1 ? iw / 2 : iw / (n - 1) / 2;
             return (
               <rect
                 key={d.key}

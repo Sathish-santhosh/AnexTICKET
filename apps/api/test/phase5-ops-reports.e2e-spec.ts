@@ -243,7 +243,7 @@ describe('AnexTicket Phase 5 admin operations and reports E2E', () => {
     expect(cc.counters.createdToday).toBeGreaterThanOrEqual(2);
 
     const wait = cc.needsAction.find((i) => i.ticketId === T.wait);
-    expect(wait).toMatchObject({ reason: 'SLA_BREACHED', reasonLabel: 'SLA missed', city: GAP.city });
+    expect(wait).toMatchObject({ reason: 'SLA_BREACHED', reasonLabel: 'Target missed', city: GAP.city });
     expect(wait?.reasons).toEqual(['SLA_BREACHED', 'WAITING_ALLOCATION']);
     const otp = cc.needsAction.find((i) => i.ticketId === T.otp);
     expect(otp).toMatchObject({ reason: 'OTP_PENDING_LONG', partnerName: `E2E5 Island ${suffix}` });

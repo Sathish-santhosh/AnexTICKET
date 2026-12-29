@@ -296,7 +296,7 @@ describe('AnexTicket Phase 4d quotes, rating, auto-close and SLA E2E', () => {
     const desk = await http().get(`/api/v1/partner/me/tickets/${T.sla}`).set(auth(deskToken)).expect(200);
     expect(desk.body.data.sla).toMatchObject({ stage: 'REACH', breached: false, breachedStages: ['ASSIGN'] });
     expect(desk.body.data.timeline.map((e: { label: string }) => e.label)).toEqual(
-      expect.arrayContaining(['SLA missed', 'SLA reminder']),
+      expect.arrayContaining(['Target time missed', 'Target time reminder']),
     );
   });
 

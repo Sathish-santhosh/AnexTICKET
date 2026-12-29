@@ -121,7 +121,7 @@ export default function ControlCentrePage() {
     ? [
         { key: 'ALL', label: 'Open requests', value: <Num value={k.open} />, hint: `${cc.data?.needsAction.length ?? 0} need action`, icon: ClipboardList, tone: 'navy' },
         { key: 'WAITING_ALLOCATION', label: 'Waiting for a partner', value: <Num value={k.waitingAllocation} />, hint: need('WAITING_ALLOCATION'), icon: Share2, tone: 'navy' },
-        { key: 'SLA_BREACHED', label: 'SLA missed', value: <Num value={k.slaBreached} />, hint: need('SLA_BREACHED'), icon: AlarmClock, tone: k.slaBreached ? 'red' : 'ink' },
+        { key: 'SLA_BREACHED', label: 'Target missed', value: <Num value={k.slaBreached} />, hint: need('SLA_BREACHED'), icon: AlarmClock, tone: k.slaBreached ? 'red' : 'ink' },
         { key: 'SLA_DUE_SOON', label: 'Due within the hour', value: <Num value={k.slaDueSoon} />, hint: need('SLA_DUE_SOON'), icon: Timer, tone: k.slaDueSoon ? 'orange' : 'ink' },
         { key: 'COMPLAINT_OVERDUE', label: 'Complaints overdue', value: <Num value={k.complaintsOverdue} />, hint: need('COMPLAINT_OVERDUE'), icon: MessageSquareWarning, tone: k.complaintsOverdue ? 'red' : 'ink' },
         { key: 'OTP_PENDING_LONG', label: 'Waiting for OTP', value: <Num value={k.awaitingOtp} />, hint: need('OTP_PENDING_LONG'), icon: KeyRound, tone: 'ink' },
@@ -144,7 +144,7 @@ export default function ControlCentrePage() {
         <PageHeader
           icon={Gauge}
           title="Control Centre"
-          subtitle="Everything that needs a person right now: missed or close SLAs, requests without a partner, complaints, long holds and pending OTPs. Updates live."
+          subtitle="Everything that needs a person right now: missed or near target times, requests without a partner, complaints, long holds and pending OTPs. Updates live."
           badge={
             canRead ? (
               <span
@@ -164,7 +164,7 @@ export default function ControlCentrePage() {
           actions={[
             { label: 'Refresh now', icon: RefreshCw, onClick: () => void cc.refetch() },
             { label: 'All open requests', icon: ClipboardList, href: '/requests' },
-            { label: 'Requests with missed SLA', icon: AlarmClock, href: '/requests?sla=BREACHED' },
+            { label: 'Requests that missed target time', icon: AlarmClock, href: '/requests?sla=BREACHED' },
             { label: 'Complaints', icon: MessageSquareWarning, href: '/complaints' },
             { label: 'Change the rules', hint: 'Settings → Operations', icon: Settings, href: '/settings' },
           ]}
@@ -330,7 +330,7 @@ export default function ControlCentrePage() {
                 <OpsMap data={map.data} heightClass="h-[380px] xl:h-[520px]" />
                 <div className="flex flex-wrap gap-3 text-[11px] text-ink-500">
                   <Legend className="bg-navy-700" label="Open" />
-                  <Legend className="bg-signalRed-600" label="SLA late" />
+                  <Legend className="bg-signalRed-600" label="Target missed" />
                   <Legend className="border border-tealBrand bg-transparent" label="Partner coverage" />
                 </div>
               </>

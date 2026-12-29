@@ -133,7 +133,7 @@ export default function AdminRequestsPage() {
       },
       {
         key: 'sla',
-        header: 'SLA',
+        header: 'Target time',
         sortValue: (t) => (t.sla.minutesLeft === null ? Number.MAX_SAFE_INTEGER : t.sla.minutesLeft),
         render: (t) => <SlaBadge sla={t.sla} compact />,
       },
@@ -226,7 +226,7 @@ export default function AdminRequestsPage() {
           }
           actions={[
             { label: 'Waiting for a partner', hint: 'New and in-triage requests', icon: ClipboardList, onClick: () => setFilter('status', 'ADMIN_TRIAGE') },
-            { label: 'SLA breached', icon: AlarmClock, onClick: () => setFilter('sla', 'BREACHED') },
+            { label: 'Target missed', icon: AlarmClock, onClick: () => setFilter('sla', 'BREACHED') },
             { label: 'Download this page (CSV)', icon: Download, onClick: exportCsv, disabled: rows.length === 0 },
             { label: 'Refresh', icon: RefreshCw, onClick: () => void tickets.refetch() },
           ]}
@@ -288,7 +288,7 @@ export default function AdminRequestsPage() {
                     : 'border border-signalRed-500/30 bg-canvas-card text-signalRed-700 hover:bg-signalRed-50'
                 }`}
               >
-                <AlarmClock className="h-3.5 w-3.5" /> SLA breached
+                <AlarmClock className="h-3.5 w-3.5" /> Target missed
               </button>
             </>
           }

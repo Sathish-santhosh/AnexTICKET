@@ -263,7 +263,7 @@ export function RulesSection({ s, canEdit }: { s: OpsSettingsDto; canEdit: boole
         canEdit={canEdit}
         fields={[
           { path: ['newWaitingMinutes'], label: 'New request waiting (min)' },
-          { path: ['dueSoonMinutes'], label: 'SLA "due soon" (min)' },
+          { path: ['dueSoonMinutes'], label: 'Target "near" warning (min)' },
           { path: ['holdLongHours'], label: 'Hold too long (h)' },
           { path: ['otpPendingHours'], label: 'OTP pending too long (h)' },
         ]}
@@ -344,7 +344,7 @@ export function HolidaySection({ s, canEdit }: { s: OpsSettingsDto; canEdit: boo
     <section className="at-card space-y-4 rounded-2xl p-5">
       <div>
         <h2 className="text-sm font-bold text-ink-950">Holidays</h2>
-        <p className="mt-0.5 text-[11px] text-ink-500">Business-hours SLA clocks do not run on these days. Leave the state empty for a national holiday.</p>
+        <p className="mt-0.5 text-[11px] text-ink-500">Business-hours target-time clocks do not run on these days. Leave the state empty for a national holiday.</p>
       </div>
       {canEdit && (
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3 rounded-xl bg-canvas-muted p-3" noValidate>

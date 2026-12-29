@@ -112,7 +112,7 @@ export default function OpsMap({ data, gaps = EMPTY_GAPS, showCoverage = true, h
         fillOpacity: 0.55,
       })
         .bindPopup(
-          `<div style="font-size:11px;line-height:1.45"><b>${esc(p.city)} ${esc(p.pincode)}</b><br/>${esc(p.open)} open${late ? `, <b style="color:${red}">${esc(p.breached)} SLA late</b>` : ''}</div>`,
+          `<div style="font-size:11px;line-height:1.45"><b>${esc(p.city)} ${esc(p.pincode)}</b><br/>${esc(p.open)} open${late ? `, <b style="color:${red}">${esc(p.breached)} target missed</b>` : ''}</div>`,
         )
         .addTo(layer);
     }

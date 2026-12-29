@@ -2,8 +2,8 @@
 
 import React, { useMemo } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
+  Activity,
   AlertTriangle,
   CheckCircle2,
   ClipboardList,
@@ -29,9 +29,10 @@ import {
 } from 'lucide-react';
 import type { PartnerTicketSummary } from '@anexticket/shared';
 import { AdminShell } from '@/components/admin-shell';
-import { AreaTrend, ChartCard, Donut, RankedBars, SimpleTable, VIZ, VIZ_CRITICAL, type Part } from '@/components/charts';
+import { AreaTrend, ChartCard, Donut, RankedBars, SimpleTable, VIZ, VIZ_CRITICAL, type Part, type TrendVariant } from '@/components/charts';
+import { ChartVariantToggle, DeadlineChip, JourneyFlow, Reveal, Ring, SectionTitle, useNow, useStoredChoice, type FlowStage } from '@/components/dashboard-ops';
 import { useCountUp } from '@/components/command-visuals';
-import { Banner, PageHeader, StatTiles, ViewButton, type StatTile } from '@/components/list-kit';
+import { Banner, PageHeader, ViewButton } from '@/components/list-kit';
 import { EngineerPerformanceTable, formatMinutes, PARTNER_STATUS_BUCKETS, pct } from '@/components/partner-desk-ui';
 import { PartnerScorecardCard } from '@/components/scorecard-ui';
 import { Skeleton } from '@/components/skeleton';
@@ -56,15 +57,14 @@ function monthLabel(ym: string): string {
 
 /** Why a request is in the "needs action" list, most urgent first. */
 function urgency(t: PartnerTicketSummary): { rank: number; label: string; tone: string } | null {
-  if (t.sla.breached) return { rank: 0, label: 'SLA missed', tone: 'bg-signalRed-50 text-signalRed-700' };
+  if (t.sla.breached) return { rank: 0, label: 'Target missed', tone: 'bg-signalRed-50 text-signalRed-700' };
   if (t.status === 'ALLOCATED') return { rank: 1, label: 'Assign an engineer', tone: 'chip-org' };
-  if (t.sla.minutesLeft !== null && t.sla.minutesLeft <= 60) return { rank: 2, label: 'Due within the hour', tone: 'chip-org' };
+  if (t.sla.minutesLeft !== null && t.sla.minutesLeft <= 60) return { rank: 2, label: 'Near target', tone: 'chip-org' };
   if (t.status === 'ON_HOLD') return { rank: 3, label: 'On hold', tone: 'bg-canvas-muted text-ink-700' };
   return null;
 }
 
 export default function PartnerDashboardPage() {
-  const router = useRouter();
   const { user, loading, roleHint, hasPermission } = useAuth();
   useRootBackGuard(Boolean(user || (loading && roleHint === 'PARTNER_USER')));
   const isPartner = Boolean(user && user.userType === 'PARTNER_USER');
@@ -82,6 +82,8 @@ export default function PartnerDashboardPage() {
   const partner = dossier?.partner ?? user?.partnerSummary;
   const isApproved = partner?.approvalStatus === 'APPROVED';
   const d = dash.data;
+  const now = useNow();
+  const [trendVariant, setTrendVariant] = useStoredChoice<TrendVariant>('partner.trend.variant', 'area', ['area', 'line', 'bar'] as const);
 
   const needs = useMemo(
     () =>
@@ -95,24 +97,22 @@ export default function PartnerDashboardPage() {
 
   const capacity = partner ? Math.min(100, Math.round((partner.openTicketCount / Math.max(1, partner.maxOpenTickets)) * 100)) : 0;
 
-  const tiles: StatTile[] = d
-    ? [
-        { key: 'active', label: 'Active requests', value: <Num value={d.tickets.active} />, hint: `${d.tickets.receivedThisMonth} received this month`, icon: ClipboardList, tone: 'navy' },
-        { key: 'assign', label: 'Needs an engineer', value: <Num value={d.tickets.awaitingEngineer} />, hint: d.tickets.awaitingEngineer ? 'Assign now' : 'All assigned', icon: UserRoundX, tone: d.tickets.awaitingEngineer ? 'red' : 'ink' },
-        { key: 'field', label: 'In the field', value: <Num value={d.tickets.inField} />, hint: `${d.tickets.onHold} on hold`, icon: Truck, tone: 'navy' },
-        { key: 'otp', label: 'Waiting for OTP', value: <Num value={d.tickets.pendingConfirmation} />, hint: 'Customer confirms the work', icon: KeyRound, tone: 'ink' },
-        { key: 'done', label: 'Completed this month', value: <Num value={d.tickets.completedThisMonth} />, hint: `${d.tickets.completedTotal} all time`, icon: CheckCircle2, tone: 'teal' },
-        { key: 'sla', label: 'SLA missed this month', value: <Num value={d.tickets.slaMissedThisMonth} />, hint: `${d.tickets.slaBreachedNow} past due right now`, icon: TimerOff, tone: d.tickets.slaMissedThisMonth ? 'orange' : 'ink' },
-      ]
-    : [];
-  const tileHref: Record<string, string> = {
-    active: '/partner/requests',
-    assign: '/partner/requests?status=ALLOCATED',
-    field: '/partner/requests',
-    otp: '/partner/requests',
-    done: '/partner/requests?status=DONE',
-    sla: '/partner/requests?sla=MISSED&status=ALL',
-  };
+  const tk = d?.tickets;
+  const stages: FlowStage[] = [
+    {
+      key: 'assign',
+      label: 'Needs an engineer',
+      hint: tk?.awaitingEngineer ? 'assign now' : 'all assigned',
+      value: tk?.awaitingEngineer ?? 0,
+      icon: UserRoundX,
+      tone: tk?.awaitingEngineer ? 'red' : 'ink',
+      href: '/partner/requests?status=ALLOCATED',
+      pulse: true,
+    },
+    { key: 'field', label: 'In the field', hint: 'on the way or working', value: tk?.inField ?? 0, icon: Truck, tone: 'teal', href: '/partner/requests' },
+    { key: 'otp', label: 'Waiting for OTP', hint: 'customer confirms the work', value: tk?.pendingConfirmation ?? 0, icon: KeyRound, tone: 'navy', href: '/partner/requests' },
+    { key: 'done', label: 'Completed', hint: `this month · ${tk?.completedTotal ?? 0} all time`, value: tk?.completedThisMonth ?? 0, icon: CheckCircle2, tone: 'green', href: '/partner/requests?status=DONE' },
+  ];
 
   const statusParts: Part[] = PARTNER_STATUS_BUCKETS.map((b) => ({
     key: b.key,
@@ -195,14 +195,14 @@ export default function PartnerDashboardPage() {
               {capacity >= 90 ? 'Almost full: new requests may go to others' : `${capacity}% used`}
             </div>
           </div>
-          <Link href="/partner/coverage" className="rounded-xl bg-canvas-well px-3 py-2.5 transition hover:ring-1 hover:ring-navy-900/20">
+          <Link href="/partner/coverage" className="lift rounded-xl bg-canvas-well px-3 py-2.5 transition hover:ring-1 hover:ring-navy-900/20">
             <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-ink-400">
               <MapPin className="h-3.5 w-3.5" /> Coverage areas
             </div>
             <div className="mt-0.5 text-lg font-bold text-ink-950">{d ? d.company.coveragePincodes : (dossier?.coverages.length ?? '-')}</div>
             <div className="text-[11px] text-ink-500">Pincodes you take requests in</div>
           </Link>
-          <Link href="/partner/documents" className="rounded-xl bg-canvas-well px-3 py-2.5 transition hover:ring-1 hover:ring-navy-900/20">
+          <Link href="/partner/documents" className="lift rounded-xl bg-canvas-well px-3 py-2.5 transition hover:ring-1 hover:ring-navy-900/20">
             <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-ink-400">
               <FileUp className="h-3.5 w-3.5" /> Documents
             </div>
@@ -231,12 +231,56 @@ export default function PartnerDashboardPage() {
 
         {canDashboard && (
           <>
-            <StatTiles
-              items={tiles.length ? tiles : Array.from({ length: 6 }, (_, i) => ({ key: `s${i}`, label: ' ', value: '' }))}
-              loading={dash.isPending}
-              onSelect={tiles.length ? (key) => router.push(tileHref[key] ?? '/partner/requests') : undefined}
-            />
+            {/* Request journey (replaces the six number tiles) */}
+            <Reveal>
+              <section aria-label="Your request journey" className="at-card relative overflow-hidden p-5">
+                <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-tealBrand/10 blur-3xl" aria-hidden="true" />
+                <div className="pointer-events-none absolute -bottom-28 left-1/4 h-56 w-56 rounded-full bg-navy-700/10 blur-3xl" aria-hidden="true" />
+                <div className="relative">
+                  <SectionTitle
+                    icon={Activity}
+                    title="Your request journey"
+                    subtitle={
+                      tk ? (
+                        <>
+                          <b className="tabular-nums text-ink-950">
+                            <Num value={tk.active} />
+                          </b>{' '}
+                          active · {tk.receivedThisMonth} received this month
+                        </>
+                      ) : (
+                        'Loading…'
+                      )
+                    }
+                    aside={
+                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-canvas-card px-2.5 py-1 text-[11px] font-semibold text-ink-500">
+                        <i className="live-dot inline-block h-[7px] w-[7px] rounded-full bg-tealBrand" /> live
+                      </span>
+                    }
+                  />
+                  <JourneyFlow stages={stages} loading={dash.isPending} />
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px]">
+                    <Link
+                      href="/partner/requests"
+                      className={`lift inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold ${tk?.onHold ? 'border-coral-500/30 bg-coral-50 text-coral-700' : 'border-line bg-canvas-card text-ink-500'}`}
+                    >
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                      <b className="tabular-nums">{tk?.onHold ?? '…'}</b> on hold
+                    </Link>
+                    <Link
+                      href="/partner/requests?sla=MISSED&status=ALL"
+                      className={`lift inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold ${tk?.slaMissedThisMonth ? 'border-signalRed-500/30 bg-signalRed-50 text-signalRed-700' : 'border-line bg-canvas-card text-ink-500'}`}
+                    >
+                      <TimerOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      <b className="tabular-nums">{tk?.slaMissedThisMonth ?? '…'}</b> target missed this month
+                      {tk && tk.slaBreachedNow > 0 && <span className="font-normal">· {tk.slaBreachedNow} late right now</span>}
+                    </Link>
+                  </div>
+                </div>
+              </section>
+            </Reveal>
 
+            <Reveal>
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
               {/* Needs action now */}
               <section className="at-card rounded-2xl p-5 xl:col-span-8" aria-labelledby="needs-title">
@@ -280,7 +324,7 @@ export default function PartnerDashboardPage() {
                             </div>
                           </div>
                           <div className="flex items-center gap-2 sm:justify-end">
-                            <SlaBadge sla={t.sla} compact />
+                            {t.sla.dueAt && !t.sla.paused ? <DeadlineChip dueAt={t.sla.dueAt} now={now} stage={t.sla.stageLabel} /> : <SlaBadge sla={t.sla} compact />}
                             <ViewButton href={`/partner/requests/${t.id}`} label={t.status === 'ALLOCATED' ? 'Assign' : 'View'} />
                           </div>
                         </div>
@@ -343,14 +387,17 @@ export default function PartnerDashboardPage() {
                 )}
               </section>
             </div>
+            </Reveal>
 
             {/* Charts */}
+            <Reveal>
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
               <ChartCard
                 className="xl:col-span-7"
                 title="Received and completed per month"
                 subtitle="Last 6 months · hover a month for its numbers"
                 icon={TrendingUp}
+                aside={<ChartVariantToggle value={trendVariant} onChange={setTrendVariant} />}
                 table={
                   d ? (
                     <SimpleTable head={['Month', 'Received', 'Completed']} rows={d.trend.map((m) => [monthLabel(m.month), m.received, m.completed])} />
@@ -360,6 +407,8 @@ export default function PartnerDashboardPage() {
                 {d ? (
                   <AreaTrend
                     height={260}
+                    variant={trendVariant}
+                    unit="months"
                     data={d.trend.map((m) => ({ key: m.month, label: monthLabel(m.month), values: [m.received, m.completed] }))}
                     series={[
                       { name: 'Received', color: VIZ[0] },
@@ -388,7 +437,9 @@ export default function PartnerDashboardPage() {
                 )}
               </ChartCard>
             </div>
+            </Reveal>
 
+            <Reveal>
             <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
               <ChartCard
                 className="xl:col-span-5"
@@ -418,23 +469,37 @@ export default function PartnerDashboardPage() {
                 {!d ? (
                   <Skeleton className="mt-3 h-28 rounded-xl" />
                 ) : (
-                  <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    {[
-                      {
-                        label: 'Customer rating',
-                        value: d.quality.ratingAvg === null ? '-' : `${d.quality.ratingAvg.toFixed(1)} ★`,
-                        hint: `${d.quality.ratingCount} rating(s)`,
-                        cls: 'text-coral-600',
-                      },
-                      { label: 'On time (90 days)', value: pct(d.quality.onTimeRate), hint: 'Met every SLA step', cls: 'text-tealBrand-700' },
-                      { label: 'Average time to finish', value: formatMinutes(d.quality.avgCompletionMinutes), hint: 'Allocation to completion', cls: 'text-navy-700' },
-                    ].map((q) => (
-                      <div key={q.label} className="rounded-xl bg-canvas-well px-3 py-3">
-                        <div className="text-[10px] font-bold uppercase tracking-wide text-ink-400">{q.label}</div>
-                        <div className={`mt-1 text-xl font-bold tabular-nums ${q.cls}`}>{q.value}</div>
-                        <div className="text-[11px] text-ink-500">{q.hint}</div>
+                  <div className="mt-4 grid grid-cols-1 divide-y divide-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                    <div className="flex flex-col items-center gap-1.5 py-3 text-center sm:py-1">
+                      <div className="flex gap-0.5" role="img" aria-label={d.quality.ratingAvg === null ? 'No ratings yet' : `${d.quality.ratingAvg.toFixed(1)} out of 5 stars`}>
+                        {Array.from({ length: 5 }, (_, i) => {
+                          const fill = Math.max(0, Math.min(1, (d.quality.ratingAvg ?? 0) - i));
+                          return (
+                            <span key={i} className="relative inline-block h-5 w-5">
+                              <Star className="absolute inset-0 h-5 w-5 text-line" aria-hidden="true" />
+                              <span className="absolute inset-0 overflow-hidden" style={{ width: `${fill * 100}%` }}>
+                                <Star className="star-pop h-5 w-5 fill-coral-500 text-coral-500" style={{ animationDelay: `${i * 80}ms` }} aria-hidden="true" />
+                              </span>
+                            </span>
+                          );
+                        })}
                       </div>
-                    ))}
+                      <b className="tabular-nums text-xl text-ink-950">{d.quality.ratingAvg === null ? '-' : d.quality.ratingAvg.toFixed(1)}</b>
+                      <span className="text-[11px] text-ink-500">Customer rating · {d.quality.ratingCount} rating(s)</span>
+                    </div>
+                    <div className="flex flex-col items-center gap-1.5 py-3 text-center sm:py-1">
+                      <Ring pct={d.quality.onTimeRate ?? 0} size={78} stroke={8} color="var(--teal)" label={`On time ${pct(d.quality.onTimeRate)}`}>
+                        <b className="tabular-nums text-[17px] font-extrabold text-ink-950">{pct(d.quality.onTimeRate)}</b>
+                      </Ring>
+                      <span className="text-[11px] text-ink-500">On time (90 days) · met every target time</span>
+                    </div>
+                    <div className="flex flex-col items-center justify-center gap-1.5 py-3 text-center sm:py-1">
+                      <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-navy-50 text-navy-800">
+                        <Clock className="h-5 w-5" aria-hidden="true" />
+                      </span>
+                      <b className="tabular-nums text-xl text-ink-950">{formatMinutes(d.quality.avgCompletionMinutes)}</b>
+                      <span className="text-[11px] text-ink-500">Average time to finish · allocation to completion</span>
+                    </div>
                   </div>
                 )}
                 {d && d.tickets.disputed > 0 && (
@@ -444,7 +509,9 @@ export default function PartnerDashboardPage() {
                 )}
               </section>
             </div>
+            </Reveal>
 
+            <Reveal>
             <section className="at-card overflow-hidden rounded-2xl" aria-labelledby="eng-top-title">
               <div className="flex items-center justify-between gap-2 px-4 pt-4">
                 <h2 id="eng-top-title" className="text-sm font-bold text-ink-950">
@@ -456,6 +523,7 @@ export default function PartnerDashboardPage() {
               </div>
               {d ? <EngineerPerformanceTable rows={d.engineerRows} limit={5} /> : <Skeleton className="m-4 h-40 rounded-xl" />}
             </section>
+            </Reveal>
 
             {(scorecard.fetchStatus !== 'idle' || scorecard.data || scorecard.isError) && (
               <PartnerScorecardCard card={scorecard.data} error={scorecard.isError ? scorecard.error.message : null} />

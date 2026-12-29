@@ -109,6 +109,16 @@ export const adminComplaintListQuerySchema = z.object({
 });
 export type AdminComplaintListQuery = z.output<typeof adminComplaintListQuerySchema>;
 
+/** Optional dashboard window for the complaint summary (same 7 / 30 / 90 picker as the ops dashboard). */
+export const complaintSummaryQuerySchema = z.object({
+  days: z.coerce
+    .number()
+    .int()
+    .refine((d) => [7, 30, 90].includes(d), 'Pick 7, 30 or 90 days')
+    .optional(),
+});
+export type ComplaintSummaryQuery = z.output<typeof complaintSummaryQuerySchema>;
+
 // -----------------------------------------------------------------------------
 // Responses
 // -----------------------------------------------------------------------------
@@ -140,6 +150,16 @@ export interface AdminComplaintSummary {
   /** Average hours from raised to resolved, last 90 days */
   avgResolveHours: number | null;
   byCategory: Array<{ category: ComplaintCategory; label: string; count: number; unresolved: number }>;
+  /** Only when the request passed ?days: complaints raised / resolved in that window (IST days). */
+  period?: {
+    days: number;
+    raised: number;
+    resolved: number;
+    /** Average hours from raised to resolved, for complaints resolved in the window */
+    avgResolveHours: number | null;
+    /** Raised in the window, by category */
+    byCategory: Array<{ category: ComplaintCategory; label: string; count: number }>;
+  };
 }
 
 export interface AdminComplaintDto extends CustomerComplaintDto {

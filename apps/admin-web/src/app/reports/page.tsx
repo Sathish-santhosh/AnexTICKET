@@ -97,7 +97,7 @@ export default function ReportsPage() {
         <PageHeader
           icon={BarChart3}
           title="Reports"
-          subtitle="How service is going: requests raised and finished, where they stand, products, partner tiers, ratings and SLA, plus coverage gaps and Excel/CSV exports."
+          subtitle="How service is going: requests raised and finished, where they stand, products, partner tiers, ratings and target times, plus coverage gaps and Excel/CSV exports."
           primary={
             active !== 'EXPORTS' && active ? (
               <div className="flex rounded-full border border-line bg-canvas-card p-1" role="group" aria-label="Period">
@@ -211,7 +211,7 @@ function Overview({ q }: { q: ReturnType<typeof useOpsSummaryQuery> }) {
     key: s.state,
     label: s.state,
     value: s.created,
-    hint: `${s.open} open now · ${s.breached} SLA missed`,
+    hint: `${s.open} open now · ${s.breached} target missed`,
   }));
   const rated = d.ratings.reduce((s, r) => s + r.count, 0);
 
@@ -221,7 +221,7 @@ function Overview({ q }: { q: ReturnType<typeof useOpsSummaryQuery> }) {
         items={[
           { key: 'raised', label: 'Raised', value: <CountUp value={d.totals.created} />, hint: `${d.totals.cancelled} cancelled`, icon: Inbox, tone: 'navy' },
           { key: 'done', label: 'Completed', value: <CountUp value={d.totals.completed} />, hint: d.totals.created ? `${Math.round((d.totals.completed / d.totals.created) * 100)}% of raised` : undefined, icon: CheckCircle2, tone: 'green' },
-          { key: 'sla', label: 'Within SLA', value: d.totals.slaMetPct === null ? '—' : <CountUp value={Math.round(d.totals.slaMetPct)} suffix="%" />, hint: 'Of completed requests', icon: Timer, tone: 'teal' },
+          { key: 'sla', label: 'On target', value: d.totals.slaMetPct === null ? '—' : <CountUp value={Math.round(d.totals.slaMetPct)} suffix="%" />, hint: 'Of completed requests', icon: Timer, tone: 'teal' },
           { key: 'time', label: 'Avg time to finish', value: fmtMinutes(d.totals.avgCompleteMinutes), hint: 'Raised → completed', icon: Clock3, tone: 'ink' },
           { key: 'rating', label: 'Avg rating', value: d.totals.avgRating === null ? '—' : `${d.totals.avgRating} ★`, hint: `${d.totals.ratedCount} ratings`, icon: Star, tone: 'orange' },
           { key: 'complaints', label: 'Complaints', value: <CountUp value={d.totals.complaints} />, hint: 'Raised in the period', icon: MessageSquareWarning, tone: 'red' },
@@ -290,15 +290,15 @@ function Overview({ q }: { q: ReturnType<typeof useOpsSummaryQuery> }) {
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <ChartCard
           className="xl:col-span-5"
-          title="SLA by priority"
-          subtitle="Raised in the period: on time vs SLA missed"
+          title="Target time by priority"
+          subtitle="Raised in the period: on time vs target missed"
           icon={AlertTriangle}
-          table={<SimpleTable head={['Priority', 'Raised', 'SLA missed']} rows={d.byPriority.map((p) => [p.priority, p.created, p.breached])} />}
+          table={<SimpleTable head={['Priority', 'Raised', 'Target missed']} rows={d.byPriority.map((p) => [p.priority, p.created, p.breached])} />}
         >
           <SplitRows
             parts={[
               { name: 'On time', color: VIZ[0] },
-              { name: 'SLA missed', color: VIZ_CRITICAL },
+              { name: 'Target missed', color: VIZ_CRITICAL },
             ]}
             rows={d.byPriority.map((p) => ({
               key: p.priority,
@@ -319,7 +319,7 @@ function Overview({ q }: { q: ReturnType<typeof useOpsSummaryQuery> }) {
                     <th className="py-1.5 font-semibold">Partner</th>
                     <th className="py-1.5 text-right font-semibold">Got</th>
                     <th className="py-1.5 font-semibold">Completed</th>
-                    <th className="py-1.5 text-right font-semibold">SLA missed</th>
+                    <th className="py-1.5 text-right font-semibold">Target missed</th>
                     <th className="py-1.5 text-right font-semibold">Rating</th>
                   </tr>
                 </thead>
@@ -359,9 +359,9 @@ function Overview({ q }: { q: ReturnType<typeof useOpsSummaryQuery> }) {
 
       <ChartCard
         title="Requests by state"
-        subtitle="Top 10 states by requests raised in the period · hover for open and SLA missed"
+        subtitle="Top 10 states by requests raised in the period · hover for open and target missed"
         icon={MapPinned}
-        table={<SimpleTable head={['State', 'Open now', 'Raised', 'SLA missed']} rows={d.byState.map((s) => [s.state, s.open, s.created, s.breached])} />}
+        table={<SimpleTable head={['State', 'Open now', 'Raised', 'Target missed']} rows={d.byState.map((s) => [s.state, s.open, s.created, s.breached])} />}
       >
         <RankedBars rows={stateRows} color={VIZ[0]} emptyText="No requests in this period." />
       </ChartCard>

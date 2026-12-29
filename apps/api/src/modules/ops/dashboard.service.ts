@@ -6,6 +6,7 @@ import {
   OpsDashboardDto,
   OpsMapDto,
   OpsMapPoint,
+  OpsTrendDto,
   PRIORITIES,
   PartnerTier,
   Priority,
@@ -14,6 +15,8 @@ import {
   TicketMapDto,
   TicketMapNearbyPartner,
   TicketMapPin,
+  TREND_BUCKET_SPAN,
+  TrendBucket,
 } from '@anexticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { toSlaDto } from '../tickets/sla.service';
@@ -251,7 +254,8 @@ export class OpsDashboardService {
             SELECT COALESCE(json_agg(json_build_object(
                      'partnerId', x.partner_id, 'name', x.name, 'tier', x.tier,
                      'distanceKm', x.km, 'withinRadius', x.within,
-                     'latitude', x.latitude, 'longitude', x.longitude
+                     'latitude', x.latitude, 'longitude', x.longitude,
+                     'phone', x.phone, 'email', x.email, 'city', x.city, 'openJobs', x.open_jobs
                    ) ORDER BY x.km), '[]'::json) AS partners
               FROM (
                 SELECT d.* FROM (
@@ -259,7 +263,10 @@ export class OpsDashboardService {
                          c.partner_id, COALESCE(p.trade_name, p.legal_name) AS name, p.tier::text AS tier,
                          ROUND((ST_Distance(c.center, t.location) / 1000)::numeric, 1)::float8 AS km,
                          ST_DWithin(c.center, t.location, c.radius_km * 1000) AS within,
-                         c.latitude, c.longitude
+                         c.latitude, c.longitude,
+                         p.contact_phone AS phone, p.contact_email AS email, p.city,
+                         (SELECT COUNT(*) FROM tickets ot
+                           WHERE ot.partner_id = c.partner_id AND ot.status::text = ANY(${OPEN}))::int AS open_jobs
                     FROM partner_coverage c JOIN partners p ON p.id = c.partner_id
                    WHERE c.is_active AND p.approval_status = 'APPROVED' AND p.status = 'ACTIVE'
                    ORDER BY c.partner_id, ST_Distance(c.center, t.location)
@@ -299,6 +306,10 @@ export class OpsDashboardService {
           withinRadius: Boolean(p.withinRadius),
           latitude: num(p.latitude),
           longitude: num(p.longitude),
+          phone: p.phone ? String(p.phone) : null,
+          email: p.email ? String(p.email) : null,
+          city: p.city ? String(p.city) : null,
+          openJobs: num(p.openJobs),
         })),
       })),
     };
@@ -308,6 +319,44 @@ export class OpsDashboardService {
    * Pincodes with demand in the period that no approved, active partner covers
    * (same reach rule as allocation: same pincode or within the coverage radius).
    */
+  /** New vs completed per IST day / week / month / year (TREND_BUCKET_SPAN buckets, the current one last). */
+  async trend(bucket: TrendBucket, now = new Date()): Promise<OpsTrendDto> {
+    const n = TREND_BUCKET_SPAN[bucket];
+    const step = `1 ${bucket}`;
+    const rows = await this.prisma.$queryRaw<Array<{ start: string; created: number; completed: number }>>`
+      WITH r AS (
+        SELECT date_trunc(${bucket}, (${now}::timestamptz AT TIME ZONE 'Asia/Kolkata')) AS last
+      ),
+      w AS (
+        SELECT r.last - (${n - 1}::int * ${step}::interval) AS first, r.last FROM r
+      ),
+      b AS (
+        SELECT generate_series(w.first, w.last, ${step}::interval) AS b FROM w
+      ),
+      c AS (
+        SELECT date_trunc(${bucket}, t.created_at AT TIME ZONE 'Asia/Kolkata') AS b, COUNT(*)::int AS n
+          FROM tickets t, w WHERE t.created_at >= (w.first AT TIME ZONE 'Asia/Kolkata') GROUP BY 1
+      ),
+      k AS (
+        SELECT date_trunc(${bucket}, t.completed_at AT TIME ZONE 'Asia/Kolkata') AS b, COUNT(*)::int AS n
+          FROM tickets t, w WHERE t.completed_at >= (w.first AT TIME ZONE 'Asia/Kolkata') GROUP BY 1
+      )
+      SELECT to_char(b.b, 'YYYY-MM-DD') AS start,
+             COALESCE(c.n, 0)::int AS created,
+             COALESCE(k.n, 0)::int AS completed
+        FROM b LEFT JOIN c ON c.b = b.b LEFT JOIN k ON k.b = b.b
+       ORDER BY b.b`;
+    const points = rows.map((r) => ({ start: r.start, created: num(r.created), completed: num(r.completed) }));
+    return {
+      bucket,
+      points,
+      totals: {
+        created: points.reduce((s, p) => s + p.created, 0),
+        completed: points.reduce((s, p) => s + p.completed, 0),
+      },
+    };
+  }
+
   async coverageGaps(days: number, now = new Date()): Promise<CoverageGapDto[]> {
     const { from } = this.range(days, now);
     const waiting = ['CREATED', 'ADMIN_TRIAGE', 'REOPENED'];

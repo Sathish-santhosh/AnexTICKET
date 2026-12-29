@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useIsFetching } from '@tanstack/react-query';
 import { BellRing, Building2, ClipboardList, LayoutDashboard, LogOut, RefreshCw, Settings, UserRound, WifiOff, Wrench, X } from 'lucide-react';
 import { BrandMark } from '@/components/brand-mark';
+import { SessionSplash } from '@/components/session-splash';
 import { ENGINEER_STATUS_LABELS, type CustomerTicketRealtimeEvent, type EngineerJobRealtimeEvent } from '@anexticket/shared';
 import { useLiveJobs } from '@/lib/engineer-api';
 import { useOutboxSync } from '@/lib/offline-sync';
@@ -148,12 +149,7 @@ export function PortalShell({
     }
     if (loading) {
       return (
-        <div className="flex min-h-screen w-full items-center justify-center bg-canvas">
-          <div className="flex flex-col items-center gap-3 text-xs font-semibold text-ink-500">
-            <RefreshCw className="h-5 w-5 animate-spin text-navy-900" />
-            Verifying session…
-          </div>
-        </div>
+        <SessionSplash />
       );
     }
     return null;

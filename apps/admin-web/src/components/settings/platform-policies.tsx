@@ -179,8 +179,8 @@ function BusinessHoursCard({ item, canEdit }: { item: SettingItem; canEdit: bool
         version={item.version}
         summary={
           <>
-            SLA timers set to <strong>Business hours</strong> only count time inside these hours, and pause on holidays. Timers set to
-            24×7 ignore this. Choose which on the SLA screen.
+            Target-time clocks set to <strong>Business hours</strong> only count time inside these hours, and pause on holidays. Timers set to
+            24×7 ignore this. Choose which on the Target times screen.
           </>
         }
         footer={canEdit && <SaveBar canEdit={canEdit} dirty={f.dirty} pending={f.pending} error={f.error} ok={f.ok} onReset={f.reset} />}

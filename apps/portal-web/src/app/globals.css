@@ -285,3 +285,31 @@
   0% { transform: translateX(-110%); }
   100% { transform: translateX(310%); }
 }
+
+/* Session splash (hard refresh / first load) */
+.splash-orb { position: absolute; width: 46vmax; height: 46vmax; border-radius: 9999px; filter: blur(70px); opacity: 0.55; pointer-events: none; }
+.splash-orb-a { left: -12vmax; top: -14vmax; background: rgb(var(--navy-50-rgb) / 0.9); animation: splash-drift 9s ease-in-out infinite alternate; }
+.splash-orb-b { right: -14vmax; bottom: -16vmax; background: color-mix(in srgb, var(--teal) 22%, transparent); animation: splash-drift 11s ease-in-out infinite alternate-reverse; }
+.splash-grid { position: absolute; inset: 0; pointer-events: none; opacity: 0.5;
+  background-image: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--mute) 22%, transparent) 1px, transparent 0);
+  background-size: 22px 22px; mask-image: radial-gradient(ellipse at center, #000 20%, transparent 70%); }
+.splash-card { animation: splash-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.splash-ring { position: absolute; inset: 0; border-radius: 9999px; border: 3px solid transparent;
+  border-top-color: var(--navy-m); border-right-color: color-mix(in srgb, var(--navy-m) 35%, transparent); animation: splash-spin 1.1s linear infinite; }
+.splash-ring-2 { inset: 9px; border-width: 2px; border-top-color: var(--teal); border-right-color: transparent; border-left-color: color-mix(in srgb, var(--teal) 35%, transparent); animation-duration: 1.7s; animation-direction: reverse; }
+.splash-pulse { position: absolute; inset: 18px; border-radius: 9999px; background: color-mix(in srgb, var(--navy-m) 18%, transparent); animation: splash-pulse 1.8s ease-out infinite; }
+.splash-mark { animation: splash-breathe 2.2s ease-in-out infinite; }
+.splash-step { animation: splash-step 0.35s ease both; }
+.splash-bar-fill { background: linear-gradient(90deg, var(--navy-m), var(--teal)); animation: splash-bar 1.3s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+@keyframes splash-spin { to { transform: rotate(360deg); } }
+@keyframes splash-pulse { 0% { transform: scale(0.85); opacity: 0.9; } 100% { transform: scale(1.55); opacity: 0; } }
+@keyframes splash-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+@keyframes splash-bar { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+@keyframes splash-in { from { opacity: 0; transform: translateY(10px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes splash-step { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes splash-drift { from { transform: translate(0, 0); } to { transform: translate(4vmax, 3vmax); } }
+.reduce-motion .splash-root *, .reduce-motion .splash-root *::before { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .splash-root *, .splash-root *::before { animation: none !important; }
+  .splash-bar-fill { width: 100%; opacity: 0.6; }
+}

@@ -23,6 +23,12 @@ import { AuditService } from '../audit/audit.service';
 import { RulesService } from '../rules/rules.service';
 import { TICKET_OUTBOX_TYPES, appendTicketEvent, writeTicketOutbox } from './ticket-events';
 
+/** IST midnight `daysBack` days before today (local copy: importing the ops helper would make a module cycle). */
+function istDayStart(now: Date, daysBack: number): Date {
+  const ymd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  return new Date(new Date(`${ymd}T00:00:00+05:30`).getTime() - daysBack * 24 * 3600 * 1000);
+}
+
 const HOUR_MS = 3600 * 1000;
 
 /** Ticket fields every complaint write needs (event + outbox routing). */
@@ -269,9 +275,10 @@ export class ComplaintsService {
   }
 
   /** Queue header numbers: counts by status, overdue, by category and average time to resolve. */
-  async summary(): Promise<AdminComplaintSummary> {
+  async summary(days?: number): Promise<AdminComplaintSummary> {
     const now = new Date();
-    const [[row], cats] = await Promise.all([
+    const from = days ? istDayStart(now, days - 1) : null;
+    const [[row], cats, periodRows, periodCats] = await Promise.all([
       this.prisma.$queryRaw<Array<Record<string, unknown>>>`
         SELECT
           COUNT(*) FILTER (WHERE status = 'OPEN')::int AS open,
@@ -287,7 +294,23 @@ export class ComplaintsService {
         SELECT category, COUNT(*)::int AS count,
                COUNT(*) FILTER (WHERE status IN ('OPEN', 'ACKNOWLEDGED'))::int AS unresolved
           FROM complaints GROUP BY category ORDER BY 2 DESC`,
+      from
+        ? this.prisma.$queryRaw<Array<Record<string, unknown>>>`
+            SELECT
+              COUNT(*) FILTER (WHERE created_at >= ${from})::int AS raised,
+              COUNT(*) FILTER (WHERE status = 'RESOLVED' AND closed_at >= ${from})::int AS resolved,
+              AVG(EXTRACT(EPOCH FROM (closed_at - created_at)) / 3600)
+                FILTER (WHERE status = 'RESOLVED' AND closed_at >= ${from})::float8 AS avg_resolve_hours
+            FROM complaints
+            WHERE created_at >= ${from} OR closed_at >= ${from}`
+        : Promise.resolve([] as Array<Record<string, unknown>>),
+      from
+        ? this.prisma.$queryRaw<Array<{ category: string; count: number }>>`
+            SELECT category, COUNT(*)::int AS count FROM complaints
+             WHERE created_at >= ${from} GROUP BY category ORDER BY 2 DESC`
+        : Promise.resolve([] as Array<{ category: string; count: number }>),
     ]);
+    const pr = periodRows[0];
     const n = (v: unknown) => (v === null || v === undefined ? 0 : Number(v));
     return {
       open: n(row?.open),
@@ -302,6 +325,22 @@ export class ComplaintsService {
         count: n(c.count),
         unresolved: n(c.unresolved),
       })),
+      ...(days && pr
+        ? {
+            period: {
+              days,
+              raised: n(pr.raised),
+              resolved: n(pr.resolved),
+              avgResolveHours:
+                pr.avg_resolve_hours === null || pr.avg_resolve_hours === undefined ? null : Math.round(Number(pr.avg_resolve_hours) * 10) / 10,
+              byCategory: periodCats.map((c) => ({
+                category: c.category as ComplaintCategory,
+                label: COMPLAINT_CATEGORY_LABELS[c.category as ComplaintCategory] ?? c.category,
+                count: n(c.count),
+              })),
+            },
+          }
+        : {}),
     };
   }
 

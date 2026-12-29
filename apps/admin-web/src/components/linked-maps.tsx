@@ -5,13 +5,17 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   ArrowUpRight,
+  Check,
   Building2,
   ChevronDown,
   Clock3,
+  Copy,
   Crosshair,
+  Mail,
   MapPin,
   Maximize2,
   MousePointerClick,
+  Phone,
   RotateCcw,
   Ticket,
   Users,
@@ -93,13 +97,163 @@ function IconBtn({ onClick, label, children }: { onClick: () => void; label: str
   );
 }
 
+/** Copies text and briefly confirms; silent when the clipboard is blocked. */
+function CopyBtn({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void navigator.clipboard?.writeText(text).then(
+          () => {
+            setDone(true);
+            window.setTimeout(() => setDone(false), 1400);
+          },
+          () => undefined,
+        );
+      }}
+      aria-label={done ? 'Copied' : label}
+      title={done ? 'Copied' : label}
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-500 transition hover:bg-navy-50 hover:text-ink-950"
+    >
+      {done ? <Check className="h-3.5 w-3.5 text-tealBrand-600" /> : <Copy className="h-3.5 w-3.5" />}
+    </button>
+  );
+}
+
+/**
+ * One nearest partner. Hover (or focus / tap) opens its contact card: call and email straight
+ * from the dashboard, copy either, see its current load, or jump to the profile.
+ */
+function PartnerContactRow({
+  p,
+  index,
+  open,
+  onOpen,
+  onToggle,
+  compact = false,
+}: {
+  p: TicketMapPin['nearbyPartners'][number];
+  index: number;
+  open: boolean;
+  onOpen: (id: string | null) => void;
+  onToggle: (id: string) => void;
+  compact?: boolean;
+}) {
+  const cardId = `partner-contact-${p.partnerId}`;
+  return (
+    <li onMouseEnter={() => onOpen(p.partnerId)} onMouseLeave={() => onOpen(null)} className={`rounded-xl transition-colors ${open ? 'bg-navy-50/70' : ''}`}>
+      <button
+        type="button"
+        onClick={() => onToggle(p.partnerId)}
+        aria-expanded={open}
+        aria-controls={cardId}
+        className={`flex w-full items-center gap-2 rounded-xl text-left ${compact ? 'px-1.5 py-1 text-[11.5px]' : 'border border-line bg-canvas-card px-2.5 py-2 text-[12.5px] hover:border-navy-200'}`}
+      >
+        <span
+          className={`flex shrink-0 items-center justify-center rounded-full bg-brandRed font-extrabold text-white ${compact ? 'h-[18px] w-[18px] text-[10px]' : 'h-6 w-6 text-[11px]'}`}
+        >
+          {index + 1}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-semibold text-ink-950">{p.name}</span>
+          {!compact && (
+            <span className="block text-[11px] text-ink-500">
+              Tier {p.tier} · <span className="tabular-nums">{p.distanceKm} km</span>
+            </span>
+          )}
+        </span>
+        {compact && <span className="shrink-0 tabular-nums text-ink-500">{p.distanceKm} km</span>}
+        {p.withinRadius ? (
+          <span className="chip-teal shrink-0 rounded-full px-1.5 py-px text-[9px] font-extrabold">IN RANGE</span>
+        ) : (
+          !compact && <span className="shrink-0 text-[10.5px] font-semibold text-ink-400">Outside</span>
+        )}
+        <ChevronDown className={`h-3.5 w-3.5 shrink-0 text-ink-400 transition-transform duration-200 ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+      </button>
+      <div id={cardId} className={`contact-reveal ${open ? 'is-open' : ''}`} aria-hidden={!open}>
+        <div className="overflow-hidden">
+          <div className="mx-1.5 mb-1.5 mt-1 space-y-1.5 rounded-lg border border-line bg-canvas-card p-2.5 text-[11.5px] shadow-sm">
+            <div className="flex items-center gap-2">
+              <Phone className="h-3.5 w-3.5 shrink-0 text-tealBrand-700" aria-hidden="true" />
+              {p.phone ? (
+                <>
+                  <a href={`tel:${p.phone.replace(/[^\d+]/g, '')}`} tabIndex={open ? 0 : -1} className="min-w-0 flex-1 truncate font-bold text-ink-950 hover:underline">
+                    {p.phone}
+                  </a>
+                  <CopyBtn text={p.phone} label={`Copy ${p.name} phone`} />
+                </>
+              ) : (
+                <span className="text-ink-400">No phone on file</span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Mail className="h-3.5 w-3.5 shrink-0 text-navy-800" aria-hidden="true" />
+              {p.email ? (
+                <>
+                  <a href={`mailto:${p.email}`} tabIndex={open ? 0 : -1} className="min-w-0 flex-1 truncate font-semibold text-ink-950 hover:underline">
+                    {p.email}
+                  </a>
+                  <CopyBtn text={p.email} label={`Copy ${p.name} email`} />
+                </>
+              ) : (
+                <span className="text-ink-400">No email on file</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-500">
+              {p.city && (
+                <span className="inline-flex items-center gap-1">
+                  <MapPin className="h-3 w-3" aria-hidden="true" /> {p.city}
+                </span>
+              )}
+              {p.openJobs !== undefined && (
+                <span>
+                  <b className="tabular-nums text-ink-950">{p.openJobs}</b> open job{p.openJobs === 1 ? '' : 's'} now
+                </span>
+              )}
+            </div>
+            <div className="flex gap-1.5 pt-0.5">
+              {p.phone && (
+                <a href={`tel:${p.phone.replace(/[^\d+]/g, '')}`} tabIndex={open ? 0 : -1} className="btn-royal h-7 flex-1 justify-center px-2 text-[11px]">
+                  <Phone className="h-3 w-3" /> Call
+                </a>
+              )}
+              <Link href={`/partners/${p.partnerId}`} tabIndex={open ? 0 : -1} className="btn-ghost h-7 flex-1 justify-center px-2 text-[11px]">
+                Profile <ArrowUpRight className="h-3 w-3" />
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/** Hover opens a row; a click keeps it open (touch screens and keyboards use the click). */
+function useContactOpen(ticketId: string) {
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [stickyId, setStickyId] = useState<string | null>(null);
+  useEffect(() => {
+    setHoverId(null);
+    setStickyId(null);
+  }, [ticketId]);
+  return {
+    openId: hoverId ?? stickyId,
+    onOpen: setHoverId,
+    onToggle: (id: string) => setStickyId((cur) => (cur === id ? null : id)),
+  };
+}
+
 /** The 5 nearest partners of the active ticket; numbers match the blinking rings on the partner map. */
 function NearestList({ ticket, pinned, onClear }: { ticket: TicketMapPin; pinned: boolean; onClear: () => void }) {
+  const { openId, onOpen, onToggle } = useContactOpen(ticket.id);
   return (
-    <div className="rounded-xl border border-line bg-canvas-card/95 p-3 shadow-panel backdrop-blur">
+    <div className="map-panel-in custom-scrollbar max-h-[318px] overflow-y-auto rounded-xl border border-line bg-canvas-card/95 p-3 shadow-panel backdrop-blur">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">Nearest partners</div>
+          <div className="text-[10px] font-bold uppercase tracking-wider text-ink-500">{pinned ? 'Selected ticket' : 'Nearest partners'}</div>
           <Link
             href={`/requests/${ticket.id}`}
             className="block truncate font-mono text-[12.5px] font-bold text-royal-700 hover:underline"
@@ -121,23 +275,15 @@ function NearestList({ ticket, pinned, onClear }: { ticket: TicketMapPin; pinned
           </button>
         )}
       </div>
-      <ol className="mt-2 space-y-1">
+      <p className="mt-1.5 rounded-lg bg-canvas-well px-2 py-1 text-[10.5px] text-ink-500">
+        {pinned ? 'Point at a partner for phone & email' : 'Click the ticket to keep this list, then point at a partner'}
+      </p>
+      <ol className="mt-2 space-y-0.5">
         {ticket.nearbyPartners.length === 0 && (
           <li className="text-[11.5px] text-ink-500">No approved partner with coverage yet.</li>
         )}
         {ticket.nearbyPartners.map((p, i) => (
-          <li key={p.partnerId} className="flex items-center gap-2 text-[11.5px]">
-            <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-brandRed text-[10px] font-extrabold text-white">
-              {i + 1}
-            </span>
-            <Link href={`/partners/${p.partnerId}`} className="min-w-0 flex-1 truncate font-semibold text-ink-950 hover:underline">
-              {p.name}
-            </Link>
-            <span className="shrink-0 tabular-nums text-ink-500">{p.distanceKm} km</span>
-            {p.withinRadius && (
-              <span className="chip-teal shrink-0 rounded-full px-1.5 py-px text-[9px] font-extrabold">IN RANGE</span>
-            )}
-          </li>
+          <PartnerContactRow key={p.partnerId} p={p} index={i} open={openId === p.partnerId} onOpen={onOpen} onToggle={onToggle} compact />
         ))}
       </ol>
     </div>
@@ -181,6 +327,7 @@ function TicketInsight({
   onFit: () => void;
 }) {
   const inRange = ticket.nearbyPartners.filter((p) => p.withinRadius).length;
+  const { openId, onOpen, onToggle } = useContactOpen(ticket.id);
   return (
     <div className="space-y-3.5">
       <div className="flex items-start justify-between gap-2">
@@ -215,7 +362,7 @@ function TicketInsight({
         </span>
         <span className="chip-navy rounded-full px-2 py-0.5 text-[10.5px] font-bold">{humanize(ticket.status)}</span>
         {ticket.slaBreached && (
-          <span className="chip-red rounded-full px-2 py-0.5 text-[10.5px] font-extrabold">SLA missed</span>
+          <span className="chip-red rounded-full px-2 py-0.5 text-[10.5px] font-extrabold">Target missed</span>
         )}
       </div>
 
@@ -255,27 +402,7 @@ function TicketInsight({
             </li>
           )}
           {ticket.nearbyPartners.map((p, i) => (
-            <li key={p.partnerId}>
-              <Link
-                href={`/partners/${p.partnerId}`}
-                className="flex items-center gap-2.5 rounded-xl border border-line bg-canvas-card px-2.5 py-2 transition hover:border-navy-200 hover:bg-navy-50/60"
-              >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brandRed text-[11px] font-extrabold text-white">
-                  {i + 1}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12.5px] font-bold text-ink-950">{p.name}</span>
-                  <span className="block text-[11px] text-ink-500">
-                    Tier {p.tier} · <span className="tabular-nums">{p.distanceKm} km</span>
-                  </span>
-                </span>
-                {p.withinRadius ? (
-                  <span className="chip-teal shrink-0 rounded-full px-1.5 py-px text-[9.5px] font-extrabold">IN RANGE</span>
-                ) : (
-                  <span className="shrink-0 text-[10.5px] font-semibold text-ink-400">Outside</span>
-                )}
-              </Link>
-            </li>
+            <PartnerContactRow key={p.partnerId} p={p} index={i} open={openId === p.partnerId} onOpen={onOpen} onToggle={onToggle} />
           ))}
         </ol>
       </div>
@@ -353,7 +480,7 @@ function TicketsOverview({ tickets, totalOpen }: { tickets: TicketMapPin[] | und
           {PRIORITY_LEGEND.map((p) => (
             <StatTile key={p.key} label={p.label} value={stats.by[p.key] ?? 0} dot={p.color} />
           ))}
-          <StatTile label="SLA missed" value={stats.breached} tone="red" />
+          <StatTile label="Target missed" value={stats.breached} tone="red" />
           <StatTile label="Not assigned" value={stats.unassigned} tone="orange" />
         </div>
       </div>
@@ -582,7 +709,7 @@ export function LinkedMaps({
           {p.label}
         </span>
       ))}
-      <span className="text-ink-400">· pulsing = SLA missed</span>
+      <span className="text-ink-400">· pulsing = target missed</span>
     </div>
   );
   const customerLegend = (

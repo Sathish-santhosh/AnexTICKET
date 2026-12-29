@@ -60,7 +60,7 @@ export function ticketCardHtml(t: TicketMapPin, withLink: boolean): string {
       <div style="margin-top:2px;color:var(--mute);">${escapeHtml(t.city)}, ${escapeHtml(t.state)} · ${escapeHtml(t.pincode)}</div>
       <div style="margin-top:4px;display:flex;gap:6px;align-items:center;">
         <span style="font-weight:700;">${escapeHtml(humanize(t.status))}</span>
-        ${t.slaBreached ? '<span style="background:var(--red-50);color:var(--red-ink);padding:1px 6px;border-radius:999px;font-size:9px;font-weight:800;">SLA MISSED</span>' : ''}
+        ${t.slaBreached ? '<span style="background:var(--red-50);color:var(--red-ink);padding:1px 6px;border-radius:999px;font-size:9px;font-weight:800;">TARGET MISSED</span>' : ''}
       </div>
       <div style="margin-top:7px;padding-top:6px;border-top:1px solid var(--line);">
         <div style="font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin-bottom:2px;">Nearest ${t.nearbyPartners.length || ''} partners</div>
@@ -114,7 +114,7 @@ function ticketTooltipCompactHtml(t: TicketMapPin): string {
       <div style="display:flex;align-items:center;gap:6px;">
         <strong style="font-family:var(--font-mono),monospace;font-size:12px;">${escapeHtml(t.ticketNo)}</strong>
         <span style="background:${color};color:#fff;padding:1px 6px;border-radius:999px;font-size:9px;font-weight:800;">${escapeHtml(t.priority)}</span>
-        ${t.slaBreached ? '<span style="background:var(--red-50);color:var(--red-ink);padding:1px 5px;border-radius:999px;font-size:9px;font-weight:800;">SLA</span>' : ''}
+        ${t.slaBreached ? '<span style="background:var(--red-50);color:var(--red-ink);padding:1px 5px;border-radius:999px;font-size:9px;font-weight:800;">LATE</span>' : ''}
       </div>
       <div style="margin-top:2px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(t.issueName)} · ${escapeHtml(t.city)}</div>
     </div>`;
@@ -455,9 +455,32 @@ export default function IndiaGeoMap({
         interactive: highlightInteractive,
       });
       if (highlightInteractive) {
+        const contact = [
+          p.phone ? `☎ ${escapeHtml(p.phone)}` : '',
+          p.email ? `✉ ${escapeHtml(p.email)}` : '',
+          p.openJobs !== undefined ? `${escapeHtml(p.openJobs)} open job${p.openJobs === 1 ? '' : 's'} now` : '',
+        ].filter(Boolean);
         ring.bindTooltip(
-          `<b>${i + 1}. ${escapeHtml(p.name)}</b><br/><span style="color:var(--mute)">Tier ${escapeHtml(p.tier)} · ${escapeHtml(p.distanceKm)} km from ${escapeHtml(highlight.ticket.ticketNo)}</span>`,
+          `<b>${i + 1}. ${escapeHtml(p.name)}</b><br/><span style="color:var(--mute)">Tier ${escapeHtml(p.tier)} · ${escapeHtml(p.distanceKm)} km from ${escapeHtml(highlight.ticket.ticketNo)}</span>` +
+            (contact.length ? `<br/><span style="font-weight:700">${contact.join('<br/>')}</span><br/><span style="color:var(--mute);font-size:10px">Click for call / email</span>` : ''),
           { direction: 'top', offset: [0, -14], className: 'anex-map-tooltip', opacity: 1 },
+        );
+        // Click keeps a card open with real links (tooltips cannot be clicked)
+        const tel = p.phone ? p.phone.replace(/[^\d+]/g, '') : '';
+        const btn = 'display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:8px;font-weight:800;font-size:11px;text-decoration:none;';
+        ring.bindPopup(
+          `<div style="min-width:190px;font-size:12px;line-height:1.45">
+            <div style="font-weight:800;color:var(--ink)">${i + 1}. ${escapeHtml(p.name)}</div>
+            <div style="color:var(--mute);font-size:11px">Tier ${escapeHtml(p.tier)} · ${escapeHtml(p.distanceKm)} km${p.city ? ` · ${escapeHtml(p.city)}` : ''}${p.withinRadius ? ' · in range' : ''}</div>
+            ${p.phone ? `<div style="margin-top:6px">☎ <a href="tel:${escapeHtml(tel)}" style="font-weight:700;color:var(--ink)">${escapeHtml(p.phone)}</a></div>` : ''}
+            ${p.email ? `<div>✉ <a href="mailto:${escapeHtml(p.email)}" style="font-weight:600;color:var(--ink)">${escapeHtml(p.email)}</a></div>` : ''}
+            <div style="margin-top:8px;display:flex;gap:6px">
+              ${p.phone ? `<a href="tel:${escapeHtml(tel)}" style="${btn}background:var(--navy-m);color:#fff">Call</a>` : ''}
+              ${p.email ? `<a href="mailto:${escapeHtml(p.email)}" style="${btn}border:1px solid var(--line);color:var(--ink)">Email</a>` : ''}
+              <a href="/partners/${escapeHtml(p.partnerId)}" style="${btn}border:1px solid var(--line);color:var(--ink)">Profile</a>
+            </div>
+          </div>`,
+          { maxWidth: 280, className: 'anex-map-popup' },
         );
       }
       ring.addTo(group);

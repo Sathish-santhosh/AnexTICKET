@@ -58,9 +58,9 @@ const SECTIONS: SectionDef[] = [
   { id: 'appearance', label: 'Appearance', blurb: 'Theme and layout', icon: Palette, group: 'account' },
   { id: 'products', label: 'Products', blurb: 'CCTV, IAS, ACS, AFAS and more', icon: Boxes, group: 'platform', ops: true },
   { id: 'tiers', label: 'Partner tiers & range', blurb: 'Tier limits and service km', icon: Layers, group: 'platform', ops: true },
-  { id: 'sla', label: 'Response times (SLA)', blurb: 'Assign, reach and fix targets', icon: Clock3, group: 'platform', ops: true },
+  { id: 'sla', label: 'Target times', blurb: 'Assign, reach and fix targets', icon: Clock3, group: 'platform', ops: true },
   { id: 'rules', label: 'Alerts & scoring rules', blurb: 'Control centre, complaints, scores', icon: Workflow, group: 'platform', ops: true },
-  { id: 'holidays', label: 'Holidays', blurb: 'Days SLA timers pause', icon: CalendarDays, group: 'platform', ops: true },
+  { id: 'holidays', label: 'Holidays', blurb: 'Days target-time clocks pause', icon: CalendarDays, group: 'platform', ops: true },
   { id: 'templates', label: 'Message templates', blurb: 'SMS, email and WhatsApp text', icon: MessageSquareText, group: 'platform', ops: true },
   { id: 'policies', label: 'Platform policies', blurb: 'Business hours, request rules', icon: SlidersHorizontal, group: 'platform' },
 ];
@@ -73,9 +73,9 @@ const INTRO: Record<SectionId, { title: string; text: string }> = {
   appearance: { title: 'Appearance', text: 'Light or dark theme and the navigation layout for this device.' },
   products: { title: 'Products', text: 'Add or retire the product lines partners service and customers raise requests for.' },
   tiers: { title: 'Partner tiers & service range', text: 'Starting limits for partners on each tier, and the distances partners can choose to cover.' },
-  sla: { title: 'Response times (SLA)', text: 'How fast each priority must be assigned, reached and fixed, and when reminders and escalations fire.' },
+  sla: { title: 'Target times', text: 'How fast each priority must be assigned, reached and fixed, and when reminders and escalations fire.' },
   rules: { title: 'Alerts & scoring rules', text: 'When the control centre flags a request, complaint deadlines, auto-close and how partner scores are calculated.' },
-  holidays: { title: 'Holidays', text: 'National and state holidays. Business-hours SLA timers pause on these days.' },
+  holidays: { title: 'Holidays', text: 'National and state holidays. Business-hours target-time clocks pause on these days.' },
   templates: { title: 'Message templates', text: 'The text sent to customers, partners and engineers. Use {{placeholders}} for names, numbers and links.' },
   policies: { title: 'Platform policies', text: 'Business hours, request timers and partner ranking. Every save is versioned and written to the audit chain.' },
 };

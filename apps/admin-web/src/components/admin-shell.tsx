@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { useTheme } from '@/components/theme-provider';
 import { BrandLockup, BrandMark } from '@/components/brand-mark';
+import { SessionSplash } from '@/components/session-splash';
 import { useAdminPartnersQuery, useApiHealthQuery } from '@/lib/api-hooks';
 import { useAdminTicketsQuery } from '@/lib/ticket-hooks';
 import { usePartnerTicketsQuery } from '@/lib/partner-ticket-hooks';
@@ -284,12 +285,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
     }
     if (loading) {
       return (
-        <div className="flex min-h-screen w-full items-center justify-center bg-canvas">
-          <div className="flex flex-col items-center gap-3 text-xs font-semibold text-ink-500">
-            <RefreshCw className="h-5 w-5 animate-spin text-navy-900" />
-            Verifying session…
-          </div>
-        </div>
+        <SessionSplash />
       );
     }
     return null;
@@ -618,7 +614,7 @@ export function PersistentOpsShell({ children }: { children: React.ReactNode }) 
                         : 'All systems running clean'}
                     </div>
                     <div className="relative mt-0.5 text-[11px] text-white/70">
-                      {apiHealthy ? 'API, PostgreSQL & PostGIS online' : 'Check backend readiness'}
+                      {apiHealthy ? 'API, database & Smart Coverage online' : 'Check backend readiness'}
                     </div>
                   </div>
                   <div className="divide-y divide-line p-2 text-xs">

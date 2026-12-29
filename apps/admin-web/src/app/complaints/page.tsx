@@ -401,7 +401,7 @@ function ComplaintDrawer({ c, canManage, onClose }: { c: AdminComplaintDto; canM
               </span>
               <div className="text-xs font-bold text-ink-950">
                 {st.label}
-                {st.late && <span className="ml-2 text-[10px] font-bold text-signalRed-700">SLA missed</span>}
+                {st.late && <span className="ml-2 text-[10px] font-bold text-signalRed-700">Target missed</span>}
               </div>
               <div className="text-[11px] text-ink-500">
                 {st.at ? formatDateTime(st.at) : 'Not yet'}

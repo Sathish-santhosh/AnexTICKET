@@ -64,7 +64,7 @@ function csvCell(v: unknown): string {
 }
 
 function toCsv(rows: PartnerTicketSummary[]): string {
-  const header = ['Ticket no', 'Status', 'Priority', 'Product', 'Issue', 'City', 'Pincode', 'Visit date', 'Slot', 'Allocated at', 'Engineer', 'Engineer ID', 'SLA late', 'Complaint open'];
+  const header = ['Ticket no', 'Status', 'Priority', 'Product', 'Issue', 'City', 'Pincode', 'Visit date', 'Slot', 'Allocated at', 'Engineer', 'Engineer ID', 'Target missed', 'Complaint open'];
   const lines = rows.map((t) =>
     [
       t.ticketNo,
@@ -179,7 +179,7 @@ function PartnerRequestsInner() {
     { key: 'priority', header: 'Priority', sortValue: (t) => PRIORITIES.indexOf(t.priority), render: (t) => <PriorityBadge priority={t.priority} /> },
     {
       key: 'sla',
-      header: 'SLA',
+      header: 'Target time',
       sortValue: (t) => (t.sla.minutesLeft === null ? Number.MAX_SAFE_INTEGER : t.sla.minutesLeft),
       render: (t) => <SlaBadge sla={t.sla} compact />,
     },
@@ -322,7 +322,7 @@ function PartnerRequestsInner() {
                     ]}
                   />
                   <FilterSelect
-                    label="SLA"
+                    label="Target time"
                     value={filters.sla ?? ''}
                     onChange={(v) => setFilter('sla', v as 'BREACHED' | 'MISSED')}
                     options={[

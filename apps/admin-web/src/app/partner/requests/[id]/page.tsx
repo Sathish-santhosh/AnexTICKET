@@ -822,7 +822,7 @@ function EngineerOption({
             <span className={`inline-flex items-center gap-1 ${tight ? 'font-bold text-signalRed-700' : ''}`}>
               <Car className="h-3 w-3" aria-hidden="true" />
               <b className={`tabular-nums ${tight ? '' : 'text-ink-900'}`}>≈ {formatTravelMinutes(travel)}</b> drive
-              {tight && ' (longer than the SLA time left)'}
+              {tight && ' (longer than the target time left)'}
             </span>
           )}
           <span className="inline-flex items-center gap-1">

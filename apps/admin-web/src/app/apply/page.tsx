@@ -1899,7 +1899,7 @@ function PartnerApplyContent() {
                 <div className="glass-panel space-y-3 p-5 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <h2 className="text-sm font-bold text-ink-950">
-                      Tab 4b · PostGIS Coverage Zones *
+                      Tab 4b · Smart Coverage Zones *
                     </h2>
                     {dossier.partner.pincode && /^\d{6}$/.test(dossier.partner.pincode) && (
                       <button
@@ -2124,7 +2124,7 @@ function PartnerApplyContent() {
                           className="mt-0.5 h-4 w-4 shrink-0 accent-navy-900"
                         />
                         <span>
-                          I confirm that all company, tax, document, financial, and coverage details are accurate and authentic. I agree to AnexSECURE Partner Onboarding, KYB verification, and SLA terms.
+                          I confirm that all company, tax, document, financial, and coverage details are accurate and authentic. I agree to AnexSECURE Partner Onboarding, KYB verification, and service target-time terms.
                         </span>
                       </label>
                       {errors.acceptTerms && (

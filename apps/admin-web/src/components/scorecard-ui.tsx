@@ -94,7 +94,7 @@ export function measuresOf(s: PartnerScorecardDto): Measure[] {
       label: 'On-time arrival',
       score: s.onTimePct,
       display: pct(s.onTimePct),
-      tip: 'Reach sites within the arrival SLA: confirm travel early and keep engineers near busy pincodes.',
+      tip: 'Reach sites within the arrival target time: confirm travel early and keep engineers near busy pincodes.',
     },
     {
       key: 'rating',

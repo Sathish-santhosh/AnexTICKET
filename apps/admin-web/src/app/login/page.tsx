@@ -991,7 +991,7 @@ function OpsLoginContent() {
                     {...registerForm.register('acceptTerms')}
                   />
                   <span>
-                    I confirm these details are accurate and agree to AnexSECURE verification &amp; SLA terms.
+                    I confirm these details are accurate and agree to AnexSECURE verification &amp; service target-time terms.
                   </span>
                 </label>
                 {registerForm.formState.errors.acceptTerms && (

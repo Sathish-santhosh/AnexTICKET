@@ -328,11 +328,11 @@ export function formatMinutes(m: number): string {
 export function SlaChip({ sla }: { sla: TicketSlaDto }) {
   if (!sla.stage || sla.minutesLeft === null) {
     if (sla.breachedStages.length === 0) return null;
-    return <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${TONE_CLASS.grey}`}>SLA missed</span>;
+    return <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${TONE_CLASS.grey}`}>Target missed</span>;
   }
   const tone: Tone = sla.paused ? 'grey' : sla.breached ? 'red' : sla.minutesLeft < 60 ? 'orange' : 'navy';
   const text = sla.paused
-    ? `SLA paused · ${formatMinutes(sla.minutesLeft)} left`
+    ? `Target time paused · ${formatMinutes(sla.minutesLeft)} left`
     : sla.breached
       ? `${sla.stageLabel}: late ${formatMinutes(sla.minutesLeft)}`
       : `${sla.stageLabel} in ${formatMinutes(sla.minutesLeft)}`;

@@ -112,9 +112,9 @@ const EVENT_LABEL: Record<string, string> = {
   QUOTE_APPROVED: 'Customer approved the quote',
   QUOTE_REJECTED: 'Customer declined the quote',
   QUOTE_WITHDRAWN: 'Quote withdrawn by the engineer',
-  SLA_BREACHED: 'SLA missed',
-  SLA_REMINDER: 'SLA reminder',
-  SLA_ESCALATED: 'SLA escalated to operations',
+  SLA_BREACHED: 'Target time missed',
+  SLA_REMINDER: 'Target time reminder',
+  SLA_ESCALATED: 'Target time escalated to operations',
   LOW_RATING: 'Low rating: follow up',
   ENGINEER_CHANGED: 'Engineer changed by the partner',
   PARTNER_RETURNED: 'Returned by the partner',
@@ -141,7 +141,7 @@ function formatMinutes(m: number): string {
 export function SlaBadge({ sla, compact = false }: { sla: TicketSlaDto; compact?: boolean }) {
   if (!sla.stage || sla.minutesLeft === null) {
     return sla.breachedStages.length > 0 ? (
-      <span className="inline-flex whitespace-nowrap rounded-full bg-canvas-muted px-2.5 py-1 text-[11px] font-bold text-signalRed-700">SLA missed</span>
+      <span className="inline-flex whitespace-nowrap rounded-full bg-canvas-muted px-2.5 py-1 text-[11px] font-bold text-signalRed-700">Target missed</span>
     ) : null;
   }
   const cls = sla.paused

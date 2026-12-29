@@ -213,7 +213,7 @@ export function SlaWindowBars({
     <div>
       <div
         role="img"
-        aria-label={`SLA windows by priority. ${summary}`}
+        aria-label={`Target time windows by priority. ${summary}`}
         className={`grid h-[170px] grid-cols-4 items-end gap-1.5 border-b border-dashed border-line px-0.5 pt-2 sm:gap-2.5 sm:px-1.5 ${
           activeKey ? 'chart-dim' : ''
         }`}
@@ -308,7 +308,7 @@ export function CoverageHoneycomb({
       hint: 'Verified partners with live coverage',
     },
     cached: {
-      title: 'Cached PostGIS PIN zone',
+      title: 'Cached Smart Coverage PIN zone',
       rows: [{ label: 'PIN codes cached', value: pincodesLoaded.toLocaleString('en-IN'), color: 'var(--teal)' }],
       hint: 'Resolved instantly from the local cache',
     },

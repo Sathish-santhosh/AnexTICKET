@@ -10,6 +10,7 @@ import {
   OpsRules,
   PRIORITIES,
   Priority,
+  UpcomingDeadlineItem,
 } from '@anexticket/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RulesService } from '../rules/rules.service';
@@ -115,15 +116,41 @@ export class ControlCentreService {
       complaintsOverdue,
       createdToday,
       completedToday,
+      withPartner: 0,
+      onTheWay: 0,
+      onSite: 0,
     };
     const items: NeedsActionItem[] = [];
+    const upcoming: UpcomingDeadlineItem[] = [];
     for (const t of [...open, ...extra]) {
       const isOpen = openIds.has(t.id);
       if (isOpen) {
         if (WAITING.includes(t.status)) counters.waitingAllocation++;
-        else if (IN_FIELD.includes(t.status)) counters.inField++;
+        else if (IN_FIELD.includes(t.status)) {
+          counters.inField++;
+          if (t.status === 'ALLOCATED') counters.withPartner++;
+          else if (t.status === 'ENGINEER_ASSIGNED' || t.status === 'ON_THE_WAY') counters.onTheWay++;
+          else counters.onSite++;
+        }
         else if (t.status === 'ON_HOLD') counters.onHold++;
         else if (t.status === 'PENDING_CONFIRMATION') counters.awaitingOtp++;
+      }
+      const sla = isOpen ? toSlaDto(t, now) : null;
+      const clock = sla && !sla.paused && sla.dueAt ? { dueAt: sla.dueAt, stageLabel: sla.stageLabel } : null;
+      if (clock && sla && !sla.breached && sla.minutesLeft !== null && sla.minutesLeft > 0 && sla.minutesLeft <= 24 * 60) {
+        upcoming.push({
+          ticketId: t.id,
+          ticketNo: t.ticketNo,
+          issueName: t.issueType.name,
+          priority: t.priority as Priority,
+          status: t.status,
+          city: t.site.city,
+          pincode: t.pincode,
+          partnerName: t.partner ? (t.partner.tradeName ?? t.partner.legalName) : null,
+          stageLabel: clock.stageLabel,
+          dueAt: clock.dueAt,
+          minutesLeft: sla.minutesLeft,
+        });
       }
       const found = isOpen ? reasonsFor(t, rules, now) : new Map<NeedsActionReason, Date>();
       const f = flags.get(t.id);
@@ -147,6 +174,8 @@ export class ControlCentreService {
         reason,
         reasonLabel: NEEDS_ACTION_LABELS[reason],
         since: (found.get(reason) as Date).toISOString(),
+        dueAt: clock?.dueAt ?? null,
+        stageLabel: clock?.stageLabel ?? null,
       });
     }
     items.sort(
@@ -158,6 +187,7 @@ export class ControlCentreService {
     return {
       counters,
       needsAction: items.slice(0, NEEDS_ACTION_LIMIT),
+      upcoming: upcoming.sort((a, b) => a.minutesLeft - b.minutesLeft).slice(0, 6),
       rules,
       generatedAt: now.toISOString(),
     };

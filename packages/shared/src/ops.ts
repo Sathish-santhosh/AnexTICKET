@@ -149,8 +149,8 @@ export const NEEDS_ACTION_REASONS = [
 export type NeedsActionReason = (typeof NEEDS_ACTION_REASONS)[number];
 
 export const NEEDS_ACTION_LABELS: Record<NeedsActionReason, string> = {
-  SLA_BREACHED: 'SLA missed',
-  SLA_DUE_SOON: 'SLA due soon',
+  SLA_BREACHED: 'Target missed',
+  SLA_DUE_SOON: 'Near target',
   WAITING_ALLOCATION: 'Waiting for a partner',
   COMPLAINT_OVERDUE: 'Complaint overdue',
   COMPLAINT_OPEN: 'Open complaint',
@@ -173,6 +173,25 @@ export interface NeedsActionItem {
   reasonLabel: string;
   /** When the item became (or becomes) urgent, for sorting and "late by". */
   since: string;
+  /** Due time of the running target-time clock (null when no clock runs or it is paused). */
+  dueAt?: string | null;
+  /** Which milestone that clock is for, e.g. "Reach site". */
+  stageLabel?: string | null;
+}
+
+/** An open request whose running target-time clock ends soonest (not late yet). */
+export interface UpcomingDeadlineItem {
+  ticketId: string;
+  ticketNo: string;
+  issueName: string;
+  priority: Priority;
+  status: TicketStatus;
+  city: string;
+  pincode: string;
+  partnerName: string | null;
+  stageLabel: string | null;
+  dueAt: string;
+  minutesLeft: number;
 }
 
 export interface ControlCentreCounters {
@@ -187,11 +206,19 @@ export interface ControlCentreCounters {
   complaintsOverdue: number;
   createdToday: number;
   completedToday: number;
+  /** Split of inField: partner has it, no engineer yet (ALLOCATED) */
+  withPartner?: number;
+  /** Split of inField: engineer assigned or travelling */
+  onTheWay?: number;
+  /** Split of inField: engineer reached or working */
+  onSite?: number;
 }
 
 export interface ControlCentreDto {
   counters: ControlCentreCounters;
   needsAction: NeedsActionItem[];
+  /** Up to 6 open requests whose target time ends within the next 24 h, soonest first. */
+  upcoming?: UpcomingDeadlineItem[];
   rules: OpsRules;
   generatedAt: string;
 }
@@ -209,6 +236,22 @@ export const dashboardQuerySchema = z.object({
     .default(30),
 });
 export type DashboardQuery = z.infer<typeof dashboardQuerySchema>;
+
+/** New vs completed trend grouping: how many buckets each one shows is fixed (see TREND_BUCKET_SPAN). */
+export const TREND_BUCKETS = ['day', 'week', 'month', 'year'] as const;
+export type TrendBucket = (typeof TREND_BUCKETS)[number];
+export const TREND_BUCKET_SPAN: Record<TrendBucket, number> = { day: 30, week: 12, month: 12, year: 5 };
+export const dashboardTrendQuerySchema = z.object({
+  bucket: z.enum(TREND_BUCKETS).default('day'),
+});
+export type DashboardTrendQuery = z.infer<typeof dashboardTrendQuerySchema>;
+
+export interface OpsTrendDto {
+  bucket: TrendBucket;
+  /** Buckets oldest first; `start` is the bucket's first IST day (YYYY-MM-DD; weeks start Monday). */
+  points: Array<{ start: string; created: number; completed: number }>;
+  totals: { created: number; completed: number };
+}
 
 export interface OpsDashboardDto {
   days: number;
@@ -266,6 +309,12 @@ export interface TicketMapNearbyPartner {
   withinRadius: boolean;
   latitude: number;
   longitude: number;
+  /** Partner's contact line for a quick call / email from the map (admin only). */
+  phone?: string | null;
+  email?: string | null;
+  city?: string | null;
+  /** Open requests the partner holds right now (load at a glance). */
+  openJobs?: number;
 }
 
 /** One open ticket plotted at its site, with its 5 nearest partners. */

@@ -72,7 +72,7 @@ export function AuthNetworkScene({ activeRole }: AuthNetworkSceneProps) {
             <Radar className="h-3.5 w-3.5 text-[#F4A597]" />
             <div>
               <div className="font-bold leading-none text-white">
-                {isPartner ? 'PostGIS Areas' : '10 / 25 / 50 km'}
+                {isPartner ? 'Smart Coverage' : '10 / 25 / 50 km'}
               </div>
               <div className="mt-0.5 text-[10px] text-white/70">
                 {isPartner ? 'Verified Coverage' : 'Partner Search Rings'}

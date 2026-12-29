@@ -87,7 +87,7 @@ export default function PartnerPerformancePage() {
     },
     {
       key: 'sla',
-      label: 'SLA missed',
+      label: 'Target missed',
       value: <Num value={slaMissed} />,
       hint: slaTotal ? `${Math.round(((slaTotal - slaMissed) / slaTotal) * 100)}% on time` : 'no requests yet',
       icon: TimerOff,
@@ -294,8 +294,8 @@ export default function PartnerPerformancePage() {
               </ChartCard>
 
               <ChartCard
-                title="SLA by priority"
-                subtitle="Met every SLA step vs missed one"
+                title="Target time by priority"
+                subtitle="Met every target time vs missed one"
                 icon={TimerOff}
                 table={<SimpleTable head={['Priority', 'On time', 'Missed']} rows={slaRows.map((r) => [r.tipLabel, r.values[0], r.values[1]])} />}
               >

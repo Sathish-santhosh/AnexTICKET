@@ -12,18 +12,15 @@ import {
   Hourglass,
   Layers,
   ListChecks,
-  MapPin,
   Siren,
-  Users,
   Wrench,
 } from 'lucide-react';
 import { AdminShell } from '@/components/admin-shell';
 import { useChartTooltip } from '@/components/chart-tooltip';
 import {
   ReadinessArcGauge,
-  useCountUp,
 } from '@/components/command-visuals';
-import { DashboardHeader, LiveOpsRow, NeedsActionCard, PeopleQuality, Reveal, ServicePerformance } from '@/components/dashboard-ops';
+import { DashboardHeader, LiveOpsRow, NeedsActionCard, NetworkPulse, PeopleQuality, Reveal, ServicePerformance } from '@/components/dashboard-ops';
 import { DataTable, DataTableColumn } from '@/components/data-table';
 import { LinkedMaps } from '@/components/linked-maps';
 import { Skeleton } from '@/components/skeleton';
@@ -37,7 +34,7 @@ import {
 } from '@/lib/api-hooks';
 import { useAuth } from '@/lib/auth-context';
 import { useAdminComplaintSummaryQuery } from '@/lib/complaint-hooks';
-import { useControlCentreQuery, useOpsSummaryQuery, useScorecardsQuery } from '@/lib/ops-hooks';
+import { useControlCentreQuery, useCoverageGapsQuery, useOpsSummaryQuery, useScorecardsQuery } from '@/lib/ops-hooks';
 
 
 type RecentAuditRow = OverviewResponse['recentAudits'][number];
@@ -47,20 +44,6 @@ function getInitials(name: string): string {
   if (parts.length === 0) return 'PA';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-}
-
-function AnimatedCount({
-  value,
-  loading,
-  className = '',
-}: {
-  value: number | undefined;
-  loading: boolean;
-  className?: string;
-}) {
-  const count = useCountUp(value ?? 0, 750);
-  if (loading) return <Skeleton className="inline-block h-9 w-16 rounded-lg align-middle" />;
-  return <span className={`tabular-nums ${className}`}>{count.toLocaleString('en-IN')}</span>;
 }
 
 const CATEGORY_META: Record<
@@ -128,9 +111,10 @@ export default function CommandCenter() {
   const [days, setDays] = useState(30);
   const ccQuery = useControlCentreQuery(canTickets);
   const summaryQuery = useOpsSummaryQuery(days, canDash);
+  const gapsQuery = useCoverageGapsQuery(days, canDash);
   const engineersQuery = useAdminEngineersQuery('ALL', canReadPartners);
   const scorecardsQuery = useScorecardsQuery('ALL', '', canReports);
-  const complaintsQuery = useAdminComplaintSummaryQuery(canComplaints);
+  const complaintsQuery = useAdminComplaintSummaryQuery(canComplaints, days);
   const healthQuery = useApiHealthQuery();
 
 
@@ -165,6 +149,29 @@ export default function CommandCenter() {
         .slice(0, 3),
     [partnerItems],
   );
+
+  // Where the partner network sits: partners per state, split by the same statuses as the fleet tiles.
+  // Same source (partnerItems) as the fleet grid, so the hero's numbers always add up.
+  const partnerStates = useMemo(() => {
+    const m = new Map<string, { state: string; total: number; approved: number; info: number; pending: number; rejected: number }>();
+    let unknown = 0;
+    for (const p of partnerItems) {
+      const st = (p.state ?? '').trim();
+      if (!st) {
+        unknown += 1;
+        continue;
+      }
+      const e = m.get(st) ?? { state: st, total: 0, approved: 0, info: 0, pending: 0, rejected: 0 };
+      e.total += 1;
+      if (p.approvalStatus === 'APPROVED') e.approved += 1;
+      else if (p.approvalStatus === 'INFO_REQUESTED') e.info += 1;
+      else if (p.approvalStatus === 'PENDING_REVIEW') e.pending += 1;
+      else if (p.approvalStatus === 'REJECTED') e.rejected += 1;
+      m.set(st, e);
+    }
+    const all = [...m.values()].sort((a, b) => b.total - a.total || a.state.localeCompare(b.state));
+    return { count: all.length, top: all.slice(0, 5), unknown, max: Math.max(1, ...all.map((x) => x.total)) };
+  }, [partnerItems]);
 
   const auditColumns = useMemo<DataTableColumn<RecentAuditRow>[]>(
     () => [
@@ -241,10 +248,9 @@ export default function CommandCenter() {
   const pendingPartnersCount = partnersQuery.data?.pendingCount ?? pipelineCounts.pending;
   const infoReqPartnersCount = partnersQuery.data?.infoRequestedCount ?? pipelineCounts.infoReq;
   const totalAwaitingReview = pendingPartnersCount + infoReqPartnersCount;
-  const activePct =
-    totalPartnersCount > 0
-      ? Math.min(100, Math.round((activePartnersCount / totalPartnersCount) * 100))
-      : 0;
+  // One total for the headline, the gauge and its tooltip (the list excludes drafts; geo counts them)
+  const heroTotal = canReadPartners && partnersQuery.data ? partnerItems.length : totalPartnersCount;
+  const activePct = heroTotal > 0 ? Math.min(100, Math.round((activePartnersCount / heroTotal) * 100)) : 0;
 
   const pipelineTotal =
     pipelineCounts.pending +
@@ -270,90 +276,6 @@ export default function CommandCenter() {
     ...(geo?.stats.categoryBreakdown.map((c) => c.count) ?? [1]),
   );
 
-  // Real proportional micro-bars for KPI cards (derived strictly from live DB counts)
-  const kpiCards = [
-    {
-      label: 'Total users',
-      value: overview?.counts.users,
-      loading: overviewLoading,
-      sub: `${overview?.counts.auditRecords ?? 0} audit ledger events`,
-      chip: 'Verified',
-      chipCls: 'chip-navy',
-      icon: Users,
-      iconColor: 'var(--navy-m)',
-      iconBg: 'var(--navy-50)',
-      footer: 'Manage access',
-      href: '/users',
-      bars: [
-        { label: 'Users', v: overview?.counts.users ?? 0, hi: true },
-        { label: 'Active partners', v: activePartnersCount, hi: false },
-        { label: 'Customers', v: geo?.stats.totalCustomers ?? 0, hi: false },
-        { label: 'Categories', v: overview?.counts.serviceCategories ?? 0, hi: false },
-      ],
-      hiColor: 'var(--navy-m)',
-    },
-    {
-      label: 'Verified partners',
-      value: overview?.counts.activePartners,
-      loading: overviewLoading,
-      sub: `${geo?.stats.mappedPartners ?? 0} plotted on map`,
-      chip: totalAwaitingReview > 0 ? `${totalAwaitingReview} pending` : 'All verified',
-      chipCls: totalAwaitingReview > 0 ? 'chip-red' : 'chip-teal',
-      icon: Building2,
-      iconColor: 'var(--red)',
-      iconBg: 'var(--red-50)',
-      footer: 'Review partners',
-      href: '/partners',
-      bars: [
-        { label: 'Approved', v: pipelineCounts.approved, hi: true },
-        { label: 'Pending', v: pipelineCounts.pending, hi: true },
-        { label: 'Info request', v: pipelineCounts.infoReq, hi: false },
-        { label: 'Rejected', v: pipelineCounts.rejected, hi: false },
-      ],
-      hiColor: 'var(--red)',
-    },
-    {
-      label: 'Customers',
-      value: geo?.stats.totalCustomers,
-      loading: geoLoading,
-      sub: `${geo?.stats.customerPincodes ?? 0} active PIN code${(geo?.stats.customerPincodes ?? 0) === 1 ? '' : 's'}`,
-      chip: `${geo?.stats.customerPincodes ?? 0} PIN`,
-      chipCls: 'chip-teal',
-      icon: MapPin,
-      iconColor: 'var(--teal)',
-      iconBg: 'var(--teal-50)',
-      footer: 'View on map',
-      href: '#maps',
-      bars: [
-        { label: 'Business', v: geo?.stats.customerTypeBreakdown.business ?? 0, hi: true },
-        { label: 'Individual', v: geo?.stats.customerTypeBreakdown.individual ?? 0, hi: true },
-        { label: 'Mapped', v: geo?.stats.mappedCustomerCount ?? 0, hi: false },
-        { label: 'PIN zones', v: geo?.stats.customerPincodes ?? 0, hi: false },
-      ],
-      hiColor: 'var(--teal)',
-    },
-    {
-      label: 'PostGIS PIN codes',
-      value: overview?.counts.pincodesLoaded,
-      loading: overviewLoading,
-      sub: 'Cached + live India Post API',
-      chip: 'Live API',
-      chipCls: 'chip-org',
-      icon: Layers,
-      iconColor: 'var(--orange-ink)',
-      iconBg: 'var(--orange-50)',
-      footer: 'Open coverage',
-      href: '/partners',
-      bars: [
-        { label: 'Cached PINs', v: overview?.counts.pincodesLoaded ?? 0, hi: true },
-        { label: 'Partner pins', v: geo?.partners.length ?? 0, hi: false },
-        { label: 'Customer PINs', v: geo?.stats.customerPincodes ?? 0, hi: false },
-        { label: 'Issue types', v: overview?.counts.issueTypes ?? 0, hi: false },
-      ],
-      hiColor: 'var(--orange)',
-    },
-  ];
-
   const refreshAll = () => {
     void overviewQuery.refetch();
     void geoQuery.refetch();
@@ -362,7 +284,10 @@ export default function CommandCenter() {
       void engineersQuery.refetch();
     }
     if (canTickets) void ccQuery.refetch();
-    if (canDash) void summaryQuery.refetch();
+    if (canDash) {
+      void summaryQuery.refetch();
+      void gapsQuery.refetch();
+    }
     if (canReports) void scorecardsQuery.refetch();
     if (canComplaints) void complaintsQuery.refetch();
   };
@@ -398,13 +323,23 @@ export default function CommandCenter() {
           </Reveal>
         )}
 
+        {/* Row 2: Linked maps — partner network + open tickets (hover a ticket → its 5 nearest partners blink) */}
+        <Reveal>
+          <LinkedMaps
+            geo={geo}
+            geoLoading={geoLoading}
+            pincodesCached={overview?.counts.pincodesLoaded ?? 0}
+            ticketsEnabled={hasPermission('dashboard:admin_read')}
+          />
+        </Reveal>
+
         {overviewQuery.isError && (
           <div className="rounded-2xl border border-brandRed/30 bg-brandRed-50 p-3.5 text-xs font-semibold text-brandRed">
             Unable to load live dashboard metrics: {overviewQuery.error.message}
           </div>
         )}
 
-        {/* Row 1: Navy Hero Card (5fr) + 2x2 KPI Tiles (7fr) */}
+        {/* Partner network hero (5fr) + Network pulse panel (7fr) */}
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
           <div className="hero-spotlight sheen bento-enter stagger-1 flex flex-col gap-5 rounded-[22px] p-6 text-white">
             <div className="relative flex flex-col-reverse justify-between gap-4 sm:flex-row">
@@ -413,19 +348,22 @@ export default function CommandCenter() {
                   <i className="inline-block h-[7px] w-[7px] rounded-full bg-tealBrand" />
                   Live partner network
                 </span>
-                <h2 className="mt-3.5 text-[26px] font-extrabold leading-tight tracking-[-0.02em]">
-                  AnexGATE Service Hub
-                </h2>
+                {overviewLoading || geoLoading || partnersLoading ? (
+                  <Skeleton className="mt-3.5 h-8 w-56 bg-white/20" />
+                ) : (
+                  <h2 className="mt-3.5 text-[26px] font-extrabold leading-tight tracking-[-0.02em]">
+                    <span className="tabular-nums">{heroTotal}</span> partner organisation{heroTotal === 1 ? '' : 's'}
+                  </h2>
+                )}
                 <div className="mt-1 text-sm text-white/80">
-                  {overviewLoading || geoLoading ? (
-                    <Skeleton className="mt-1 h-4 w-48 bg-white/20" />
-                  ) : (
+                  {canReadPartners && partnerStates.count > 0 ? (
                     <>
-                      <strong className="text-white">{activePartnersCount}</strong> of{' '}
-                      <strong className="text-white">{totalPartnersCount}</strong> partners active
-                      across India
+                      across <strong className="text-white">{partnerStates.count}</strong> state{partnerStates.count === 1 ? '' : 's'} ·{' '}
                     </>
+                  ) : (
+                    'across India · '
                   )}
+                  <strong className="text-white">{activePartnersCount}</strong> active and taking requests
                 </div>
               </div>
               {overviewLoading || geoLoading ? (
@@ -440,7 +378,7 @@ export default function CommandCenter() {
                     title: 'Partner network readiness',
                     rows: [
                       { label: 'Active partners', value: activePartnersCount, color: 'var(--red)' },
-                      { label: 'All partners', value: totalPartnersCount },
+                      { label: 'All partners', value: heroTotal },
                       { label: 'Active share', value: `${activePct}%` },
                     ],
                   }}
@@ -448,70 +386,11 @@ export default function CommandCenter() {
               )}
             </div>
 
-            <div className="relative grid grid-cols-3 gap-2.5">
-              <div className="rounded-[14px] border border-white/15 bg-white/10 p-3.5">
-                <small className="text-xs font-semibold text-white/70">Active</small>
-                <b className="tabular-nums mt-0.5 block text-2xl font-extrabold sm:text-[26px]">
-                  {overviewLoading ? (
-                    <Skeleton className="mt-1 h-7 w-10 bg-white/25" />
-                  ) : (
-                    <AnimatedCount value={activePartnersCount} loading={false} />
-                  )}
-                </b>
-              </div>
-              <div className="rounded-[14px] border border-white/15 bg-white/10 p-3.5">
-                <small className="text-xs font-semibold text-white/70">Pending KYB</small>
-                <b className="tabular-nums mt-0.5 block text-2xl font-extrabold text-[#FFB27F] sm:text-[26px]">
-                  {partnersLoading ? (
-                    <Skeleton className="mt-1 h-7 w-10 bg-white/25" />
-                  ) : (
-                    <AnimatedCount value={totalAwaitingReview} loading={false} />
-                  )}
-                </b>
-              </div>
-              <div className="rounded-[14px] border border-white/15 bg-white/10 p-3.5">
-                <small className="text-xs font-semibold text-white/70">Mapped pins</small>
-                <b className="tabular-nums mt-0.5 block text-2xl font-extrabold sm:text-[26px]">
-                  {geoLoading ? (
-                    <Skeleton className="mt-1 h-7 w-10 bg-white/25" />
-                  ) : (
-                    <AnimatedCount value={geo?.partners.length ?? 0} loading={false} />
-                  )}
-                </b>
-              </div>
-            </div>
-
-            {canTickets && (
-              <div className="relative flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[14px] border border-white/15 bg-white/[0.06] px-3.5 py-2.5 text-[12.5px] text-white/80">
-                <span className="inline-flex items-center gap-1.5 font-bold text-white">
-                  <i className="live-dot inline-block h-[7px] w-[7px] rounded-full bg-tealBrand" /> Today
-                </span>
-                {cc ? (
-                  <>
-                    <span>
-                      <b className="tabular-nums text-white">{cc.counters.createdToday}</b> new
-                    </span>
-                    <span>
-                      <b className="tabular-nums text-white">{cc.counters.completedToday}</b> closed
-                    </span>
-                    <span>
-                      <b className="tabular-nums text-white">{cc.counters.inField}</b> engineers out
-                    </span>
-                    <span className={cc.counters.slaBreached ? 'font-semibold text-[#FFB27F]' : ''}>
-                      <b className="tabular-nums">{cc.counters.slaBreached}</b> SLA missed
-                    </span>
-                  </>
-                ) : (
-                  <Skeleton className="h-4 w-48 bg-white/20" />
-                )}
-              </div>
-            )}
-
             {/* Real Partner Fleet Grid */}
             <div className="relative grid gap-2.5">
               <div className="flex justify-between text-[12.5px] font-semibold text-white/75">
                 <span>Partner fleet</span>
-                <span>{totalPartnersCount} orgs</span>
+                <span className="font-medium text-white/60">Hover or click a tile</span>
               </div>
               {partnersLoading ? (
                 <div className="grid grid-cols-10 gap-1.5">
@@ -567,18 +446,85 @@ export default function CommandCenter() {
               <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-white/85">
                 <span className="inline-flex items-center gap-1.5">
                   <i className="inline-block h-2 w-2 rounded-[2px] bg-white" />
-                  Approved {pipelineCounts.approved}
+                  Approved
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <i className="inline-block h-2 w-2 rounded-[2px] bg-white/35" />
-                  Info req {pipelineCounts.infoReq}
+                  Info requested
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <i className="inline-block h-2 w-2 rounded-[2px] bg-brandRed" />
-                  Pending {pipelineCounts.pending}
+                  Pending review
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <i className="inline-block h-2 w-2 rounded-[2px] bg-white/[0.14] ring-1 ring-white/25" />
+                  Rejected
                 </span>
               </div>
             </div>
+
+            {canReadPartners && (
+              <div className="relative grid gap-2">
+                <div className="flex justify-between text-[12.5px] font-semibold text-white/75">
+                  <span>Where partners are</span>
+                  <span>
+                    {partnersLoading ? '' : partnerStates.count > partnerStates.top.length ? `Top ${partnerStates.top.length} of ${partnerStates.count} states` : `${partnerStates.count} state${partnerStates.count === 1 ? '' : 's'}`}
+                  </span>
+                </div>
+                {partnersLoading ? (
+                  <div className="grid gap-2">
+                    {Array.from({ length: 4 }, (_, i) => (
+                      <Skeleton key={i} className="h-3.5 rounded bg-white/15" />
+                    ))}
+                  </div>
+                ) : partnerStates.top.length === 0 ? (
+                  <p className="text-xs text-white/70">{partnerStates.unknown ? 'No partner has a state set yet.' : 'No partners yet.'}</p>
+                ) : (
+                  <>
+                  <ul className="grid gap-1.5">
+                    {partnerStates.top.map((st, i) => (
+                      <li
+                        key={st.state}
+                        className="row-in grid grid-cols-[minmax(0,8rem)_1fr_auto] items-center gap-2.5 text-[12px]"
+                        style={{ animationDelay: `${0.25 + i * 0.07}s` }}
+                        title={`${st.state}: ${st.approved} approved, ${st.pending} pending review, ${st.info} info requested, ${st.rejected} rejected`}
+                      >
+                        <span className="truncate text-white/85">{st.state}</span>
+                        {/* Same colours as the fleet legend above: approved, info requested, pending review, rejected */}
+                        <span className="flex h-1.5 gap-px overflow-hidden rounded-full bg-white/10" aria-hidden="true">
+                          {(
+                            [
+                              ['approved', st.approved, '#FFFFFF'],
+                              ['info', st.info, 'rgba(255,255,255,0.34)'],
+                              ['pending', st.pending, 'var(--red)'],
+                              ['rejected', st.rejected, 'rgba(255,255,255,0.14)'],
+                            ] as const
+                          )
+                            .filter(([, v]) => v > 0)
+                            .map(([k, v, color], j) => (
+                              <span
+                                key={k}
+                                className="bar-grow-x h-full"
+                                style={{ width: `${(v / partnerStates.max) * 100}%`, background: color, animationDelay: `${0.3 + i * 0.08 + j * 0.06}s` }}
+                              />
+                            ))}
+                        </span>
+                        <span className="sr-only">
+                          {st.approved} approved, {st.pending} pending review, {st.info} info requested, {st.rejected} rejected.
+                        </span>
+                        <span className="tabular-nums font-bold text-white">{st.total}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {partnerStates.unknown > 0 && (
+                    <p className="text-[11px] text-white/60">
+                      + {partnerStates.unknown} partner{partnerStates.unknown === 1 ? '' : 's'} without a state on file
+                    </p>
+                  )}
+                  </>
+                )}
+              </div>
+            )}
 
             <div className="relative mt-auto grid grid-cols-2 gap-2.5">
               <Link
@@ -598,122 +544,35 @@ export default function CommandCenter() {
             </div>
           </div>
 
-          {/* Right 2x2 KPI Grid */}
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            {kpiCards.map((kpi, idx) => {
-              const Icon = kpi.icon;
-              const maxBar = Math.max(1, ...kpi.bars.map((b) => b.v));
-              return (
-                <div
-                  key={kpi.label}
-                  className={`at-card lift bento-enter flex flex-col gap-1.5 p-5 stagger-${idx + 1}`}
-                >
-                  <div className="flex items-center justify-between text-[13.5px] font-semibold text-ink-500">
-                    <span>{kpi.label}</span>
-                    <span
-                      className="flex h-[38px] w-[38px] items-center justify-center rounded-[11px]"
-                      style={{ background: kpi.iconBg, color: kpi.iconColor }}
-                    >
-                      <Icon className="h-[18px] w-[18px]" />
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-baseline gap-2.5">
-                    <b className="text-[36px] font-extrabold leading-[1.1] tracking-[-0.03em] text-ink-950">
-                      <AnimatedCount value={kpi.value} loading={kpi.loading} />
-                    </b>
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${kpi.chipCls}`}
-                    >
-                      {kpi.loading ? '…' : kpi.chip}
-                    </span>
-                  </div>
-                  <div className="text-[13px] text-ink-500">{kpi.sub}</div>
-
-                  {/* Proportional live breakdown bars (no fake historical trend data).
-                      Hover/tap a bar for its figure; keyboard focus shows the whole breakdown. */}
-                  <div
-                    {...tipBind(
-                      `kpi-${idx}:all`,
-                      {
-                        title: `${kpi.label} breakdown`,
-                        rows: kpi.bars.map((b) => ({
-                          label: b.label,
-                          value: b.v.toLocaleString('en-IN'),
-                          color: b.v > 0 && b.hi ? kpi.hiColor : 'var(--navy-100)',
-                        })),
-                      },
-                      { focusOnly: true },
-                    )}
-                    className={`chart-group mt-2 flex h-[42px] items-end gap-1.5 ${
-                      tipActiveIn(`kpi-${idx}`) && tipKey !== `kpi-${idx}:all` ? 'chart-dim' : ''
-                    }`}
-                  >
-                    {kpi.bars.map((b, j) => {
-                      const heightPct = b.v > 0 ? Math.max(14, Math.round((b.v / maxBar) * 100)) : 8;
-                      const color = b.v > 0 && b.hi ? kpi.hiColor : 'var(--navy-100)';
-                      const key = `kpi-${idx}:${b.label}`;
-                      return (
-                        <div
-                          key={b.label}
-                          {...tipBind(key, {
-                            title: kpi.label,
-                            rows: [{ label: b.label, value: b.v.toLocaleString('en-IN'), color }],
-                          })}
-                          className={`chart-mark flex h-full flex-1 items-end rounded-[4px] ${
-                            tipKey === key ? 'is-active' : ''
-                          }`}
-                        >
-                          <i
-                            className="bar-rise block w-full rounded-[4px]"
-                            style={{
-                              height: `${heightPct}%`,
-                              background: color,
-                              animationDelay: `${0.2 + j * 0.05}s`,
-                            }}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="mt-2.5 border-t border-line pt-3">
-                    <Link
-                      href={kpi.href}
-                      className="inline-flex items-center gap-1.5 text-[13px] font-bold text-royal-700 transition hover:gap-2"
-                    >
-                      {kpi.footer}
-                      <ArrowRight className="h-[15px] w-[15px]" />
-                    </Link>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          {/* Right: one Network pulse panel (customers, coverage gaps, partner growth, Smart Coverage) */}
+          <NetworkPulse
+            days={days}
+            customers={{
+              total: geo?.stats.totalCustomers ?? 0,
+              business: geo?.stats.customerTypeBreakdown.business ?? 0,
+              individual: geo?.stats.customerTypeBreakdown.individual ?? 0,
+              pincodes: geo?.stats.customerPincodes ?? 0,
+              loading: geoLoading,
+            }}
+            gaps={{ items: gapsQuery.data, loading: canDash && gapsQuery.isPending, enabled: canDash, fetching: gapsQuery.isFetching && gapsQuery.isPlaceholderData }}
+            partners={{ items: partnerItems, loading: partnersLoading, enabled: canReadPartners }}
+            coverage={{ cachedPins: overview?.counts.pincodesLoaded ?? 0, partnerCentres: geo?.partners.length ?? 0, loading: overviewLoading || geoLoading }}
+          />
         </section>
 
-        <p className="-mt-2 text-xs text-ink-400">
-          All counts, fleet tiles and breakdown bars reflect live PostgreSQL &amp; PostGIS data —
-          hover (or tap) any bar, tile or map pin for exact figures.
-        </p>
-
-        {canDash && <ServicePerformance data={summaryQuery.data} loading={!summaryQuery.data && summaryQuery.isPending} days={days} />}
+        {canDash && <ServicePerformance data={summaryQuery.data} days={days} fetching={summaryQuery.isFetching && summaryQuery.isPlaceholderData} />}
         {summaryQuery.isError && (
           <div className="rounded-2xl border border-brandRed/30 bg-brandRed-50 p-3.5 text-xs font-semibold text-brandRed">
             Unable to load service performance: {summaryQuery.error.message}
           </div>
         )}
 
-        {/* Row 2: Linked maps — partner network + open tickets (hover a ticket → its 5 nearest partners blink) */}
-        <Reveal>
-          <LinkedMaps
-            geo={geo}
-            geoLoading={geoLoading}
-            pincodesCached={overview?.counts.pincodesLoaded ?? 0}
-            ticketsEnabled={hasPermission('dashboard:admin_read')}
-          />
-        </Reveal>
 
         <PeopleQuality
+          days={days}
+          scorecardsAsOf={scorecardsQuery.data?.asOf ?? null}
+          scorecardBands={scorecardsQuery.data?.rules.bands}
+          complaintsFetching={complaintsQuery.isFetching && complaintsQuery.isPlaceholderData}
           engineers={canReadPartners ? (engineersQuery.data ?? null) : null}
           engineersLoading={canReadPartners && engineersQuery.isPending}
           scorecards={canReports ? (scorecardsQuery.data?.items ?? null) : null}

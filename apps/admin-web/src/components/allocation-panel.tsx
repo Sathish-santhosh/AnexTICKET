@@ -492,7 +492,7 @@ function ReallocateDialog({
           </h2>
           <p className="mt-0.5 text-xs text-ink-500">
             {t.allocation?.partnerName ?? 'The current partner'} loses the request and its engineer the job; a pending
-            quote is withdrawn. SLA clocks keep running. The customer is not texted.
+            quote is withdrawn. Target-time clocks keep running. The customer is not texted.
           </p>
         </div>
         <label className="block text-xs font-bold text-ink-900">

@@ -48,12 +48,14 @@ export function useAdminComplaintsQuery(filters: ComplaintFilters, enabled = tru
   });
 }
 
-export function useAdminComplaintSummaryQuery(enabled = true) {
+/** `days` adds the dashboard window block (`period`); the complaints page leaves it out. */
+export function useAdminComplaintSummaryQuery(enabled = true, days?: number) {
   return useQuery({
-    queryKey: [...complaintKeys.all, 'summary'] as const,
-    queryFn: async () => (await apiRequest<AdminComplaintSummary>('/admin/complaints/summary')).data,
+    queryKey: [...complaintKeys.all, 'summary', days ?? null] as const,
+    queryFn: async () => (await apiRequest<AdminComplaintSummary>(`/admin/complaints/summary${days ? `?days=${days}` : ''}`)).data,
     enabled,
     staleTime: 30_000,
+    placeholderData: (prev) => prev,
   });
 }
 
