@@ -86,6 +86,10 @@ export default function AdminPartnersPage() {
   }, []);
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  // Deep link from the dashboard: /partners?add=1 opens the Add Partner wizard
+  useEffect(() => {
+    if (canApprove && new URLSearchParams(window.location.search).get('add') === '1') setShowCreateModal(true);
+  }, [canApprove]);
 
   const partnersQuery = useAdminPartnersQuery('ALL', Boolean(user));
   const tiersQuery = usePartnerTiersQuery(Boolean(user));

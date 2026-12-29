@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -9,7 +9,9 @@ import {
   CheckCircle2,
   Fingerprint,
   Flame,
+  Hourglass,
   Layers,
+  ListChecks,
   MapPin,
   Siren,
   Users,
@@ -21,6 +23,7 @@ import {
   ReadinessArcGauge,
   useCountUp,
 } from '@/components/command-visuals';
+import { DashboardHeader, LiveOpsRow, NeedsActionCard, PeopleQuality, Reveal, ServicePerformance } from '@/components/dashboard-ops';
 import { DataTable, DataTableColumn } from '@/components/data-table';
 import { LinkedMaps } from '@/components/linked-maps';
 import { Skeleton } from '@/components/skeleton';
@@ -28,9 +31,13 @@ import {
   OverviewResponse,
   useAdminGeoOverviewQuery,
   useAdminOverviewQuery,
+  useAdminEngineersQuery,
   useAdminPartnersQuery,
+  useApiHealthQuery,
 } from '@/lib/api-hooks';
 import { useAuth } from '@/lib/auth-context';
+import { useAdminComplaintSummaryQuery } from '@/lib/complaint-hooks';
+import { useControlCentreQuery, useOpsSummaryQuery, useScorecardsQuery } from '@/lib/ops-hooks';
 
 
 type RecentAuditRow = OverviewResponse['recentAudits'][number];
@@ -112,6 +119,19 @@ export default function CommandCenter() {
   const overviewQuery = useAdminOverviewQuery(isAuthedAdmin);
   const geoQuery = useAdminGeoOverviewQuery(isAuthedAdmin);
   const partnersQuery = useAdminPartnersQuery('ALL', canReadPartners);
+
+  // Operations data (each gated by the permission its endpoint checks)
+  const canTickets = isAuthedAdmin && hasPermission('ticket:read_all');
+  const canDash = isAuthedAdmin && hasPermission('dashboard:admin_read');
+  const canReports = isAuthedAdmin && hasPermission('reports:read');
+  const canComplaints = isAuthedAdmin && hasPermission('complaint:read_all');
+  const [days, setDays] = useState(30);
+  const ccQuery = useControlCentreQuery(canTickets);
+  const summaryQuery = useOpsSummaryQuery(days, canDash);
+  const engineersQuery = useAdminEngineersQuery('ALL', canReadPartners);
+  const scorecardsQuery = useScorecardsQuery('ALL', '', canReports);
+  const complaintsQuery = useAdminComplaintSummaryQuery(canComplaints);
+  const healthQuery = useApiHealthQuery();
 
 
   const partnerItems = useMemo(() => partnersQuery.data?.items ?? [], [partnersQuery.data?.items]);
@@ -334,9 +354,50 @@ export default function CommandCenter() {
     },
   ];
 
+  const refreshAll = () => {
+    void overviewQuery.refetch();
+    void geoQuery.refetch();
+    if (canReadPartners) {
+      void partnersQuery.refetch();
+      void engineersQuery.refetch();
+    }
+    if (canTickets) void ccQuery.refetch();
+    if (canDash) void summaryQuery.refetch();
+    if (canReports) void scorecardsQuery.refetch();
+    if (canComplaints) void complaintsQuery.refetch();
+  };
+  const refreshing =
+    overviewQuery.isFetching || geoQuery.isFetching || ccQuery.isFetching || summaryQuery.isFetching || partnersQuery.isFetching;
+  const updatedAt = Math.max(overviewQuery.dataUpdatedAt, ccQuery.dataUpdatedAt, summaryQuery.dataUpdatedAt) || null;
+  const cc = ccQuery.data;
+
   return (
     <AdminShell>
       <div className="space-y-5">
+        <DashboardHeader
+          name={user?.fullName ?? null}
+          days={days}
+          onDays={setDays}
+          onRefresh={refreshAll}
+          refreshing={refreshing}
+          updatedAt={updatedAt}
+          apiUp={typeof healthQuery.data === 'boolean' ? healthQuery.data : null}
+          canAddPartner={hasPermission('partner:approve')}
+          showDays={canDash}
+        />
+
+        {ccQuery.isError && (
+          <div className="rounded-2xl border border-brandRed/30 bg-brandRed-50 p-3.5 text-xs font-semibold text-brandRed">
+            Unable to load live operations: {ccQuery.error.message}
+          </div>
+        )}
+        {canTickets && <LiveOpsRow data={cc} loading={!cc && ccQuery.isPending} />}
+        {canTickets && (
+          <Reveal>
+            <NeedsActionCard data={cc} loading={!cc && ccQuery.isPending} />
+          </Reveal>
+        )}
+
         {overviewQuery.isError && (
           <div className="rounded-2xl border border-brandRed/30 bg-brandRed-50 p-3.5 text-xs font-semibold text-brandRed">
             Unable to load live dashboard metrics: {overviewQuery.error.message}
@@ -345,7 +406,7 @@ export default function CommandCenter() {
 
         {/* Row 1: Navy Hero Card (5fr) + 2x2 KPI Tiles (7fr) */}
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-          <div className="hero-spotlight bento-enter stagger-1 flex flex-col gap-5 rounded-[22px] p-6 text-white">
+          <div className="hero-spotlight sheen bento-enter stagger-1 flex flex-col gap-5 rounded-[22px] p-6 text-white">
             <div className="relative flex flex-col-reverse justify-between gap-4 sm:flex-row">
               <div className="min-w-0">
                 <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-xs font-bold">
@@ -419,6 +480,32 @@ export default function CommandCenter() {
                 </b>
               </div>
             </div>
+
+            {canTickets && (
+              <div className="relative flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[14px] border border-white/15 bg-white/[0.06] px-3.5 py-2.5 text-[12.5px] text-white/80">
+                <span className="inline-flex items-center gap-1.5 font-bold text-white">
+                  <i className="live-dot inline-block h-[7px] w-[7px] rounded-full bg-tealBrand" /> Today
+                </span>
+                {cc ? (
+                  <>
+                    <span>
+                      <b className="tabular-nums text-white">{cc.counters.createdToday}</b> new
+                    </span>
+                    <span>
+                      <b className="tabular-nums text-white">{cc.counters.completedToday}</b> closed
+                    </span>
+                    <span>
+                      <b className="tabular-nums text-white">{cc.counters.inField}</b> engineers out
+                    </span>
+                    <span className={cc.counters.slaBreached ? 'font-semibold text-[#FFB27F]' : ''}>
+                      <b className="tabular-nums">{cc.counters.slaBreached}</b> SLA missed
+                    </span>
+                  </>
+                ) : (
+                  <Skeleton className="h-4 w-48 bg-white/20" />
+                )}
+              </div>
+            )}
 
             {/* Real Partner Fleet Grid */}
             <div className="relative grid gap-2.5">
@@ -519,7 +606,7 @@ export default function CommandCenter() {
               return (
                 <div
                   key={kpi.label}
-                  className={`at-card bento-enter flex flex-col gap-1.5 p-5 stagger-${idx + 1}`}
+                  className={`at-card lift bento-enter flex flex-col gap-1.5 p-5 stagger-${idx + 1}`}
                 >
                   <div className="flex items-center justify-between text-[13.5px] font-semibold text-ink-500">
                     <span>{kpi.label}</span>
@@ -609,20 +696,40 @@ export default function CommandCenter() {
           hover (or tap) any bar, tile or map pin for exact figures.
         </p>
 
+        {canDash && <ServicePerformance data={summaryQuery.data} loading={!summaryQuery.data && summaryQuery.isPending} days={days} />}
+        {summaryQuery.isError && (
+          <div className="rounded-2xl border border-brandRed/30 bg-brandRed-50 p-3.5 text-xs font-semibold text-brandRed">
+            Unable to load service performance: {summaryQuery.error.message}
+          </div>
+        )}
+
         {/* Row 2: Linked maps — partner network + open tickets (hover a ticket → its 5 nearest partners blink) */}
-        <LinkedMaps
-          geo={geo}
-          geoLoading={geoLoading}
-          pincodesCached={overview?.counts.pincodesLoaded ?? 0}
-          ticketsEnabled={hasPermission('dashboard:admin_read')}
+        <Reveal>
+          <LinkedMaps
+            geo={geo}
+            geoLoading={geoLoading}
+            pincodesCached={overview?.counts.pincodesLoaded ?? 0}
+            ticketsEnabled={hasPermission('dashboard:admin_read')}
+          />
+        </Reveal>
+
+        <PeopleQuality
+          engineers={canReadPartners ? (engineersQuery.data ?? null) : null}
+          engineersLoading={canReadPartners && engineersQuery.isPending}
+          scorecards={canReports ? (scorecardsQuery.data?.items ?? null) : null}
+          scorecardsLoading={canReports && scorecardsQuery.isPending}
+          complaints={canComplaints ? (complaintsQuery.data ?? null) : null}
+          complaintsLoading={canComplaints && complaintsQuery.isPending}
         />
 
         {/* Row 3: Partner Onboarding Pipeline (7fr) + Waiting for Approval Queue (5fr) */}
+        <Reveal>
         <section className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
           <div className="at-card bento-enter stagger-2 flex flex-col p-5">
             <div className="mb-3.5 flex items-start justify-between gap-2.5">
               <div>
-                <h3 className="text-base font-bold tracking-[-0.01em] text-ink-950">
+                <h3 className="flex items-center gap-2 text-base font-bold tracking-[-0.01em] text-ink-950">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-navy-50 text-navy-800"><ListChecks className="h-3.5 w-3.5" aria-hidden="true" /></span>
                   Partner onboarding pipeline
                 </h3>
                 <p className="text-[13px] text-ink-500">
@@ -735,7 +842,8 @@ export default function CommandCenter() {
           <div id="queue" className="at-card bento-enter stagger-3 flex flex-col p-5">
             <div className="mb-3.5 flex items-start justify-between gap-2.5">
               <div>
-                <h3 className="text-base font-bold tracking-[-0.01em] text-ink-950">
+                <h3 className="flex items-center gap-2 text-base font-bold tracking-[-0.01em] text-ink-950">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-navy-50 text-navy-800"><Hourglass className="h-3.5 w-3.5" aria-hidden="true" /></span>
                   Waiting for approval
                 </h3>
                 <p className="text-[13px] text-ink-500">Pending KYB review queue</p>
@@ -816,12 +924,16 @@ export default function CommandCenter() {
           </div>
         </section>
 
+        </Reveal>
+
         {/* Row 4: Partner tier mix + product line coverage */}
+        <Reveal>
         <section className="grid grid-cols-1 gap-5 md:grid-cols-2">
           <div className="at-card bento-enter stagger-4 flex flex-col p-5">
             <div className="mb-3.5 flex items-start justify-between gap-2">
               <div>
-                <h3 className="text-base font-bold tracking-[-0.01em] text-ink-950">
+                <h3 className="flex items-center gap-2 text-base font-bold tracking-[-0.01em] text-ink-950">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-navy-50 text-navy-800"><Layers className="h-3.5 w-3.5" aria-hidden="true" /></span>
                   Partner tier mix
                 </h3>
                 <p className="text-[13px] text-ink-500">Capacity priority distribution</p>
@@ -890,7 +1002,8 @@ export default function CommandCenter() {
           <div className="at-card bento-enter stagger-5 p-5">
             <div className="mb-3.5 flex items-start justify-between gap-2">
               <div>
-                <h3 className="text-base font-bold tracking-[-0.01em] text-ink-950">
+                <h3 className="flex items-center gap-2 text-base font-bold tracking-[-0.01em] text-ink-950">
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[9px] bg-navy-50 text-navy-800"><Wrench className="h-3.5 w-3.5" aria-hidden="true" /></span>
                   Product line coverage
                 </h3>
                 <p className="text-[13px] text-ink-500">Partners registered per product</p>
@@ -956,7 +1069,10 @@ export default function CommandCenter() {
           </div>
         </section>
 
+        </Reveal>
+
         {/* Row 5: Recent immutable audit events (full width) */}
+        <Reveal>
         <section className="grid grid-cols-1 gap-5">
           <div className="bento-enter stagger-6 min-w-0">
             <DataTable
@@ -1000,6 +1116,7 @@ export default function CommandCenter() {
             />
           </div>
         </section>
+        </Reveal>
       </div>
 
     </AdminShell>

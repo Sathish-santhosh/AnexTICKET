@@ -774,3 +774,37 @@ html.dark .anex-leaflet-map .leaflet-tile-pane {
   transition: none !important;
   scroll-behavior: auto !important;
 }
+
+/* ── Dashboard motion (admin command center) ──
+   .reveal: hidden until scrolled into view (JS adds .is-in). Uses transitions, so the
+   reduced-motion rules above (transition: none) still end in the visible state. */
+.reveal {
+  transition: opacity 0.6s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+.reveal:not(.is-in) { opacity: 0; transform: translateY(18px); }
+.reduce-motion .reveal { opacity: 1 !important; transform: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .reveal { opacity: 1 !important; transform: none !important; }
+}
+/* Card hover lift (clickable tiles) */
+.lift { transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
+.lift:hover { transform: translateY(-3px); box-shadow: 0 14px 30px -18px color-mix(in srgb, var(--navy) 45%, transparent); }
+.lift:focus-visible { outline: 2px solid var(--navy-m); outline-offset: 2px; }
+/* Slow sheen across the hero card */
+.sheen { position: relative; overflow: hidden; }
+.sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 35%, rgb(255 255 255 / 0.09) 50%, transparent 65%);
+  transform: translateX(-100%);
+  animation: sheen 7s ease-in-out 1.2s infinite;
+  pointer-events: none;
+}
+@keyframes sheen { 0%, 70% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+/* Red pulse for things that are late */
+.alert-dot { animation: alert-pulse 1.8s infinite; box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 30%, transparent); }
+@keyframes alert-pulse { 50% { box-shadow: 0 0 0 7px transparent; } }
+/* Ticker of rows sliding in */
+.row-in { animation: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) backwards; }
